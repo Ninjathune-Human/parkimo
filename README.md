@@ -11,7 +11,8 @@
 **Principes.**
 - Moteur en Rust compilé en WebAssembly, interface en un seul fichier `index.html` : rien à installer, PC, iPad et iPhone, tactile et stylet.
 - Un pipeline unique, rejoué à chaque geste : reculs, obstacles, places en bordure, rangées au cœur optimisées, îlots plantés, accès et circulation.
-- Normes françaises (NF P 91-100, NF P 91-120), places droites ou en épis (Neufert), fond de carte et cadastre IGN, exports DXF et tableur.
+- Normes françaises (NF P 91-100, NF P 91-120), places droites ou en épis (Neufert), parking de surface et en ouvrage (rampes, poteaux, niveaux), fond de carte et cadastre IGN, exports DXF, tableur et maquette IFC.
+- Assistant optionnel : on décrit une modification, un modèle Claude l'applique avec votre propre clé d'API.
 - Les calculs restent dans le navigateur.
 
 **Pour aller plus loin.** [Documentation technique](docs/documentation.md) · [Charte des principes](docs/2026-11-13-charte-des-principes.md)
@@ -25,7 +26,8 @@
 **Principles.**
 - Rust engine compiled to WebAssembly, interface in a single `index.html`: nothing to install, works on PC, iPad and iPhone, touch and stylus.
 - One pipeline replayed on every gesture: setbacks, obstacles, perimeter stalls, optimised inner rows, planted islands, access and circulation.
-- French standards (NF P 91-100, NF P 91-120), perpendicular or angled stalls (Neufert), IGN basemap and cadastre, DXF and spreadsheet export.
+- French standards (NF P 91-100, NF P 91-120), perpendicular or angled stalls (Neufert), surface and multi-storey parking (ramps, columns, levels), IGN basemap and cadastre, DXF, spreadsheet and IFC export.
+- Optional assistant: describe a change and a Claude model applies it, using your own API key.
 - All computation stays in the browser.
 
 **Learn more.** [Technical documentation](docs/documentation.md) (in French) · [Principles charter](docs/2026-11-13-charte-des-principes.md) (in French)
