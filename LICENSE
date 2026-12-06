@@ -1,0 +1,32 @@
+Copyright (c) 2026 ninjathune-human. Tous droits réservés.
+Copyright (c) 2026 ninjathune-human. All rights reserved.
+
+FR
+Le code source, la documentation et les ressources de Parkimo sont publiés
+pour consultation. Aucun droit n'est concédé, sauf l'utilisation de
+l'application publiée à l'adresse https://ninjathune-human.github.io/parkimo/.
+Toute copie, modification, redistribution, publication, hébergement
+ou utilisation commerciale, en tout ou partie, exige l'autorisation écrite
+préalable de l'auteur.
+
+EN
+The source code, documentation and assets of Parkimo are published for
+viewing only. No rights are granted, except use of the application hosted at
+https://ninjathune-human.github.io/parkimo/. Any copying, modification,
+redistribution, publication, hosting or commercial use, in whole or in part,
+requires the author's prior written permission.
+
+Composants tiers / Third-party components
+Les dépendances Rust (geo, serde, serde_json et leurs sous-dépendances) restent
+sous leurs licences d'origine (MIT ou Apache-2.0). Les données IGN restent
+soumises aux conditions de l'IGN.
+Rust dependencies (geo, serde, serde_json and their sub-dependencies) remain
+under their own licences (MIT or Apache-2.0). IGN data remains subject to IGN's
+terms.
+
+Le logiciel est fourni « en l'état », sans garantie d'aucune sorte ; les
+résultats d'une étude de capacité ne remplacent pas la vérification par un
+professionnel au regard du PLU et des normes applicables.
+The software is provided "as is", without warranty of any kind; capacity
+study results do not replace verification by a professional against local
+planning rules and applicable standards.

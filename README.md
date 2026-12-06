@@ -16,7 +16,7 @@
 
 **Pour aller plus loin.** [Documentation technique](docs/documentation.md) · [Charte des principes](docs/2026-11-13-charte-des-principes.md)
 
-**Licences.** Aucun fichier de licence n'est encore publié pour le code de Parkimo. Dépendances Rust : `geo`, `serde`, `serde_json` et leurs sous-dépendances, sous licences MIT ou Apache-2.0. Fond de carte et cadastre : données de l'IGN (Géoplateforme), selon les conditions de l'IGN.
+**Licence.** Tous droits réservés (voir [LICENSE](LICENSE)) : code publié pour consultation, utilisation libre de l'application publiée, toute autre réutilisation sur autorisation écrite. Dépendances Rust (`geo`, `serde`, `serde_json`) sous MIT ou Apache-2.0 ; données IGN selon les conditions de l'IGN.
 
 ## English
 
@@ -30,4 +30,4 @@
 
 **Learn more.** [Technical documentation](docs/documentation.md) (in French) · [Principles charter](docs/2026-11-13-charte-des-principes.md) (in French)
 
-**Licences.** No licence file has been published yet for Parkimo's own code. Rust dependencies: `geo`, `serde`, `serde_json` and their sub-dependencies, under MIT or Apache-2.0. Basemap and cadastre: IGN data (Géoplateforme), under IGN's terms.
+**Licence.** All rights reserved (see [LICENSE](LICENSE)): code published for viewing, free use of the hosted application, any other reuse by written permission. Rust dependencies (`geo`, `serde`, `serde_json`) under MIT or Apache-2.0; IGN data under IGN's terms.
