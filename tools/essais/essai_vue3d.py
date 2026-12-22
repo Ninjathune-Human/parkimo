@@ -99,18 +99,33 @@ with sync_playwright() as p:
                 pg.screenshot(path=str(out / f"{nom}-{scen}-nuit.png"))
                 pg.click("#theme button[data-theme='jour']"); pg.wait_for_timeout(300)
                 assert pg.evaluate("window.vue3d.fond()") == "#eef1ef", pg.evaluate("window.vue3d.fond()")
+                # Niveaux déployés : côte à côte vers la droite de l'écran, chacun au sol ; repliés : empilés ; réversible.
+                POS = "window.vue3d.modele.children.filter((g) => g.userData.niveau >= 0).map((g) => [g.userData.niveau, ...g.position.toArray()])"
+                pg.click("#p3d-deploi button[data-d='1']"); pg.wait_for_timeout(1600)
+                e, pos = pg.evaluate("window.vue3d.etat()"), pg.evaluate(POS)
+                assert e["deploi"] == 1 and not e["deploiement"], e
+                ecr = pg.evaluate("window.vue3d.modele.children.filter((g) => g.userData.niveau >= 0).map((g) => g.position.clone().project(window.vue3d.camera).x)")
+                assert len(set(round(x, 3) for x in ecr)) >= len(pos) - 1, ecr # chaque niveau à sa place, de gauche à droite
+                pg.screenshot(path=str(out / f"{nom}-{scen}-deployes.png"))
+                pg.click("#p3d-deploi button[data-d='0']"); pg.wait_for_timeout(300); pg.click("#p3d-deploi button[data-d='1']"); pg.wait_for_timeout(200)
+                pg.click("#p3d-deploi button[data-d='0']"); pg.wait_for_timeout(1700)
+                e, pos = pg.evaluate("window.vue3d.etat()"), pg.evaluate(POS)
+                assert e["deploi"] == 0 and all(abs(v) < 1e-6 for p_ in pos for v in p_[1:]), (e, pos)
             for rendu in ("maquette", "trait"):
                 panneau(pg, True); pg.click(f'#p3d-rendu button[data-r="{rendu}"]')
                 if nom == "iphone": panneau(pg, False) # sur iPhone, le panneau est replié par défaut
                 pg.wait_for_timeout(700); pg.screenshot(path=str(out / f"{nom}-{scen}-{rendu}.png"))
             panneau(pg, True); pg.click('#p3d-rendu button[data-r="maquette"]')
-        # Un niveau de plus : la scène suit ; Annuler revient ; Emprise ramène au plan.
-        panneau(pg, True)
+        # Un niveau de plus, depuis le menu Type, en 3D : la scène suit ; Annuler revient ; Emprise ramène au plan.
         n0 = pg.evaluate("window.vue3d.scene().niveaux.length")
-        pg.click("#p3d-plus"); pg.wait_for_timeout(500)
+        pg.click("#b-type"); pg.wait_for_timeout(200)
+        assert pg.evaluate("document.querySelector('#f-n').textContent") == "5"
+        pg.click("#b-niv-plus"); pg.wait_for_timeout(500)
         assert pg.evaluate("window.vue3d.scene().niveaux.length") == n0 + 1 and pg.evaluate("S.niveaux") == 6
+        assert pg.evaluate("document.querySelector('#f-n').textContent") == "6"
         pg.click("#b-annuler"); pg.wait_for_timeout(500)
         assert pg.evaluate("window.vue3d.scene().niveaux.length") == n0 and pg.evaluate("S.niveaux") == 5
+        pg.click("#b-type"); pg.wait_for_timeout(200)
         # Gestes : un glisser fait tourner la vue (OrbitControls), sans toucher au plan.
         avant = pg.evaluate("JSON.stringify(S)"), pg.evaluate("window.vue3d.camera.position.toArray()")
         cx, cy = vp["width"] / 2, vp["height"] / 2

@@ -1,7 +1,7 @@
 // Vue 3D du squelette (lot 2 du plan claude/plan-vue-3d.md) : la scène décrite par scene3d.js, rendue par three.js.
 // La vue ne décide rien : elle affiche ce que la scène décrit, et se reconstruit après chaque calcul du squelette.
 // Chargée par le squelette avec le drapeau ?3d dans l'adresse. Rendu à la demande : aucune image sans changement.
-/* global S, garder, enregistrer, rafraichir */
+/* global rafraichir, vue */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
@@ -23,11 +23,11 @@ const PLATRE = "#F4F3F0", ENROBE = "#41474B";
 const BASE = { terrain: "#D3D6D2", dallage: PLATRE, radier: PLATRE, dalle: PLATRE, couverture: PLATRE, enrobe: ENROBE, place: "#50575C",
   constat: "#C9473E", pieton: "#2E77D8", zebre: "#F2F2EF", poteau: PLATRE, poteau_constat: "#FF3B30", poutre: PLATRE, voile: PLATRE,
   maconnerie: "#CDBEAA", noyau: PLATRE, marche: "#E3E2DE", palier: "#ECEBE8", ascenseur: "#9DB0C2", rampe: ENROBE, rampe_constat: "#C9473E",
-  rive: PLATRE, allege: PLATRE, acrotere: PLATRE, edicule: PLATRE };
+  rive: PLATRE, allege: PLATRE, edicule: PLATRE };
 const SOMBRE = { terrain: "#1E2326", dallage: "#343B40", radier: "#30363A", dalle: "#3B4247", couverture: "#3B4247", enrobe: "#2E3438", place: "#363D42",
   constat: "#7A3A36", pieton: "#2F4C69", zebre: "#C9D0CD", poteau: "#454D53", poteau_constat: "#FF453A", poutre: "#40474D", voile: "#3E454A",
   maconnerie: "#4A443D", noyau: "#4A5258", marche: "#42494F", palier: "#42494F", ascenseur: "#38424C", rampe: "#5E5240", rampe_constat: "#7A3A36",
-  rive: "#4A5258", allege: "#4A5258", acrotere: "#4A5258" };
+  rive: "#4A5258", allege: "#4A5258" };
 const TRAIT = { ...Object.fromEntries(Object.keys(BASE).map((k) => [k, "#FFFFFF"])), terrain: "#F3F3F1", enrobe: "#F2F2F2", constat: "#F7CBC7",
   pieton: "#E3ECF6", rampe: "#F6EFE1", rampe_constat: "#F7CBC7", poteau_constat: "#FF8A80", ascenseur: "#EEF0F2", maconnerie: "#F5F1EB" };
 const nuit = () => document.documentElement.dataset.theme === "nuit"; // posé par le squelette (Affichage : jour ou nuit)
@@ -55,9 +55,6 @@ body.en3d #p3d { display: block; }
 #p3d-det > summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--label-2); border-bottom: 1.5px solid var(--label-2); transform: rotate(-135deg) translate(-2px, -2px); transition: transform .15s; justify-self: end; }
 #p3d-det:not([open]) > summary::after { transform: rotate(45deg) translate(-2px, -2px); }
 #p3d .rang { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--label-2); }
-#p3d .pas { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; background: rgba(127,127,127,.16); border-radius: 14px; padding: 2px; }
-#p3d .pas button { min-height: 40px; min-width: 0; padding: 0; border-radius: 12px; font-size: 20px; font-weight: 400; }
-#p3d .pas output { text-align: center; color: var(--label); font-weight: 600; font-variant-numeric: tabular-nums; }
 #p3d-constats { margin: 8px 0 0; font-size: 12px; color: var(--rouge); max-width: 240px; }
 #p3d-constats:empty { display: none; }
 @media (max-width: 760px) { #p3d { right: max(8px, env(safe-area-inset-right)); top: calc(80px + env(safe-area-inset-top)); padding: 8px 14px; border-radius: 18px; min-width: 0; } } /* sous le bilan replié */
@@ -68,7 +65,7 @@ toile.id = "vue3d"; toile.setAttribute("aria-label", "Vue 3D du parc");
 document.querySelector("#plan").after(toile);
 document.querySelector("#bilan").insertAdjacentHTML("afterend", `<section id="p3d" class="verre" aria-label="Vue 3D">
   <details id="p3d-det"${innerWidth < 760 ? "" : " open"}><summary><h1>Vue 3D</h1><span id="p3d-resume">–</span></summary>
-  <div class="rang"><span>Niveaux</span><div class="pas"><button id="p3d-moins" aria-label="Un niveau de moins">−</button><output id="p3d-n">4</output><button id="p3d-plus" aria-label="Un niveau de plus">+</button></div></div>
+  <div class="rang"><span>Niveaux</span><div class="seg" id="p3d-deploi"><button data-d="0">Empilés</button><button data-d="1">Déployés</button></div></div>
   <div class="rang"><span>Rendu</span><div class="seg" id="p3d-rendu"><button data-r="trait">Trait</button><button data-r="maquette">Maquette</button></div></div>
   <p id="p3d-constats"></p></details></section>`);
 const $ = (s) => document.querySelector(s), bouton = $("#b-3d");
@@ -188,9 +185,9 @@ function construire() {
     modele.add(g);
   }
   sale = false;
+  if (deploi > 0) { pasDeploi(); etaler(deploi); }
   appliquerRendu();
   ombres();
-  $("#p3d-n").textContent = P ? P.niveaux : "–";
   $("#p3d-resume").textContent = sc.places ? `${sc.niveaux.filter((x) => x.places).length} niv. · ${sc.places.toLocaleString("fr-FR")} pl.` : "aucun plan";
   $("#p3d-constats").textContent = sc.constats.join(" · ");
   window.vue3d.mesure = { scene: +(t1 - t0).toFixed(1), maillage: +(performance.now() - t1).toFixed(1), volumes: sc.volumes.length, rubans: sc.rubans.length, sols: sc.sols.length };
@@ -211,13 +208,14 @@ function appliquerRendu(k = 1) {
 }
 
 // Le soleil vient de l'ouest-sud-ouest, assez haut : les ombres tombent vers la droite de l'axonométrie.
-function ombres() {
-  if (!sc) return;
-  const c = new THREE.Vector3(...V3((sc.min[0] + sc.max[0]) / 2, (sc.min[1] + sc.max[1]) / 2, (sc.haut + sc.bas) / 2)), r = Math.hypot(sc.max[0] - sc.min[0], sc.max[1] - sc.min[1], sc.haut - sc.bas) / 2 + 14;
+function ombres(b = boiteNiveaux()) {
+  if (!sc || b.isEmpty()) return;
+  const c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2 + 14;
   soleil.target.position.copy(c); soleil.position.copy(c).add(new THREE.Vector3(-1, 1.6, 0.55).normalize().multiplyScalar(r * 2));
   const o = soleil.shadow.camera; o.left = o.bottom = -r; o.right = o.top = r; o.near = 0.5; o.far = r * 4; o.updateProjectionMatrix();
   soleil.shadow.needsUpdate = true;
 }
+function boiteNiveaux() { const b = new THREE.Box3(); modele.updateMatrixWorld(true); for (const g of modele.children) if (g.userData.niveau >= 0) b.expandByObject(g); return b; }
 
 // ---- Caméra : axonométrie orthographique, une pose = cible, azimut, inclinaison et échelle (pixels par mètre). Azimut
 // 0 : caméra au sud, le nord en haut de l'écran comme dans le plan. Première vue : du sud-ouest, à 31° au-dessus de
@@ -235,6 +233,15 @@ function echelleVue(c, theta, phi) {
   const etroit = W < 760, hautLibre = H - (etroit ? 230 : 150), largeLibre = W - (etroit ? 24 : 120);
   return Math.max(0.5, Math.min(largeLibre / (2 * ex), hautLibre / (2 * ey)));
 }
+// La même chose pour une boîte de three.js : les niveaux tels qu'ils sont posés, déployés compris.
+function poseBoite(b, theta, phi) {
+  const c = b.getCenter(new THREE.Vector3()); poser({ cible: c, theta, phi, s: echelle });
+  const droite = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), haut = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+  let ex = 0, ey = 0;
+  for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const p = new THREE.Vector3(x, y, z).sub(c); ex = Math.max(ex, Math.abs(p.dot(droite))); ey = Math.max(ey, Math.abs(p.dot(haut))); }
+  const etroit = W < 760, hautLibre = H - (etroit ? 230 : 150), largeLibre = W - (etroit ? 24 : 120);
+  return { cible: c, theta, phi, s: Math.max(0.2, Math.min(largeLibre / (2 * ex), hautLibre / (2 * ey))) };
+}
 let derniere = null; // la dernière pose 3D, retrouvée au retour en 3D
 function poseCadree(theta = null, phi = PENCHE) {
   const c = centre();
@@ -243,7 +250,7 @@ function poseCadree(theta = null, phi = PENCHE) {
 }
 function cadrer() {
   if (!sc || !sc.volumes.length) return;
-  const p = pose(); poser(poseCadree(p.theta, p.phi)); controles.update(); demander();
+  const p = pose(); poser(deploi > 0 ? poseBoite(boiteNiveaux(), p.theta, p.phi) : poseCadree(p.theta, p.phi)); controles.update(); demander();
 }
 function cadrage() { camera.left = -W / 2 / echelle; camera.right = W / 2 / echelle; camera.top = H / 2 / echelle; camera.bottom = -H / 2 / echelle; camera.updateProjectionMatrix(); }
 
@@ -266,6 +273,7 @@ function image() {
     if (sensAnim > 0 && progres >= 1) finEntree(); else if (sensAnim < 0 && progres <= 0) finSortie(); else demander();
     return;
   }
+  if (animD) { deployer(performance.now()); renderer.render(monde, camera); demander(); return; }
   const bouge = controles.update();
   renderer.render(monde, camera);
   if (bouge) demander(); else repos = setTimeout(soigne, 140);
@@ -299,7 +307,7 @@ function couleursPlan() {
   return { terrain: c("--fond"), dallage: c("--dalle"), radier: c("--dalle"), dalle: c("--dalle"), couverture: c("--dalle"), enrobe: c("--enrobe"), place: c("--place"),
     constat: melangeCss("--place", "--rouge", 0.28), pieton: melangeCss("--dalle", "--pieton", 0.7), zebre: c("--marque"), poteau: c("--mur"), poteau_constat: c("--rouge"),
     poutre: melangeCss("--dalle", "--mur", 0.55), voile: c("--mur"), maconnerie: c("--mur"), noyau: c("--mur"), marche: c("--fond"), palier: c("--fond"), ascenseur: c("--fond"),
-    rampe: c("--rampe"), rampe_constat: c("--rampe"), rive: c("--mur"), allege: c("--mur"), acrotere: c("--mur"), marque: c("--marque") };
+    rampe: c("--rampe"), rampe_constat: c("--rampe"), rive: c("--mur"), allege: c("--mur"), marque: c("--marque") };
 }
 function melange(A, B, k) {
   const d = Math.atan2(Math.sin(B.theta - A.theta), Math.cos(B.theta - A.theta));
@@ -342,6 +350,7 @@ function entrer() {
 }
 function sortir() {
   if (!actif || sensAnim < 0) return;
+  if (deploi > 0 || animD) { animD = null; deploi = 0; etaler(0); ombres(); boutonsDeploi(0); } // le plan est celui des niveaux empilés
   bouton.setAttribute("aria-pressed", "false"); toile.classList.add("sortie"); clearTimeout(repos); // le plan reprend le doigt aussitôt
   if (sensAnim === 0) { // depuis la 3D posée : retour au zénith sur le point regardé ; le plan est recalé dessus
     derniere = pose(); palette = couleursPlan(); poseB = derniere; progres = 1;
@@ -357,6 +366,48 @@ function finSortie() {
   anim = null; sensAnim = 0; progres = 0; actif = false; controles.enabled = true; toile.classList.remove("visible");
   fermeture = setTimeout(() => { document.body.classList.remove("en3d"); toile.classList.remove("sortie"); }, FONDU);
 }
+
+// ---- Niveaux déployés : chaque niveau sort de la pile, se pose au sol et glisse vers la droite de l'écran, à côté du
+// précédent, en éventail, du plus proche du sol au plus éloigné ; le terrain s'aplatit. Le même réglage les replie.
+// Réversible à tout instant ; mouvement réduit : sans transition. La vue recadre l'ensemble pendant le mouvement.
+const DUREE_D = 1100;
+let deploi = 0, animD = null, dirD = new THREE.Vector3(1, 0, 0), pasD = 0;
+function pasDeploi() { // la droite de l'écran, à plat, et la place d'un niveau dans ce sens, plus un écart
+  if (deploi === 0) { dirD = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0); dirD.y = 0; if (dirD.lengthSq() < 1e-6) dirD.set(1, 0, 0); dirD.normalize(); }
+  const d = [sc.min[0], sc.max[0]].flatMap((x) => [sc.min[1], sc.max[1]].map((y) => new THREE.Vector3(...V3(x, y, 0)).dot(dirD))), e = Math.max(...d) - Math.min(...d);
+  pasD = e + Math.max(6, 0.12 * e);
+}
+function etaler(D) {
+  if (!sc || !sc.niveaux.length) return;
+  const F = sc.niveaux, T = F.length - 1, enterre = F[0].z < -1e-6, rang = (f) => (enterre ? Math.max(0, T - 1 - f) : f);
+  const K = Math.max(0, ...F.map((_, f) => rang(f))), d = K > 0 ? Math.min(0.14, 0.45 / K) : 0;
+  for (const g of modele.children) {
+    const f = g.userData.niveau;
+    if (f < 0) { g.scale.y = Math.max(0.01, 1 - lisse(D)); g.position.set(0, 0, 0); continue; }
+    const r = rang(f), k = lisse(Math.min(1, Math.max(0, (D - r * d) / (1 - K * d))));
+    g.position.set(dirD.x * pasD * r * k, -F[f].z * k, dirD.z * pasD * r * k); g.scale.y = 1; g.visible = true;
+  }
+}
+function boutonsDeploi(v) { for (const b of document.querySelectorAll("#p3d-deploi button")) b.setAttribute("aria-pressed", String(+b.dataset.d === v)); }
+function deploiVers(v) {
+  if (!actif || anim || !sc) return;
+  const de = deploi, cours = animD ? animD.vers : deploi; if (cours === v) return;
+  if (de === 0) pasDeploi();
+  const p = pose(), avant = deploi; etaler(v); const b = boiteNiveaux(); etaler(avant);
+  ombres(boiteNiveaux().union(b));
+  animD = { de, vers: v, t0: performance.now(), A: p, B: poseBoite(b, p.theta, p.phi) }; poser(p);
+  controles.enabled = false; boutonsDeploi(v);
+  if (reduit.matches) animD.t0 -= DUREE_D;
+  demander();
+}
+function deployer(t) {
+  const u = Math.min(1, (t - animD.t0) / DUREE_D);
+  deploi = animD.de + (animD.vers - animD.de) * u; etaler(deploi); poser(melange(animD.A, animD.B, lisse(u)));
+  if (u >= 1) { deploi = animD.vers; animD = null; etaler(deploi); ombres(); controles.enabled = true; controles.update(); }
+}
+for (const b of document.querySelectorAll("#p3d-deploi button")) b.addEventListener("click", () => deploiVers(+b.dataset.d));
+boutonsDeploi(0);
+
 bouton.addEventListener("click", () => (actif && sensAnim >= 0 ? sortir() : entrer()));
 // Les commandes du plan gardent leur place : Emprise et Tracer ramènent au plan et entrent dans leur mode ; Cadrer cadre la vue active.
 for (const id of ["#b-emprise", "#b-tracer"]) $(id).addEventListener("click", () => sortir(), { capture: true });
@@ -366,14 +417,11 @@ new ResizeObserver(taille).observe(toile);
 new MutationObserver(() => { appliquerRendu(); demander(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
 // ---- Panneau : niveaux (annulables, enregistrés avec le plan) et rendu (réglage de la vue, gardé dans ce navigateur).
-const niveaux = (d) => { const n = Math.max(1, Math.min(12, Math.round(S.niveaux || 4) + d)); if (n === (S.niveaux || 4)) return; garder(); S.niveaux = n; enregistrer(); rafraichir(); };
-$("#p3d-moins").addEventListener("click", () => niveaux(-1));
-$("#p3d-plus").addEventListener("click", () => niveaux(1));
 for (const b of document.querySelectorAll("#p3d-rendu button")) b.addEventListener("click", () => { reglages.rendu = b.dataset.r; garderReglages(); appliquerRendu(); demander(); });
 
 // Le squelette appelle maj() après chaque calcul : la scène sera reconstruite à la prochaine image, si la vue est ouverte.
 // figer(p) et projeter() servent aux essais : une image de la levée à l'avancement p, et la position à l'écran d'un point.
 window.vue3d = { maj() { sale = true; demander(); }, entrer, sortir, cadrer, camera, controles, modele, mesure: null, scene: () => sc, fond: () => `#${monde.background.getHexString()}`,
-  etat: () => ({ actif, anim: !!anim, progres, sens: sensAnim }),
+  etat: () => ({ actif, anim: !!anim, progres, sens: sensAnim, deploi, deploiement: !!animD }),
   figer(p) { anim = null; sensAnim = 0; progres = p; levee(p); renderer.render(monde, camera); },
   projeter(x, y, z = 0) { const v = new THREE.Vector3(...V3(x, y, z)).project(camera); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; } };
