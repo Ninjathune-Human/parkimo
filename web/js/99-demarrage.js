@@ -18,6 +18,9 @@ else window.addEventListener("resize", () => relayout());
   await withTimeout(loadBasemap(), 2500);
   // Première visite : un exemple ; un projet vidé volontairement reste vide.
   if (!restored && !site.parcel.length && !baseShown()) { site = EXAMPLES.ruisseau(); exampleName = "ruisseau"; }
+  // Lien direct vers un type d'étude (?type=surface ou ?type=silo, depuis le README) : appliqué une fois, puis retiré de l'adresse.
+  const typeLien = new URLSearchParams(location.search).get("type");
+  if (typeLien === "surface" || typeLien === "silo") { params.silo = typeLien === "silo"; history.replaceState(null, "", location.pathname + location.hash); }
   updateLayersUI();
   if (W < 520) { $("#stats-head").setAttribute("aria-expanded", "false"); $("#stats-body").hidden = true; $("#stats").dataset.open = "false"; }
   if (W < 760) { $("#layers-head").setAttribute("aria-expanded", "false"); $("#layers-body").hidden = true; }
