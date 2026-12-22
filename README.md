@@ -2,7 +2,11 @@
 
 ![Parkimo, étude de capacité de stationnement](docs/banniere.png)
 
-**[Ouvrir l'application · Open the app](https://ninjathune-human.github.io/parkimo/)**
+**Ouvrir · Open**
+
+- **[Parkimo Surface](https://ninjathune-human.github.io/parkimo/?type=surface)** : parking de surface · surface car park
+- **[Parkimo Structure](https://ninjathune-human.github.io/parkimo/?type=silo)** : parking en ouvrage, silo · multi-storey car park
+- **[Squelette de la structure](https://ninjathune-human.github.io/parkimo/squelette/?3d)** : prototype de conception par les voies, vue 3D · lane-skeleton prototype, 3D view
 
 ## Français
 
