@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Parkimo · essai du squelette</title>
 <style>
-:root { --barre: 82px; --fond: #EEF1EF; --grille: rgba(17,22,20,.07); --label: #111614; --label-2: rgba(17,22,20,.62); --verre: rgba(255,255,255,.78); --trait: rgba(17,22,20,.12); --accent: #007AFF; --dalle: #D9DDD9; --enrobe: #8E9499; --place: #A3A9AE; --marque: #FFFFFF; --mur: #2B3136; --rouge: #FF3B30; --os: #FF9500; --pieton: #3F86C9; --rampe: #C7B594; }
-:root[data-theme="nuit"] { color-scheme: dark; --fond: #14181A; --grille: rgba(238,243,240,.07); --label: #EEF3F0; --label-2: rgba(238,243,240,.64); --verre: rgba(30,35,38,.78); --trait: rgba(238,243,240,.14); --accent: #0A84FF; --dalle: #2A3034; --enrobe: #4A5157; --place: #5A6268; --marque: #E9EDEB; --mur: #C9D0CD; --rouge: #FF453A; --pieton: #5AA0E0; --rampe: #8E7C5E; }
+:root { --barre: 82px; --fond: #EEF1EF; --grille: rgba(17,22,20,.07); --label: #111614; --label-2: rgba(17,22,20,.62); --verre: rgba(255,255,255,.78); --trait: rgba(17,22,20,.12); --accent: #007AFF; --dalle: #D9DDD9; --enrobe: #8E9499; --place: #A3A9AE; --marque: #FFFFFF; --mur: #2B3136; --rouge: #FF3B30; --os: #FF9500; --pieton: #3F86C9; --rampe: #C7B594; --relief: #FFFFFF; }
+:root[data-theme="nuit"] { color-scheme: dark; --fond: #14181A; --grille: rgba(238,243,240,.07); --label: #EEF3F0; --label-2: rgba(238,243,240,.64); --verre: rgba(30,35,38,.78); --trait: rgba(238,243,240,.14); --accent: #0A84FF; --dalle: #2A3034; --enrobe: #4A5157; --place: #5A6268; --marque: #E9EDEB; --mur: #C9D0CD; --rouge: #FF453A; --pieton: #5AA0E0; --rampe: #8E7C5E; --relief: rgba(238,243,240,.10); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fond); color: var(--label); font: 15px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", system-ui, sans-serif; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
@@ -35,6 +35,11 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
 #theme { position: absolute; top: 8px; right: 12px; padding: 2px; border-radius: 10px; } /* sur la ligne du titre : le bilan ne grandit pas */
 #theme button { min-height: 24px; padding: 0 9px; font-size: 12px; border-radius: 8px; }
 #bilan dt { color: var(--label-2); } #bilan dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+/* Projet en fichier : deux commandes en relief, 28 px (36 au doigt), zone de toucher portée à 44 px */
+#projet { display: grid; grid-template-columns: auto 1fr 1fr; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--label-2); }
+#projet button { position: relative; min-height: 28px; min-width: 0; padding: 0 12px; border-radius: 8px; font-size: 13px; background: var(--relief); box-shadow: inset 0 0 0 1.5px var(--trait); }
+#projet button::before { content: ""; position: absolute; inset: -8px 0; }
+@media (pointer: coarse) { #projet button { min-height: 36px; border-radius: 10px; } #projet button::before { inset: -4px 0; } }
 #barre { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 4px; padding: 6px; border-radius: 30px; }
 button { font: inherit; color: var(--label); background: none; border: 0; min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 22px; cursor: pointer; font-weight: 600; white-space: nowrap; }
 button:active { transform: scale(.96); }
@@ -79,6 +84,7 @@ button:disabled { opacity: .35; }
   <summary><h1>Essai du squelette</h1><div class="n"><span id="s-places">0</span><small>places</small></div><span id="s-resume" class="resume"></span></summary>
   <dl><dt>Emprise</dt><dd id="s-emprise">–</dd><dt>Par place</dt><dd id="s-ratio">–</dd><dt>Branches</dt><dd id="s-branches">0</dd><dt>Piétons</dt><dd id="s-pietons">–</dd><dt>Rampes</dt><dd id="s-rampes">–</dd><dt>Escaliers</dt><dd id="s-escaliers">–</dd><dt>Structure</dt><dd id="s-structure">–</dd><dt>Contreventement</dt><dd id="s-contrev">–</dd></dl>
   <details id="principes"><summary><span>Principes</span><span id="s-principes">–</span></summary><ul id="l-principes"></ul></details>
+  <div id="projet"><span>Projet</span><button id="b-ouvrir" type="button">Ouvrir</button><button id="b-enregistrer" type="button">Enregistrer</button><input id="i-ouvrir" type="file" hidden></div>
   <div id="theme" class="seg" role="group" aria-label="Affichage, jour ou nuit"><button data-theme="jour">Jour</button><button data-theme="nuit">Nuit</button></div>
   </details>
 </section>
@@ -556,8 +562,9 @@ function horsPlace(p) {
 // rangées, de 2,50 m en 2,50 m, là où le noyau ne prend que des places. La recherche couvre toutes les places, à 40 m ou
 // à 25 m pour celles du fond d'un cul-de-sac ; chaque implantation est jugée par la mesure même du principe (desservir).
 let cleEsc = "";
+const cleEscaliers = () => JSON.stringify([S.noeuds, S.branches, S.rampes || [], S.helices || [], S.systeme, S.parc]);
 function placer() {
-  const cle = JSON.stringify([S.noeuds, S.branches, S.rampes || [], S.helices || [], S.systeme, S.parc]); if (cle === cleEsc) return; cleEsc = cle;
+  const cle = cleEscaliers(); if (cle === cleEsc) return; cleEsc = cle;
   const t0 = performance.now(); S.escaliers = []; S.passages = []; mesurer();
   const pl = calc.pl, libres = calc.emprises.filter((e) => e.nature !== "place"), cands = [], R = S.branches.map((b) => repere(b));
   S.branches.forEach((b, i) => { for (const c of ["g", "d"]) {
@@ -1490,7 +1497,33 @@ $("#calques").addEventListener("click", (ev) => {
   actif = +x.dataset.c; menuType = false; calque = actif === 1 ? 1 : 0; choix = choixN = choixR = choixE = choixH = -1; ficheTrame = true; pointer(); aide(); for (const y of $("#calques").children) y.setAttribute("aria-pressed", String(y === x)); fiche(); rafraichir(false);
 });
 $("#b-annuler").addEventListener("click", annuler); $("#b-cadrer").addEventListener("click", cadrer);
-addEventListener("keydown", (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === "z") { ev.preventDefault(); annuler(); } });
+addEventListener("keydown", (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === "z") { ev.preventDefault(); annuler(); } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); enregistrerFichier(); } });
+
+// ---- Projet en fichier .parkimo.json : le squelette entier, le même sur PC, iPad et iPhone. Ouvrir se défait avec Annuler.
+let nomProjet = null; // le nom du fichier ouvert, repris à l'enregistrement
+let telechargements = null; // dans l'aperçu Claude, seul son enregistrement est permis ; ailleurs, le téléchargement du navigateur
+if (window.claude && window.claude.use) window.claude.use("downloads").then((d) => { telechargements = d; }, () => {});
+function enregistrerFichier() {
+  const texte = JSON.stringify({ format: "parkimo-squelette", version: 1, projet: S });
+  const nom = nomProjet || `Parkimo ${new Date().toISOString().slice(0, 10)}.parkimo.json`;
+  if (telechargements) { telechargements.save({ filename: nom, data: texte }).catch((e) => { if (!e || e.code !== "declined") { $("#aide").classList.remove("lu"); $("#aide").textContent = "Le projet n'a pas pu être enregistré ici"; } }); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([texte], { type: "application/json" })); a.download = nom;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+$("#b-enregistrer").addEventListener("click", enregistrerFichier);
+$("#b-ouvrir").addEventListener("click", () => $("#i-ouvrir").click());
+$("#i-ouvrir").addEventListener("change", async (ev) => {
+  const f = ev.target.files[0]; ev.target.value = ""; if (!f) return; // aucun filtre de type : le contenu est vérifié ci-dessous
+  let p = null;
+  try { const d = JSON.parse(await f.text()); if (d && d.format === "parkimo-squelette" && d.projet && Array.isArray(d.projet.noeuds) && Array.isArray(d.projet.branches)) p = d.projet; } catch (e) { /* fichier illisible */ }
+  $("#aide").classList.remove("lu");
+  if (!p) { $("#aide").textContent = `${f.name} n'est pas un projet Parkimo`; return; }
+  garder(); S = p; completer(); nomProjet = f.name;
+  cleEsc = cleEscaliers(); // les escaliers du fichier restent tels qu'enregistrés
+  pointer(); choix = choixN = choixR = choixE = choixH = -1; calculer(); fiche(); enregistrer(); cadrer();
+  $("#aide").textContent = `${f.name} ouvert`;
+});
 
 // ---- Départ : le dernier essai, sinon une boucle avec une antenne.
 try { const s = JSON.parse(localStorage.getItem("parkimo.squelette.5") || "null"); if (s && s.noeuds && s.branches) S = s; } catch (e) { /* stockage indisponible */ }
@@ -1501,15 +1534,19 @@ const EXEMPLE = (y) => ({ noeuds: [[0, 0], [60, 0], [60, y], [0, y], [90, 0]], b
 const publies = [[[27, 21.5], [52.5, -5.5], [76, -4.4], [-5.5, 8]], [[24.5, 21.5], [47.5, -5.5], [76, -4.4], [-5.5, 8]]].map((l) => JSON.stringify(l));
 const ancien = (S.v || 0) < 5 && [15, 16].some((y) => JSON.stringify([S.noeuds, S.branches]) === JSON.stringify([EXEMPLE(y).noeuds, EXEMPLE(y).branches])) && !(S.rampes || []).length && (!(S.escaliers || []).length || publies.includes(JSON.stringify(S.escaliers.map((e) => e.p))));
 const neuf = !S.branches.length || ancien;
-// Essai enregistré avant la logique d'ensemble : ses bandes posées à la main ou absentes passent en « auto ».
-if (!S.v) for (const b of S.branches) if (b.pieton !== "aucun") b.pieton = "auto";
 if (neuf) S = EXEMPLE(16);
-S.v = 5;
-if (!Array.isArray(S.passages)) S.passages = [];
-if (!PARCS[S.parc]) S.parc = "enterre"; // par défaut le cas le plus strict : 40 m et 25 m
-if (S.escAuto === undefined) S.escAuto = !(S.escaliers || []).length; // un plan sans escalier les reçoit d'office ; ceux posés à la main restent en place
-if (!SYSTEMES[S.systeme]) S.systeme = "beton"; // par défaut la grande portée béton : aucun appui dans le plateau
-if (S.auto === undefined) S.auto = true; // un essai enregistré avant la trame automatique la reçoit
+// Un essai d'une version antérieure, gardé dans l'appareil ou ouvert d'un fichier, reçoit les réglages venus depuis.
+function completer() {
+  // Essai enregistré avant la logique d'ensemble : ses bandes posées à la main ou absentes passent en « auto ».
+  if (!S.v) for (const b of S.branches) if (b.pieton !== "aucun") b.pieton = "auto";
+  S.v = 5;
+  if (!Array.isArray(S.passages)) S.passages = [];
+  if (!PARCS[S.parc]) S.parc = "enterre"; // par défaut le cas le plus strict : 40 m et 25 m
+  if (S.escAuto === undefined) S.escAuto = !(S.escaliers || []).length; // un plan sans escalier les reçoit d'office ; ceux posés à la main restent en place
+  if (!SYSTEMES[S.systeme]) S.systeme = "beton"; // par défaut la grande portée béton : aucun appui dans le plateau
+  if (S.auto === undefined) S.auto = true; // un essai enregistré avant la trame automatique la reçoit
+}
+completer();
 pointer();
 // Affichage jour ou nuit : le choix est enregistré ; sans choix, l'appareil décide et peut changer d'avis.
 const theme = (t, garde) => { document.documentElement.dataset.theme = t; if (garde) try { localStorage.setItem("parkimo.theme", t); } catch (e) { /* stockage indisponible */ }
