@@ -7,6 +7,11 @@ pub const KIND_PMR: u8 = 1;
 pub const KIND_IRVE: u8 = 2;
 pub const KIND_PMR_IRVE: u8 = 3;
 
+/// Place adaptée aux personnes à mobilité réduite, avec ou sans recharge.
+pub fn adaptee(k: u8) -> bool {
+    matches!(k, KIND_PMR | KIND_PMR_IRVE)
+}
+
 #[derive(Clone)]
 pub struct Stall {
     pub q: Quad,

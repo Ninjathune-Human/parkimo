@@ -39,6 +39,9 @@ pub struct Site {
     /// Parc de stationnement en ouvrage (silo) : absent ou inactif = parking de surface.
     #[serde(default)]
     pub ouvrage: Option<crate::ouvrage::Ouvrage>,
+    /// Relief autour de la parcelle, s'il est connu.
+    #[serde(default)]
+    pub relief: Option<crate::relief::Relief>,
 }
 
 /// Typologie imposée au tronçon d'axe qui passe par `p` (repère recalé à chaque calcul).
@@ -346,6 +349,9 @@ pub struct Layout {
     pub ombrieres: Vec<[P2; 4]>,
     /// Ombrage du parc extérieur (vide pendant un calcul rapide et en ouvrage).
     pub ombrage: crate::ombrage::Ombrage,
+    /// Pente du terrain sous les places (absente sans relief et pendant un calcul rapide).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pentes: Option<crate::relief::Pentes>,
     /// Constats de conformité (vide pendant un calcul rapide).
     pub constats: Vec<crate::conformite::Constat>,
     /// Parc en ouvrage : trame, poteaux, dalle, niveaux (absent pour un parking de surface).

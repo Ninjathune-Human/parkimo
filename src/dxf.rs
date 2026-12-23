@@ -78,6 +78,9 @@ pub struct ExportIn {
     pub date: String,
     #[serde(default)]
     pub dress: DressIn,
+    /// Relief de l'emprise : ses courbes de niveau vont sur les calques TER_*.
+    #[serde(default)]
+    pub relief: Option<crate::relief::Relief>,
     /// Épure de giration à dessiner sur les calques GIR_*.
     #[serde(default)]
     pub giration: Option<crate::giration::api::EpureIn>,
@@ -152,6 +155,10 @@ impl Writer {
         ring.iter().map(|p| (self.tf)(p[0], p[1])).collect()
     }
     fn lwpoly(&mut self, layer: &str, pts: &[(f64, f64)], closed: bool) {
+        self.lwpoly_z(layer, pts, closed, None);
+    }
+    /// Polyligne posée à une altitude.
+    fn lwpoly_z(&mut self, layer: &str, pts: &[(f64, f64)], closed: bool, z: Option<f64>) {
         if pts.len() < 2 {
             return;
         }
@@ -159,6 +166,9 @@ impl Writer {
         self.pair(100, "AcDbPolyline");
         self.pair(90, &pts.len().to_string());
         self.pair(70, if closed { "1" } else { "0" });
+        if let Some(z) = z {
+            self.pair(38, &num(z));
+        }
         for &(x, y) in pts {
             self.xy(10, x, y);
         }
@@ -239,12 +249,20 @@ impl Writer {
         }
     }
     fn text(&mut self, layer: &str, x: f64, y: f64, h: f64, s: &str, centered: bool) {
+        self.text_rot(layer, x, y, h, s, centered, 0.0);
+    }
+    /// Texte tourné de `deg` autour de son point d'insertion.
+    #[allow(clippy::too_many_arguments)]
+    fn text_rot(&mut self, layer: &str, x: f64, y: f64, h: f64, s: &str, centered: bool, deg: f64) {
         self.head("TEXT", layer);
         self.pair(100, "AcDbText");
         self.xy(10, x, y);
         self.pair(30, "0.0");
         self.pair(40, &num(h));
         self.pair(1, &dxf_text(s));
+        if deg != 0.0 {
+            self.pair(50, &num(deg));
+        }
         if centered {
             self.pair(72, "1");
             self.pair(11, &num(x));
@@ -274,6 +292,19 @@ impl Writer {
         }
         self.pair(50, &num(dy.atan2(dx).to_degrees().rem_euclid(360.0)));
     }
+}
+
+/// Milieu d'une ligne (à mi-longueur), angle de son segment en degrés, dans le sens de lecture, et longueur.
+fn milieu(pts: &[(f64, f64)]) -> ((f64, f64), f64, f64) {
+    let l = |w: &[(f64, f64)]| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+    let total: f64 = pts.windows(2).map(l).sum();
+    let mut reste = total / 2.0;
+    let w = pts.windows(2).find(|w| { reste -= l(w); reste <= 0.0 }).unwrap_or(&pts[..2]);
+    let t = 1.0 + reste / l(w).max(1e-9);
+    let (dx, dy) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+    let deg = dy.atan2(dx).to_degrees();
+    let deg = if deg > 90.0 { deg - 180.0 } else if deg <= -90.0 { deg + 180.0 } else { deg };
+    ((w[0].0 + dx * t, w[0].1 + dy * t), deg, total)
 }
 
 /// Découpe d'un segment par le rectangle [x0, y0, x1, y1] (Liang-Barsky).
@@ -569,6 +600,16 @@ pub fn export(inp: &ExportIn) -> ExportOut {
             }
         }
     }
+    // Relief : courbes de niveau à leur altitude, cote posée sur les courbes maîtresses.
+    for c in inp.relief.as_ref().map(|r| crate::relief::courbes(r).courbes).unwrap_or_default() {
+        let pts = w.map(&c.p);
+        w.lwpoly_z(if c.m { "TER_COURBES_MAITRESSES" } else { "TER_COURBES" }, &pts, c.f, Some(c.z));
+        let ((x, y), deg, l) = milieu(&pts);
+        if c.m && l > 15.0 {
+            let (s, k) = deg.to_radians().sin_cos();
+            w.text_rot("TER_ALTITUDES", x - 0.7 * s, y + 0.7 * k, 0.8, &format!("{:.0}", c.z), true, deg);
+        }
+    }
 
     // Projet.
     for p in paved_outline(&lay) {
@@ -813,7 +854,8 @@ pub fn export(inp: &ExportIn) -> ExportOut {
     if let Some([x0, y0, x1, y1]) = c.emprise {
         w.ring("EMPRISE", &[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
         info.push(format!(
-            "Sources : IGN, Géoplateforme, Parcellaire Express{}",
+            "Sources : IGN, Géoplateforme, Parcellaire Express{}{}",
+            inp.relief.as_ref().map(|r| format!(", {}", r.source)).unwrap_or_default(),
             if inp.date.is_empty() {
                 String::new()
             } else {
@@ -916,8 +958,34 @@ mod tests {
                     "arbres":[{"b":"ARB_PALMIER","p":[40,30],"a":15,"s":2.4}]}"#,
             )
             .unwrap(),
+            relief: None,
             giration: None,
         }
+    }
+
+    #[test]
+    fn les_courbes_de_niveau_sont_a_leur_altitude() {
+        let mut inp = sample(true);
+        // Versant à 10 % vers le nord, de 300 à 312 m : maîtresses à 300, 305 et 310 m.
+        let (nx, ny) = (161, 121);
+        inp.relief = serde_json::from_value(serde_json::json!({
+            "source": "LiDAR HD", "o": [-20, -20], "pas": [1, 1], "nx": nx, "base": 300,
+            "z": (0..nx * ny).map(|k| 10 * (k / nx)).collect::<Vec<i32>>()
+        }))
+        .unwrap();
+        let d = export(&inp).dxf;
+        let altitudes = |calque: &str| -> Vec<f64> {
+            let debut = format!("  8\n{calque}\n100\nAcDbPolyline\n");
+            d.split(&debut).skip(1).map(|e| e.split(" 38\n").nth(1).unwrap().lines().next().unwrap().parse().unwrap()).collect()
+        };
+        let fines = altitudes("TER_COURBES");
+        assert!([301.0, 304.0, 306.0, 311.0].iter().all(|z| fines.contains(z)), "{fines:?}");
+        assert!([305.0, 310.0].iter().all(|z| altitudes("TER_COURBES_MAITRESSES").contains(z)));
+        // Cote le long de la courbe, qui suit la convergence des méridiens (environ 3,1° à Nice).
+        let cote = d.split("  8\nTER_ALTITUDES\n").find(|e| e.contains("  1\n305\n")).unwrap();
+        let deg: f64 = cote.split(" 50\n").nth(1).unwrap().lines().next().unwrap().parse().unwrap();
+        assert!((deg - 3.1).abs() < 0.2, "{deg}°");
+        assert!(d.contains("Parcellaire Express, LiDAR HD - import du"));
     }
 
     #[test]

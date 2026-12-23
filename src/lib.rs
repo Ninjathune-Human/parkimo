@@ -22,6 +22,7 @@ pub mod planted;
 pub mod proj;
 pub mod projet;
 pub mod region;
+pub mod relief;
 pub mod resume;
 pub mod rows;
 pub mod scene;
@@ -218,6 +219,7 @@ pub fn solve(site: &Site) -> Layout {
     // Le contrôle observe le plan fini ; pendant un glisser (calcul rapide), il attend le relâchement.
     if !site.params.quick {
         lay.ombrage = ombrage::mesurer(site, &lay);
+        lay.pentes = relief::pentes(site, &lay);
         lay.constats = conformite::controler(site, &lay);
     }
     if site.params.scene {
@@ -862,6 +864,15 @@ unsafe fn json_call<I: serde::de::DeserializeOwned, O: serde::Serialize>(
 #[no_mangle]
 pub unsafe extern "C" fn occupation_json(ptr: *const u8, n: usize) -> *const u8 {
     json_call(ptr, n, occupation::occupation)
+}
+
+/// Courbes de niveau du relief.
+///
+/// # Safety
+/// `ptr` doit pointer vers `n` octets JSON valides alloués par `alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn courbes_json(ptr: *const u8, n: usize) -> *const u8 {
+    json_call(ptr, n, relief::courbes)
 }
 
 /// Export DXF AutoCAD géoréférencé.

@@ -1,7 +1,7 @@
 //! Contrôle de conformité : le plan fini est confronté au référentiel (`normes`) et chaque règle
 //! rend un constat. Le contrôle observe : il ne modifie ni les places ni la circulation.
 
-use crate::layout::{KIND_PMR, KIND_PMR_IRVE};
+use crate::layout::adaptee;
 use crate::model::{Layout, Programme, Site, P2};
 use crate::normes::{accessibilite, irve, nf, ps, urbanisme, Val};
 use crate::ouvrage::plateau::Densite;
@@ -95,6 +95,7 @@ pub fn controler(site: &Site, lay: &Layout) -> Vec<Constat> {
     if p.programme == Programme::Public {
         dimensions(&mut out, site, lay, ouvrage.is_some());
         places_adaptees(&mut out, site, lay);
+        terrain(&mut out, lay);
         if let Some((o, reglages)) = ouvrage {
             structure(&mut out, site, o, reglages);
         }
@@ -107,10 +108,39 @@ pub fn controler(site: &Site, lay: &Layout) -> Vec<Constat> {
         ));
     }
     recharge(&mut out, lay);
-    if ouvrage.is_none() {
-        parc_exterieur(&mut out, lay);
+    match ouvrage {
+        Some((o, _)) => sous_la_dalle(&mut out, site, o),
+        None => parc_exterieur(&mut out, lay),
     }
     out
+}
+
+/// Pente du terrain naturel sous les places.
+fn terrain(out: &mut Vec<Constat>, lay: &Layout) {
+    let Some(pentes) = &lay.pentes else { return };
+    for (code, libelle, limite, rang, adaptees) in [
+        ("nf.pente.axe", "Pente des places dans leur axe", nf::PENTE_PLACE_AXE_MAX, 0, false),
+        ("nf.pente.place", "Plus grande pente des places", nf::PENTE_PLACE_MAX, 1, false),
+        ("acc.pmr.pente", "Pente des places adaptées", accessibilite::PMR_DEVERS_MAX, 1, true),
+    ] {
+        let vues: Vec<f64> = lay.stalls.iter().zip(&pentes.places).filter(|(s, _)| adaptee(s.k) == adaptees).filter_map(|(_, p)| p.map(|p| p[rang])).collect();
+        let Some(pire) = vues.iter().copied().reduce(f64::max) else { continue };
+        let exige = 100.0 * limite.v;
+        let mut c = chiffre(code, libelle, Val { unite: "%", ..limite }, pire, exige, false);
+        let trop = vues.iter().filter(|&&p| p > exige + 1e-6).count();
+        if trop > 0 {
+            c.detail = format!("{trop} place{} trop en pente sur {}, d'après le terrain naturel", if trop > 1 { "s" } else { "" }, vues.len());
+        }
+        out.push(c);
+    }
+}
+
+/// Le calcul d'un ouvrage pose la dalle sur un sol plat : le dénivelé du terrain est signalé.
+fn sous_la_dalle(out: &mut Vec<Constat>, site: &Site, o: &OuvrageOut) {
+    let Some((r, [bas, haut])) = site.relief.as_ref().and_then(|r| Some((r, r.extremes(&o.dalle)?))) else { return };
+    let mut c = info("ouvrage.terrain", "Dénivelé du terrain sous la dalle", &format!("{} (IGN)", r.source), "Le calcul suppose un terrain plat");
+    (c.mesure, c.unite) = (Some(r3(haut - bas)), "m".into());
+    out.push(c);
 }
 
 /// Places et allées : tableau 2 de la NF P 91-100 pour l'inclinaison du plan (90° en ouvrage).
@@ -176,7 +206,7 @@ fn places_adaptees(out: &mut Vec<Constat>, site: &Site, lay: &Layout) {
     let etroite = lay
         .stalls
         .iter()
-        .filter(|s| s.k == KIND_PMR || s.k == KIND_PMR_IRVE)
+        .filter(|s| adaptee(s.k))
         .map(|s| largeur(&s.q))
         .fold(f64::MAX, f64::min);
     if etroite < f64::MAX {
