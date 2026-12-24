@@ -6,7 +6,7 @@ use crate::model::{Layout, Programme, Site, P2};
 use crate::normes::{accessibilite, irve, nf, ps, urbanisme, Val};
 use crate::ouvrage::plateau::Densite;
 use crate::ouvrage::{Ouvrage, OuvrageOut};
-use crate::pente::{evacuation, Pente, PenteOut};
+use crate::pente::{evacuation, Pente, PenteOut, ECART_MAX};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +178,15 @@ fn projet(out: &mut Vec<Constat>, o: &PenteOut, reglages: &Pente, places: usize)
         out.push(chiffre("plu.recul", "Recul des limites voisines", plu, o.recul, reglages.recul, true));
     }
     let haut = &o.niveaux[0];
+    // Un plateau reste sous 2 % : il s'écarte d'une route plus raide.
+    if o.ecart_route > 0.15 {
+        let (statut, detail) = if haut.voies.is_empty() && o.ecart_route > ECART_MAX {
+            (Statut::Ecart, "Route trop raide pour y prendre des places : son profil est à reprendre devant le parc")
+        } else {
+            (Statut::Info, "Raccord à prévoir le long de la route, de plain-pied devant l'entrée")
+        };
+        out.push(Constat { statut, mesure: Some(o.ecart_route), unite: "m".into(), ..info("projet.plain_pied", "Écart entre la route et le plateau haut", "Relief", detail) });
+    }
     if haut.voies.is_empty() {
         let detail = format!("{} places en bataille sur la route élargie : manœuvres à valider avec son gestionnaire", haut.places[1] - haut.places[0]);
         out.push(info("projet.manoeuvre", "Places prises depuis la route", "Voirie", &detail));

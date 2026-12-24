@@ -255,6 +255,25 @@ fn les_coupes_montrent_le_terrain_et_l_ouvrage() {
     assert!((max - o.hauteur).abs() < 0.15, "{max} {}", o.hauteur);
 }
 
+/// Devant une route à 7 %, un plateau tenu à 2 % s'en écarte : les places ne se prennent plus depuis
+/// elle, et le parc conseillé a sa voie.
+#[test]
+fn une_route_raide_ecarte_les_rangees_prises_depuis_elle() {
+    let mut v = site(0.45, json!({ "places": 30 }), false);
+    let (nx, x0) = (141, -70.0);
+    let z: Vec<i64> = v["relief"]["z"].as_array().unwrap().iter().enumerate().map(|(k, z)| z.as_i64().unwrap() + (5.8 * ((k % nx) as f64 + x0)).round() as i64).collect();
+    v["relief"]["z"] = json!(z);
+    let l = etude(v);
+    let o = pente(&l);
+    assert!(o.ecart_route > 0.3, "{}", o.ecart_route);
+    for p in &o.partis {
+        let prise_depuis_la_route = matches!(serde_json::to_value(p.parti).unwrap().as_str(), Some("balcon" | "file"));
+        assert_eq!(p.manques.contains(&"route"), prise_depuis_la_route, "{p:?}");
+    }
+    assert!(!o.niveaux[0].voies.is_empty());
+    assert_eq!(l.constats.iter().find(|c| c.code == "projet.plain_pied").unwrap().statut, Statut::Info);
+}
+
 /// Un parti qui ne tient nulle part garde sa ligne au bilan : sur une bande de terrain peu profonde,
 /// seuls restent les plateaux étroits.
 #[test]

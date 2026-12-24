@@ -149,7 +149,7 @@ function coupeRang() {
   const h = C.map((c) => c.facade);
   return h.indexOf(Math.max(...h));
 }
-const MANQUES = { terrain: "ne tient pas", rampe: "sans rampe", hauteur: "trop haut", places: "trop petit" };
+const MANQUES = { terrain: "ne tient pas", route: "route trop raide", rampe: "sans rampe", hauteur: "trop haut", places: "trop petit" };
 let partisVus = [];
 function updateCoupe() {
   const p = layout && !layout.error && layout.pente, box = $("#coupe");

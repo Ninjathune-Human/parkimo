@@ -120,7 +120,7 @@ pub struct PartiOut {
     pub surface: f64,
     pub hauteur: f64,
     pub terre: f64,
-    /// Ce qui ne passe pas : "rampe", "hauteur", "places" ; "terrain" si le parti ne tient nulle part.
+    /// Ce qui ne passe pas : "route", "rampe", "hauteur", "places" ; "terrain" si le parti ne tient nulle part.
     pub manques: Vec<&'static str>,
     /// Le mieux placé des partis étudiés.
     pub conseille: bool,
@@ -216,9 +216,16 @@ fn q4(q: Quad) -> [P2; 4] {
     q.0.map(p2)
 }
 
-/// Ce qui ne passe pas dans un parti : la rampe, la hauteur du plan d'urbanisme, le programme.
+/// Au-delà de cet écart entre la route et le plateau haut, on n'y gare plus depuis la route (m).
+pub const ECART_MAX: f64 = 0.30;
+
+/// Ce qui ne passe pas dans un parti : la route trop raide devant une rangée prise depuis elle, la
+/// rampe, la hauteur du plan d'urbanisme, le programme.
 fn manques(x: &Parc, o: &Pente) -> Vec<&'static str> {
     let mut v = Vec::new();
+    if x.gabarit.haut.iter().all(|b| !b.voie) && x.altitude.ecart > ECART_MAX {
+        v.push("route");
+    }
     if x.gabarit.bas.is_some() && x.rampe.is_none() {
         v.push("rampe");
     }
