@@ -80,7 +80,7 @@ Une page publiée sur claude.ai ne peut pas joindre ces services : le fond de ca
 Le plan est calculé à plat ; le relief l'observe sans le modifier. Pour un parc accessible au public, le contrôle de conformité mesure la pente du terrain naturel sous chaque place (plan moyen de quinze points) et la compare à trois limites : 5 % dans l'axe de la place et 7,5 % pour sa plus grande pente (NF P 91-100, § 3.4), 2 % pour une place adaptée (arrêté du 20/04/2017, art. 3). Le calque **Places trop en pente** les marque sur le plan, et le bilan en donne le nombre à côté de la pente moyenne de la parcelle. Pour un parc en ouvrage, dont les places sont sur des planchers, seul le dénivelé du terrain sous la dalle est signalé.
 
 - Les altitudes sont lues sur la grille même du service (WGS84G, niveau 17 pour le LiDAR HD, 15 pour le RGE ALTI). Demandées sur une autre grille, elles reviennent en marches d'escalier et faussent les pentes.
-- 1 024 nœuds par côté au plus : environ 1 m entre nœuds jusqu'à 880 m d'emprise, 2 m jusqu'à 1,7 km.
+- 1 024 nœuds par côté au plus : environ 1 m entre nœuds jusqu'à 800 m d'emprise, 2 m jusqu'à 1,6 km.
 - Au-delà de 2,50 m entre nœuds (RGE ALTI, très grande emprise), les places ne sont pas jugées : comparé au LiDAR HD sur quatre sites, le verdict à 5 % changeait pour 6 à 29 % des places. Les courbes et la pente moyenne restent.
 - Export DXF : une polyligne par courbe, à son altitude (code 38), utilisable pour un modèle de terrain.
 
