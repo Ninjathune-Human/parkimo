@@ -44,17 +44,28 @@ pub struct Pente {
     pub hauteur: f64,
     /// Recul par rapport aux limites voisines (m).
     pub recul: f64,
+    /// Pente maximale de la rampe (fraction), 18 % au plus.
+    pub rampe_max: f64,
+    /// Trottoir de la rampe (m), 0,90 m au moins : il tient lieu d'escalier (PS 13, § 9).
+    pub trottoir: f64,
+    /// Hauteur d'étage voulue (m) ; 0 = la plus basse qui laisse 2,20 m libres sous les poutres.
+    pub etage: f64,
+    /// Côté des poteaux (m).
+    pub poteau: f64,
     /// Parti montré ; absent = le mieux placé.
     pub parti: Option<Parti>,
 }
 
 impl Default for Pente {
     fn default() -> Self {
-        Pente { actif: false, routes: Vec::new(), voisins: Vec::new(), batis: Vec::new(), places: 0, largeur_route: 6.0, travee: 2, portee: 16.0, hauteur: 0.0, recul: 0.0, parti: None }
+        Pente { actif: false, routes: Vec::new(), voisins: Vec::new(), batis: Vec::new(), places: 0, largeur_route: 6.0, travee: 2, portee: 16.0, hauteur: 0.0, recul: 0.0, rampe_max: nf::PENTE_RAMPE_MAX.v, trottoir: esquisse::TROTTOIR, etage: 0.0, poteau: esquisse::POTEAU, parti: None }
     }
 }
 
 impl Pente {
+    fn poteau(&self) -> f64 {
+        self.poteau.clamp(0.20, 0.80)
+    }
     fn travee(&self) -> usize {
         self.travee.clamp(1, 4) as usize
     }

@@ -5,6 +5,7 @@
 //! et des allées de 6,00 m), trame de densité longue (poteaux en façade et en dos à dos), moyenne ou
 //! courte (poteaux en tête de place), plancher du système constructif retenu (`systemes`).
 
+pub mod adaptees;
 pub mod bim;
 pub mod controle;
 pub mod giration;
@@ -15,7 +16,7 @@ pub mod plateau;
 pub mod systemes;
 
 use crate::geom::{signed_area, v2, Quad, V2};
-use crate::layout::KIND_STD;
+use crate::layout::{KIND_IRVE, KIND_PMR, KIND_PMR_IRVE, KIND_STD};
 use crate::model::{Layout, Metrics, Site, StallOut, P2};
 use crate::region;
 use geo::{BooleanOps, MultiPolygon};
@@ -56,6 +57,8 @@ pub struct Ouvrage {
     pub implantation: Implantation,
     /// Pente des rampes (fraction) : 18 % au plus (NF P 91-100, § 3.4).
     pub pente_rampe: f64,
+    /// Largeur des rampes droites à sens unique (m) : 3,00 m au moins (NF P 91-100, § 3.3).
+    pub largeur_rampe: f64,
     /// Parc largement ventilé (PS 3) : distances aux escaliers de 50 et 30 m au lieu de 40 et 25.
     pub largement_ventile: bool,
     /// Rampes placées à la main : centre voulu de la montée puis de la descente (points du site),
@@ -67,6 +70,8 @@ pub struct Ouvrage {
     pub voies_controle: u32,
     /// Demi-niveaux : "deux" ascenseurs (un par demi-plateau) ou un seul et un escalier de "liaison".
     pub ascenseurs_demi: noyaux::AscenseursDemi,
+    /// Ascenseurs hors demi-niveaux : 1 ou 2, côte à côte.
+    pub ascenseurs: u32,
     /// Escaliers et ascenseurs placés à la main (coordonnées du site) ; absents = placement
     /// automatique.
     pub noyaux: Option<Vec<NoyauIn>>,
@@ -92,11 +97,13 @@ impl Default for Ouvrage {
             niveaux: 1,
             implantation: Implantation::Auto,
             pente_rampe: 0.18,
+            largeur_rampe: neufert::RAMPE_SENS_UNIQUE.v,
             largement_ventile: true,
             rampes: None,
             controle: false,
             voies_controle: 3,
             ascenseurs_demi: noyaux::AscenseursDemi::Deux,
+            ascenseurs: 1,
             noyaux: None,
             cote: 0.0,
             nom: "Parc de stationnement".into(),
@@ -167,7 +174,7 @@ impl Ouvrage {
             densite: self.densite,
             retrait: self.retrait.max(0.0),
             rampe: (self.niveaux > 1).then(|| self.longueur_rampe()),
-            rampe_largeur: neufert::RAMPE_SENS_UNIQUE.v,
+            rampe_largeur: self.largeur_rampe.clamp(nf::VOIE_DROITE_SENS_UNIQUE.v, 5.0),
             implantation: self.implantation,
             ancres: [None; 2],
             hauteur: self.hauteur_etage,
@@ -477,9 +484,11 @@ pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
             let s: Vec<(noyaux::Nature, V2)> = saisis.iter().map(|n| (n.nature, local(n.p))).collect();
             noyaux::fixer(&mut plan, &g, o.largement_ventile, &s)
         }
-        None => noyaux::placer(&mut plan, &g, o.largement_ventile, o.ascenseurs_demi),
+        None => noyaux::placer(&mut plan, &g, o.largement_ventile, o.ascenseurs_demi, o.ascenseurs),
     });
-    remplir(&mut out, site, o, &g, &e, &plan, evac.as_ref());
+    let acces = acces_local(site, &e, plan_milieu(&plan));
+    let usages = adaptees::placer(&mut plan, &site.params, o.niveaux.max(1) as usize, acces);
+    remplir(&mut out, site, o, &g, &e, &plan, &usages, evac.as_ref());
     // Tour hors de la dalle en travers (tour en façade) : la recherche ne voit que la dalle.
     let hors_dalle = |q: &V2| q.y < -1e-6 || q.y > plan.largeur() + 1e-6;
     if plan.rampes.iter().filter(|r| r.contour.iter().any(hors_dalle)).any(|r| {
@@ -511,7 +520,21 @@ fn repere_usuel(e: Emprise) -> Emprise {
     }
 }
 
-fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise, plan: &Plan, evac: Option<&noyaux::Evacuation>) {
+fn plan_milieu(plan: &Plan) -> V2 {
+    v2(plan.longueur() / 2.0, 0.0)
+}
+
+/// Premier accès du site dans le repère du plateau ; `defaut` sans accès.
+fn acces_local(site: &Site, e: &Emprise, defaut: V2) -> V2 {
+    site.entries.first().filter(|en| en.edge < site.parcel.len()).map_or(defaut, |en| {
+        let (a, b) = (site.parcel[en.edge], site.parcel[(en.edge + 1) % site.parcel.len()]);
+        let p = v2(a[0] + (b[0] - a[0]) * en.t, a[1] + (b[1] - a[1]) * en.t) - e.o;
+        v2(p.dot(e.u), p.dot(e.v))
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise, plan: &Plan, usages: &adaptees::Usages, evac: Option<&noyaux::Evacuation>) {
     let p = &site.params;
     let w = |q: V2| e.monde(q);
     let quad = |q: &[V2; 4]| [p2(w(q[0])), p2(w(q[1])), p2(w(q[2])), p2(w(q[3]))];
@@ -520,11 +543,8 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
     out.stalls = plan
         .places
         .iter()
-        .map(|pl| StallOut {
-            q: quad(&pl.q),
-            k: KIND_STD,
-            e: false,
-        })
+        .zip(usages)
+        .map(|(pl, &(k, e))| StallOut { q: quad(&pl.q), k, e })
         .collect();
     // Places : niveau courant (le plan affiché) ; au rez et au dernier niveau, les places des
     // épures de giration inutiles à ces niveaux en plus.
@@ -542,17 +562,7 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
     let n_niv = out.stalls.len();
     // Rez payant : contrôle d'accès au plus près de l'accès du site.
     let ctrl = o.controle.then(|| {
-        let vers = site
-            .entries
-            .first()
-            .filter(|en| en.edge < site.parcel.len())
-            .map(|en| {
-                let (a, b) = (site.parcel[en.edge], site.parcel[(en.edge + 1) % site.parcel.len()]);
-                let p = v2(a[0] + (b[0] - a[0]) * en.t, a[1] + (b[1] - a[1]) * en.t) - e.o;
-                v2(p.dot(e.u), p.dot(e.v))
-            })
-            .unwrap_or(v2(long / 2.0, 0.0));
-        controle::placer(plan, o.poteau, vers, o.voies_controle)
+        controle::placer(plan, o.poteau, acces_local(site, e, plan_milieu(plan)), o.voies_controle)
     });
     let ctrl = ctrl.flatten();
     if o.controle && ctrl.is_none() {
@@ -604,23 +614,19 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
     let (hu, hv) = (g.pu / 2.0, g.pv / 2.0);
     let surface = larg * (long - 2.0 * rt);
     let angle = e.u.y.atan2(e.u.x).to_degrees().rem_euclid(180.0);
-    let need = |ratio: f64| -> usize {
-        if ratio <= 0.0 || n == 0 {
-            0
-        } else {
-            ((n as f64 * ratio) - 1e-9).ceil().max(1.0) as usize
-        }
+    // Mêmes usages à tous les niveaux, sauf les places prises au rez par le contrôle d'accès.
+    let compte = |f: &dyn Fn(&(u8, bool)) -> bool| {
+        let prises = ctrl.as_ref().map_or(0, |c| c.retirees.iter().filter(|&&i| usages.get(i).is_some_and(f)).count());
+        usages.iter().filter(|&u| f(u)).count() * niv - prises
     };
-    let irve_req = need(p.irve_ratio);
     out.metrics.stalls = n;
-    out.metrics.standard = n;
-    out.metrics.pmr_required = need(p.pmr_ratio);
-    out.metrics.irve_required = irve_req;
-    out.metrics.irve_equipped_required = if irve_req > 0 && p.irve_equip_ratio > 0.0 {
-        (((n as f64 * p.irve_equip_ratio) + 1e-9).floor() as usize).clamp(1, irve_req)
-    } else {
-        0
-    };
+    out.metrics.pmr = compte(&|u| u.0 == KIND_PMR || u.0 == KIND_PMR_IRVE);
+    out.metrics.irve = compte(&|u| u.0 == KIND_IRVE || u.0 == KIND_PMR_IRVE);
+    out.metrics.irve_equipped = compte(&|u| u.1);
+    out.metrics.standard = n - compte(&|u| u.0 != KIND_STD);
+    out.metrics.pmr_required = adaptees::exige(n, p.pmr_ratio);
+    out.metrics.irve_required = adaptees::exige(n, p.irve_ratio);
+    out.metrics.irve_equipped_required = adaptees::bornes(n, p);
     out.metrics.paved_area = r3(surface * niv as f64);
     out.metrics.perimeter_stalls = rive;
     out.metrics.interior_stalls = n - rive;
@@ -722,9 +728,9 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
         }
     }
     out.warnings.push(if niv > 1 {
-        "Silo : cages d'escalier et d'ascenseur dans l'emprise d'une place, à dimensionner ; PMR et IRVE à placer près de l'ascenseur".into()
+        "Silo : cages d'escalier et d'ascenseur dans l'emprise d'une place, à dimensionner".into()
     } else {
-        "Silo, lot 1 : plateau unique, sans rampes ni noyaux ; PMR et IRVE à placer avec les ascenseurs".into()
+        "Silo, lot 1 : plateau unique, sans rampes ni noyaux".into()
     });
     out.ouvrage = Some(OuvrageOut {
         dalle: [p2(w(corners[0])), p2(w(corners[1])), p2(w(corners[2])), p2(w(corners[3]))],

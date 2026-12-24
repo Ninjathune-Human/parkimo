@@ -67,8 +67,8 @@ fn largeur(b: &[Bande]) -> f64 {
 
 /// Files de poteaux d'un plateau : une près de la rive aval, d'autres si la portée l'exige, jamais
 /// dans une voie du dessous ni à moins de 0,65 m d'elle. `imposees` : files qui montent plus haut.
-fn files(b: &[Bande], dessous: &[Bande], portee: f64, imposees: &[f64]) -> Vec<f64> {
-    let (fin, m) = (largeur(b), nf::TAB3[0].0 + POTEAU / 2.0);
+fn files(b: &[Bande], dessous: &[Bande], o: &Pente, imposees: &[f64]) -> Vec<f64> {
+    let (portee, fin, m) = (o.portee, largeur(b), nf::TAB3[0].0 + o.poteau() / 2.0);
     let voies = || dessous.iter().filter(|b| b.voie);
     let mut rive = fin - PORTE_A_FAUX;
     if let Some(v) = voies().find(|v| rive > v.d0 - m + 1e-6 && rive < v.d1 + m - 1e-6) {
@@ -110,8 +110,10 @@ pub struct Gabarit {
     pub bas: Option<Vec<Bande>>,
     pub files: [Vec<f64>; 2],
     pub poutres: [f64; 2],
-    /// Hauteur d'étage : 2,20 m libres sous les poutres.
+    /// Hauteur d'étage : 2,20 m libres sous les poutres, au moins.
     pub etage: f64,
+    /// Côté des poteaux.
+    pub poteau: f64,
     /// Le plus grand éloignement de la route.
     pub largeur: f64,
 }
@@ -120,14 +122,15 @@ impl Gabarit {
     pub fn new(parti: Parti, p: &Params, o: &Pente) -> Gabarit {
         let (haut, bas) = parti.coupes();
         let (haut, bas) = (bandes(haut, p), bas.map(|b| bandes(b, p)));
-        let fh = files(&haut, bas.as_deref().unwrap_or(&[]), o.portee, &[]);
-        let fb = bas.as_ref().map_or(Vec::new(), |b| files(b, &[], o.portee, &fh));
+        let fh = files(&haut, bas.as_deref().unwrap_or(&[]), o, &[]);
+        let fb = bas.as_ref().map_or(Vec::new(), |b| files(b, &[], o, &fh));
         let poutre = |f: &[f64]| arrondi_haut(portee(f) / ELANCEMENT, 0.05).max(POUTRE_MIN);
         let poutres = [poutre(&fh), poutre(&fb)];
         Gabarit {
             parti,
             largeur: largeur(&haut).max(bas.as_ref().map_or(0.0, |b| largeur(b))),
-            etage: arrondi_haut(nf::HAUTEUR_LIBRE.v + poutres[0] + 0.05, 0.05),
+            etage: arrondi_haut(nf::HAUTEUR_LIBRE.v + poutres[0] + 0.05, 0.05).max(o.etage.min(5.0)),
+            poteau: o.poteau(),
             haut,
             bas,
             files: [fh, fb],
@@ -323,7 +326,7 @@ impl Profil {
     }
 
     /// `None` si la descente est trop raide, ou si les deux raccords se touchent.
-    fn new(l: f64, h: f64, p0: f64, l0: f64) -> Option<Profil> {
+    fn new(l: f64, h: f64, p0: f64, l0: f64, max: f64) -> Option<Profil> {
         if h <= 0.0 {
             return None;
         }
@@ -335,7 +338,7 @@ impl Profil {
         let p = pente(Self::SOMMET + Self::PIED, l - l0 + Self::SOMMET * p0, p0 * l0 - Self::SOMMET * p0 * p0 / 2.0)?;
         // Descente douce : la même pente du départ au pied.
         let (p0, p) = if p < p0 { pente(Self::PIED, l, 0.0).map(|p| (p, p))? } else { (p0, p) };
-        (p <= nf::PENTE_RAMPE_MAX.v).then_some(Profil { l, h, p0, l0, p })
+        (p <= max).then_some(Profil { l, h, p0, l0, p })
     }
 
     /// Descente depuis le départ, à l'abscisse `s`.
@@ -368,6 +371,7 @@ pub struct Trace {
     /// Direction d'arrivée ; +1 si la rampe tourne à droite, −1 à gauche.
     u: V2,
     sens: f64,
+    trottoir: f64,
     pub profil: Profil,
 }
 
@@ -376,10 +380,10 @@ impl Trace {
 
     /// Demi-largeurs à gauche et à droite : ligne droite (`k` = 0) ou virage (`k` = 1), 3,50 m à
     /// l'intérieur et 3,00 m à l'extérieur. Le trottoir est du côté intérieur.
-    fn largeurs(sens: f64, k: f64) -> (f64, f64) {
+    fn largeurs(sens: f64, k: f64, trottoir: f64) -> (f64, f64) {
         let droite = nf::VOIE_DROITE_DOUBLE_SENS.v / 2.0;
         let dehors = droite + k * (nf::VOIE_COURBE_EXTERIEURE.v - droite);
-        let dedans = droite + k * (nf::VOIE_COURBE_INTERIEURE.v - droite) + TROTTOIR;
+        let dedans = droite + k * (nf::VOIE_COURBE_INTERIEURE.v - droite) + trottoir;
         if sens > 0.0 {
             (dehors, dedans)
         } else {
@@ -390,7 +394,7 @@ impl Trace {
     fn point(&self, s: f64) -> PointRampe {
         let arc = Self::R * self.phi;
         let k = ((s - self.l1 + 2.0).min(self.l1 + arc + 2.0 - s) / 2.0).clamp(0.0, 1.0);
-        let (g, d) = Self::largeurs(self.sens, k);
+        let (g, d) = Self::largeurs(self.sens, k, self.trottoir);
         let (p, u) = if s < self.l1 {
             (self.depart + self.e * s, self.e)
         } else {
@@ -462,7 +466,7 @@ pub fn rampe(l: &Lieu, c: &Cadre, axe: f64, z: f64) -> Option<Trace> {
     let r = Trace::R;
     // L'aval est à gauche de la file : la rampe tourne à droite ; sinon à gauche.
     let sens = c.u.cross(c.v).signum();
-    let (droite, virage) = (Trace::largeurs(sens, 0.0), Trace::largeurs(sens, 1.0));
+    let (droite, virage) = (Trace::largeurs(sens, 0.0, l.trottoir), Trace::largeurs(sens, 1.0, l.trottoir));
     let mut directions = vec![c.u];
     let (sin, cos) = 5f64.to_radians().sin_cos();
     (0..TOUR[1]).for_each(|k| directions.push(directions[k].rot(cos, sens * sin)));
@@ -505,7 +509,7 @@ pub fn rampe(l: &Lieu, c: &Cadre, axe: f64, z: f64) -> Option<Trace> {
             }
             let depart = q - e * l1;
             let z0 = l.terrain.z(depart);
-            let Some(profil) = Profil::new(l1 + r * phi + l2, z0 - z, nf::PENTE_DEBOUCHE_MAX.v, nf::LONGUEUR_DEBOUCHE.v) else { continue };
+            let Some(profil) = Profil::new(l1 + r * phi + l2, z0 - z, nf::PENTE_DEBOUCHE_MAX.v, nf::LONGUEUR_DEBOUCHE.v, l.rampe_max) else { continue };
             // La sortie se prend plutôt d'équerre avec la route.
             let biais = l.route.segments[plus_pres(depart, &l.route.axe).2].1.dot(e).abs();
             let cout = profil.l + 4.0 * (100.0 * profil.p - 14.0).max(0.0) + 8.0 * (biais - 0.3).max(0.0);
@@ -520,7 +524,7 @@ pub fn rampe(l: &Lieu, c: &Cadre, axe: f64, z: f64) -> Option<Trace> {
                 })
             };
             if mieux.as_ref().is_none_or(|m| cout < m.0) && degage() {
-                mieux = Some((cout, Trace { depart, z0, e, phi, l1, centre, u: c.u, sens, profil }));
+                mieux = Some((cout, Trace { depart, z0, e, phi, l1, centre, u: c.u, sens, trottoir: l.trottoir, profil }));
             }
         }
     }
@@ -931,7 +935,7 @@ mod tests {
     /// longueur se retrouve à partir de cette pente.
     #[test]
     fn le_profil_de_la_rampe_est_continu() {
-        let profil = |l: f64, h: f64| Profil::new(l, h, nf::PENTE_DEBOUCHE_MAX.v, nf::LONGUEUR_DEBOUCHE.v);
+        let profil = |l: f64, h: f64| Profil::new(l, h, nf::PENTE_DEBOUCHE_MAX.v, nf::LONGUEUR_DEBOUCHE.v, nf::PENTE_RAMPE_MAX.v);
         for (l, h) in [(20.0, 2.65), (24.0, 2.65), (40.0, 4.5), (30.0, 1.0), (60.0, 2.65)] {
             let p = profil(l, h).unwrap();
             assert!((p.descente(l) - h).abs() < 1e-6, "{l} m pour {h} m");

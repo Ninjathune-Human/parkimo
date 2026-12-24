@@ -180,7 +180,7 @@ pub fn coupe(x: &Parc, o: &Pente, s: f64) -> CoupeOut {
                 v.ligne(Nature::Pieu, &[[d - 0.2, a - 0.4], [d - 0.2, a - 2.0], [d + 0.2, a - 2.0], [d + 0.2, a - 0.4]]);
                 v.forme(Nature::Beton, &rect(d - 0.45, d + 0.45, a - 0.4, a + 0.1));
             }
-            v.forme(Nature::Beton, &rect(d - POTEAU / 2.0, d + POTEAU / 2.0, a, b));
+            v.forme(Nature::Beton, &rect(d - x.gabarit.poteau / 2.0, d + x.gabarit.poteau / 2.0, a, b));
             v.poteaux.push([d, a, b].map(r2));
         }
     }

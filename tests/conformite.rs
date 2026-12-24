@@ -286,11 +286,27 @@ fn silo(regle: impl FnOnce(&mut Value)) -> parkimo::model::Layout {
 }
 
 #[test]
-fn un_silo_sans_place_adaptee_posee_est_en_ecart() {
+fn un_silo_pose_ses_places_adaptees_et_de_recharge() {
     let lay = silo(|_| {});
-    assert!(lay.ouvrage.is_some() && lay.metrics.stalls > 100);
-    let c = trouve(&lay.constats, "acc.pmr.nombre");
-    assert_eq!((c.statut, c.mesure), (Statut::Ecart, Some(0.0)));
+    let m = &lay.metrics;
+    assert!(lay.ouvrage.is_some() && m.stalls > 100);
+    for code in ["acc.pmr.nombre", "acc.pmr.largeur", "irve.preequipement", "irve.bornes"] {
+        assert_eq!(trouve(&lay.constats, code).statut, Statut::Conforme, "{code}");
+    }
+    assert!(m.pmr >= m.pmr_required && m.irve >= m.irve_required && m.irve_equipped >= m.irve_equipped_required);
+    // Places adaptées de 3,30 m, à moins de 35 m d'un ascenseur, sans chevaucher leurs voisines ni un poteau.
+    let o = lay.ouvrage.as_ref().unwrap();
+    let cote = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let adaptees: Vec<_> = lay.stalls.iter().filter(|s| matches!(s.k, 1 | 3)).collect();
+    assert_eq!(adaptees.len() * o.niveaux as usize, m.pmr);
+    let dedans = |q: &[[f64; 2]; 4], p: [f64; 2]| (0..4).all(|i| { let (a, b) = (q[i], q[(i + 1) % 4]); (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0.02 });
+    for s in &adaptees {
+        assert!((cote(s.q[0], s.q[1]) - 3.3).abs() < 1e-6);
+        assert!(o.noyaux.iter().filter(|n| n.ascenseur).any(|n| cote(n.porte, s.q[0]) < 35.0));
+        let milieu = |q: &[[f64; 2]; 4]| [q.iter().map(|p| p[0]).sum::<f64>() / 4.0, q.iter().map(|p| p[1]).sum::<f64>() / 4.0];
+        assert!(!lay.stalls.iter().any(|t| t.q != s.q && dedans(&s.q, milieu(&t.q))));
+        assert!(!o.poteaux.iter().any(|p| dedans(&s.q, milieu(p))));
+    }
     // Les règles des parcs extérieurs ne concernent pas un silo.
     assert!(!codes(&lay.constats).iter().any(|c| c.starts_with("urba.")));
 }

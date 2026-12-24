@@ -1,8 +1,9 @@
 //! Le lieu : terrain, route d'accès, limites du parc.
 
-use super::{Pente, TronconIn, VoisinIn};
+use super::{esquisse, Pente, TronconIn, VoisinIn};
 use crate::geom::{clean_ring, signed_area, v2, Region, V2};
 use crate::model::Site;
+use crate::normes::nf;
 use crate::relief::Relief;
 use std::cell::Cell;
 
@@ -121,6 +122,9 @@ pub struct Lieu {
     bande: f64,
     /// Ce qu'une rampe rencontre autour de la parcelle, retenu au fil des essais.
     masque: Masque,
+    /// Pente maximale de la rampe, et largeur de son trottoir (m).
+    pub rampe_max: f64,
+    pub trottoir: f64,
     /// Implantations essayées.
     pub essais: Cell<u32>,
 }
@@ -433,6 +437,8 @@ impl Lieu {
             route: Route { axe, segments, largeur, cote, releve, bord },
             ecart,
             masque: Masque::new(&p),
+            rampe_max: o.rampe_max.clamp(0.05, nf::PENTE_RAMPE_MAX.v),
+            trottoir: o.trottoir.clamp(esquisse::TROTTOIR, 2.0),
             essais: Cell::new(0),
             parcelle: Region::new(vec![p]),
             acces,

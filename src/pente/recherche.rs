@@ -137,7 +137,7 @@ impl Recherche<'_> {
             if poids::RAMPE * d >= min {
                 return min;
             }
-            [0.14, 0.16, 0.18].iter().map(|&p| cout_rampe(Profil::longueur(zb - z, p).max(d), p)).fold(min, f64::min)
+            [0.14, 0.16, 0.18].iter().map(|&p: &f64| p.min(self.lieu.rampe_max)).map(|p| cout_rampe(Profil::longueur(zb - z, p).max(d), p)).fold(min, f64::min)
         })
     }
 

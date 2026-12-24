@@ -622,3 +622,61 @@ fn une_rampe_se_place_a_la_main_le_long_de_sa_rangee() {
     let o = loin.ouvrage.as_ref().unwrap();
     assert!(o.rampes[0].q.iter().all(|p| quad(&o.dalle).contains(v2(p[0], p[1]))), "rampe hors de la dalle");
 }
+
+#[test]
+fn la_rampe_droite_prend_la_largeur_demandee() {
+    let plan = |l: f64| {
+        let mut s = site("rect");
+        *s.ouvrage.as_mut().unwrap() = Ouvrage { actif: true, niveaux: 3, implantation: Implantation::Rangee, largeur_rampe: l, ..Default::default() };
+        parkimo::solve(&s)
+    };
+    for (voulue, obtenue) in [(3.25, 3.25), (4.0, 4.0), (2.0, 3.0)] {
+        let lay = plan(voulue);
+        let o = lay.ouvrage.as_ref().unwrap();
+        assert_eq!(o.rampes.len(), 2, "{voulue} : {:?}", lay.warnings);
+        for r in &o.rampes {
+            let (a, b) = cotes(&r.q);
+            assert!((a.min(b) - obtenue).abs() < 0.011, "{voulue} : {a} x {b}");
+        }
+        assert!(o.girations.iter().all(|g| g.conflits.is_empty()), "{voulue}");
+    }
+}
+
+#[test]
+fn le_second_ascenseur_se_place_contre_le_premier_ou_un_escalier() {
+    for nom in ["rect", "courbe", "ruisseau"] {
+        let plan = |n: u32| {
+            let mut s = site(nom);
+            *s.ouvrage.as_mut().unwrap() = Ouvrage { actif: true, niveaux: 3, ascenseurs: n, ..Default::default() };
+            parkimo::solve(&s)
+        };
+        let (un, deux) = (plan(1), plan(2));
+        let asc = |l: &parkimo::model::Layout| l.ouvrage.as_ref().unwrap().noyaux.iter().filter(|n| n.ascenseur).map(|n| milieu(&n.q)).collect::<Vec<_>>();
+        assert_eq!((asc(&un).len(), asc(&deux).len()), (1, 2), "{nom}");
+        let b = asc(&deux)[1];
+        let contre = |n: &parkimo::ouvrage::NoyauOut| { let a = milieu(&n.q); (0.1..5.2).contains(&(a[0] - b[0]).hypot(a[1] - b[1])) };
+        assert!(deux.ouvrage.as_ref().unwrap().noyaux.iter().any(contre), "{nom}");
+        assert!(deux.metrics.stalls < un.metrics.stalls && deux.metrics.pmr >= deux.metrics.pmr_required, "{nom}");
+    }
+}
+
+#[test]
+fn les_places_adaptees_sont_les_memes_a_chaque_niveau() {
+    for (nom, imp) in ["rect", "courbe", "ruisseau"].into_iter().flat_map(|n| [Implantation::Rangee, Implantation::Pignon, Implantation::DemiNiveaux, Implantation::Helice].map(|i| (n, i))) {
+        let mut s = site(nom);
+        *s.ouvrage.as_mut().unwrap() = Ouvrage { actif: true, niveaux: 4, implantation: imp, ..Default::default() };
+        let lay = parkimo::solve(&s);
+        let (o, m) = (lay.ouvrage.as_ref().unwrap(), &lay.metrics);
+        assert_eq!(o.places_cles.len(), lay.stalls.len());
+        assert!(o.places_cles.iter().collect::<std::collections::HashSet<_>>().len() == lay.stalls.len(), "{nom} {imp:?} : repères en double");
+        assert!(m.pmr >= m.pmr_required && m.irve >= m.irve_required && m.irve_equipped >= m.irve_equipped_required, "{nom} {imp:?}");
+        assert_eq!(m.standard, m.stalls - lay.stalls.iter().filter(|s| s.k != 0).count() * 4, "{nom} {imp:?}");
+        let mut h = QuadHash::new(6.0);
+        for (i, st) in lay.stalls.iter().enumerate() {
+            let q = quad(&st.q).shrink(0.03);
+            assert!(!h.hits(&q), "{nom} {imp:?} : place {i}");
+            h.insert(q);
+        }
+        assert!(o.poteaux.iter().all(|p| !lay.stalls.iter().filter(|s| matches!(s.k, 1 | 3)).any(|s| quad(&s.q).shrink(0.25).overlaps(&quad(p)))), "{nom} {imp:?} : poteau dans une place adaptée");
+    }
+}
