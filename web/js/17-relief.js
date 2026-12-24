@@ -43,11 +43,11 @@ function computeContours() {
   const out = basemap.relief ? Engine.call("courbes_json", basemap.relief) : null;
   basemap.contours = out && !out.error && out.courbes.length ? out : null;
 }
-// Relief utile au calcul : les nœuds autour de la parcelle.
-function parcelRelief() {
+// Relief utile au calcul : les nœuds de la parcelle, et `marge` mètres autour.
+function parcelRelief(marge = 0) {
   const r = baseShown() && basemap.relief;
   if (!r || site.parcel.length < 3) return null;
-  const P = outline(), range = (c, n) => { const v = P.map((p) => (p[c] - r.o[c]) / r.pas[c]); return [Math.max(0, Math.floor(Math.min(...v)) - 1), Math.min(n, Math.ceil(Math.max(...v)) + 2)]; };
+  const P = outline(), range = (c, n) => { const v = P.map((p) => (p[c] - r.o[c]) / r.pas[c]); const m = marge / r.pas[c]; return [Math.max(0, Math.floor(Math.min(...v) - m) - 1), Math.min(n, Math.ceil(Math.max(...v) + m) + 2)]; };
   const [i0, i1] = range(0, r.nx), [j0, j1] = range(1, r.z.length / r.nx), z = [];
   if (i1 <= i0 || j1 <= j0) return null;
   for (let j = j0; j < j1; j++) z.push(...r.z.slice(j * r.nx + i0, j * r.nx + i1));
@@ -59,7 +59,7 @@ function updateRelief() {
   const p = layout && layout.pentes;
   $("#r-pente").hidden = !p;
   if (!p) return;
-  const n = p.hors.length, r = basemap.relief, coarse = !layout.ouvrage && layout.stalls.length && !p.places.length;
+  const n = p.hors.length, r = basemap.relief, coarse = !layout.ouvrage && !layout.pente && layout.stalls.length && !p.places.length;
   $("#s-pente").innerHTML = `${fmt1(p.moyenne)} %` + (n ? `<span class="chip bad">${fmtInt(n)} place${n > 1 ? "s" : ""} trop en pente</span>` : "");
   $("#r-pente").title = `Terrain naturel de ${fmt1(p.min)} à ${fmt1(p.max)} m NGF (${r.source} de l'IGN)` + (coarse ? `. Un point tous les ${fmtInt(r.pas[1])} m : pas assez pour juger chaque place.` : "");
 }

@@ -192,6 +192,7 @@ function draw() {
 
   if (layout && !layout.error) {
     // Calque Structure : dalle du parc en ouvrage
+    if (layout.pente) { drawContours(); drawPente(); }
     if (layout.ouvrage && VIS.structure) { ctx.beginPath(); pathPoly(layout.ouvrage.dalle); ctx.fillStyle = C.slab; ctx.fill(); }
     // Calque Voirie
     if (VIS.pvoirie) {
@@ -203,7 +204,7 @@ function draw() {
     // Calque Places
     if (VIS.places) {
       // Parc en ouvrage : places propres au niveau affiché (rez ou dernier niveau), en plus de l'étage courant.
-      const places = layout.ouvrage ? nivStalls() : layout.stalls;
+      const places = nivStalls();
       ctx.fillStyle = C.asphalt;
       ctx.beginPath(); for (const st of places) pathPoly(st.q); ctx.fill();
       const kinds = [null, C.pmr, C.irve, C["pmr-irve"]];
@@ -233,6 +234,7 @@ function draw() {
       ctx.beginPath(); for (const q of layout.islands) pathPoly(q); ctx.fill();
       drawNoues();
     }
+    if (layout.pente) drawPenteDessus();
     if (VIS.arbres && !layout.ouvrage) drawCanopies();
     // Couche Habillage : véhicules sous les arbres
     drawDressing();
@@ -241,7 +243,7 @@ function draw() {
     if (NSKEL) drawNoueSkeleton(); else noueBtns = [];
   }
 
-  drawContours();
+  if (!(layout && layout.pente)) drawContours();
 
   // Calque Servitudes
   if (VIS.servitudes) site.exclusions.forEach((e) => {
@@ -276,6 +278,7 @@ function draw() {
 
   // Limite de parcelle et recul
   ctx.beginPath(); pathPoly(outline()); ctx.strokeStyle = C["parcel-edge"]; ctx.lineWidth = 1.5; ctx.stroke();
+  if (layout && layout.pente) drawPenteTexte();
   if (VIS.recul && layout && layout.setback_line) { ctx.setLineDash([6, 4]); ctx.strokeStyle = C.setback; ctx.lineWidth = 1.2; ctx.beginPath(); for (const r of layout.setback_line) pathPoly(r); ctx.stroke(); ctx.setLineDash([]); }
 
   drawPlaces();
@@ -620,6 +623,8 @@ function nearEdge(w) { return nearRing(site.parcel, arcK, w); }
 // Poignée d'un arc : au-delà du sommet de l'arc (côté extérieur), pour ne pas masquer un accès posé au milieu.
 const KNOB = 20;
 function arcKnob(r) { const e = edgeRef(r), d = KNOB / view.s * Math.sign(e.k); return [e.apex[0] - e.n[0] * d, e.apex[1] - e.n[1] * d]; }
+// Parc en pente : le recul est un réglage de l'étude, les poignées par côté n'agissent pas.
+const setbacksOn = () => VIS.recul && !params.pente;
 function setbackHandle(i) { const e = edgeInfo(i), s = Math.max(site.setbacks[i] || 0, 0); return [e.apex[0] + e.n[0] * s, e.apex[1] + e.n[1] * s]; }
 function entryPoint(en) { return edgeInfo(en.edge).at(en.t); }
 function objCorners(o) { const c = Math.cos(o.rot * Math.PI / 180), s = Math.sin(o.rot * Math.PI / 180), w = o.w / 2, h = o.h / 2; return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => [o.cx + x * c - y * s, o.cy + x * s + y * c]); }
@@ -715,7 +720,7 @@ function drawHandles() {
   if (mode === "draw") return;
   const font = getComputedStyle(document.body).fontFamily;
   // Reculs
-  if (VIS.recul) for (let i = 0; i < site.parcel.length; i++) {
+  if (setbacksOn()) for (let i = 0; i < site.parcel.length; i++) {
     const e = edgeInfo(i); if (e.L * view.s < 40) continue;
     const h = toS(setbackHandle(i)), m = toS(e.apex);
     ctx.strokeStyle = C.setback; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(m[0], m[1]); ctx.lineTo(h[0], h[1]); ctx.stroke();

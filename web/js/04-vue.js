@@ -40,6 +40,7 @@ function workBounds() {
   for (const o of site.buildings) pts.push(...rectPoly(o));
   for (const e of [...site.exclusions, ...site.landscapes, ...(site.basins || [])]) pts.push(...polyOutline(e));
   if (layout && !layout.error && site.parcel.length >= 3) for (const q of layout.entries) pts.push(...q);
+  if (layout && layout.pente) pts.push(...layout.pente.niveaux.flatMap((n) => n.dalle), ...(layout.pente.rampe ? layout.pente.rampe.contour : []));
   if (!pts.length && baseShown()) { const r = basemap.rect; pts.push([r.x0, r.y0], [r.x1, r.y1]); }
   if (!pts.length) return null;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -49,7 +50,7 @@ function workBounds() {
 // Plus grand rectangle de l'écran libre de tout panneau, choisi pour la forme des zones à cadrer.
 function freeArea(bw, bh, m) {
   const cr = canvas.getBoundingClientRect();
-  const obst = ["#stats", "#layers", "#toolbar", "#selbar", "#girmenu", "#ia", "#niv"].map((q) => $(q))
+  const obst = ["#stats", "#layers", "#toolbar", "#selbar", "#girmenu", "#ia", "#niv", "#coupe"].map((q) => $(q))
     .filter((el) => el && !el.hidden && el.getClientRects().length)
     .map((el) => { const r = el.getBoundingClientRect(); return [r.left - cr.left - 8, r.top - cr.top - 8, r.right - cr.left + 8, r.bottom - cr.top + 8]; });
   const xs0 = [0, ...obst.map((r) => r[2])], xs1 = [W, ...obst.map((r) => r[0])], ys0 = [0, ...obst.map((r) => r[3])], ys1 = [H, ...obst.map((r) => r[1])];

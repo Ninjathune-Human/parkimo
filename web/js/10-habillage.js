@@ -35,8 +35,8 @@ const NO_DRESS = { cars: [], trees: [], batch: null };
 function dressing() {
   if (!layout || layout.error) return NO_DRESS;
   // Parc en ouvrage : véhicules sur les places du niveau affiché.
-  const places = layout.ouvrage ? nivStalls() : layout.stalls;
-  const key = `${DRESS.cars}|${DRESS.tree}|${DRESS.seed}|${layout.ouvrage ? nivActif() : ""}`;
+  const places = nivStalls();
+  const key = `${DRESS.cars}|${DRESS.tree}|${DRESS.seed}|${places === layout.stalls ? "" : nivActif()}`;
   if (dressCache.layout === layout && dressCache.key === key) return dressCache.v;
   const cars = [], trees = [], rate = DRESS.cars / 100;
   for (const st of places) {

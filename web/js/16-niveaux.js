@@ -1,11 +1,13 @@
 // ============================================================================
-// Niveaux du parc en ouvrage : le plan montre le rez, l'étage courant ou le dernier niveau, les
+// Niveaux du parc en ouvrage ou en pente : le plan montre le rez, l'étage courant ou le dernier niveau, les
 // trois dispositions distinctes d'un silo (les étages intermédiaires sont identiques).
 // Réglage d'affichage, hors projet.
 // ============================================================================
 let NIV = "rdc";
 // Niveaux distincts, du plus haut au plus bas ; vide pour un parc de surface ou d'un seul niveau.
 function nivListe() {
+  const q = layout && !layout.error && layout.pente;
+  if (q) return q.niveaux.length < 2 ? [] : q.niveaux.map((n, i) => ({ id: i ? "rdc" : "dernier", nom: n.nom, places: n.places[1] - n.places[0] }));
   const o = layout && !layout.error && layout.ouvrage, n = o ? o.niveaux : 0;
   if (n < 2) return [];
   const L = [{ id: "dernier", nom: "R+" + (n - 1), places: o.places_dernier }];
@@ -28,8 +30,10 @@ function nivPlaces() {
 // puis les places propres au niveau.
 let nivCache = { layout: null, a: "", v: null };
 function nivStalls() {
+  if (!layout.ouvrage && !layout.pente) return layout.stalls;
   const o = layout.ouvrage, a = nivActif();
   if (nivCache.layout === layout && nivCache.a === a) return nivCache.v;
+  if (layout.pente) { nivCache = { layout, a, v: a === "rdc" ? layout.stalls.slice(...penteNiveau().places) : penteVues() }; return nivCache.v; }
   const hors = a === "rdc" && o.places_rdc_retirees && o.places_rdc_retirees.length ? new Set(o.places_rdc_retirees) : null;
   const v = a === "courant" ? layout.stalls : (hors ? layout.stalls.filter((_, i) => !hors.has(i)) : layout.stalls).concat(nivPlaces().map((q) => ({ q, k: 0, e: false })));
   nivCache = { layout, a, v };
