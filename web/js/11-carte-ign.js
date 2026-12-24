@@ -14,7 +14,7 @@ const CADR = { layer: "CADASTRALPARCELS.PARCELLAIRE_EXPRESS", style: "PCI vecteu
 const CAD_TYPES = { parcelles: "parcelle", bati: "batiment", feuilles: "feuille", communes: "commune" };
 // Calques : ce que l'on affiche ou masque. Chacun devient un calque AutoCAD à l'export.
 const LAYER_DEFAULTS = {
-  places: true, pvoirie: true, girations: true, noyaux: true, structure: true, sens: true, ilots: true, pbati: true, servitudes: true, recul: true, vehicules: true, arbres: true,
+  places: true, pvoirie: true, girations: true, noyaux: true, structure: true, sens: true, ilots: true, rampes: true, pbati: true, servitudes: true, recul: true, vehicules: true, arbres: true,
   courbes: true, pentes: true,
   ovoirie: true, bati: true, vegetation: true,
   photo: true, parcelles: true, numeros: true, feuilles: false, communes: true,
@@ -104,7 +104,7 @@ function updateMapUI() {
   if (!mapRect) { info.textContent = mapv.z < 14 ? "Cherchez un lieu, puis posez l'emprise" : "Touchez Emprise pour délimiter la zone à importer"; return; }
   const k = cosAt((mapRect.y0 + mapRect.y1) / 2), w = (mapRect.x1 - mapRect.x0) * k, h = (mapRect.y1 - mapRect.y0) * k;
   const area = w * h >= 10000 ? fmt1(w * h / 10000) + " ha" : fmtInt(w * h) + " m²";
-  info.textContent = `${fmtInt(w)} × ${fmtInt(h)} m · ${area} · photo ${nf2.format(mpp(photoZoom(mapRect)) * k)} m/pixel`;
+  info.textContent = `${fmtInt(w)} × ${fmtInt(h)} m, ${area}, photo ${nf2.format(mpp(photoZoom(mapRect)) * k)} m/pixel`;
 }
 const nf2 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -181,13 +181,13 @@ function wordHit(q, ws) {
 const ADDR_KIND = { housenumber: ["Adresse", 19], street: ["Voie", 18], locality: ["Lieu-dit", 17], municipality: ["Commune", 15] };
 function itemOf(f) {
   const p = f.properties || {}, [lon, lat] = f.geometry.coordinates;
-  if (p._type === "parcel") return { label: `Parcelle ${p.section} ${+p.number}`, sub: [p.city, p.id].filter(Boolean).join(" · "), lon, lat, zoom: 19, kind: "parcel", api: 1 };
+  if (p._type === "parcel") return { label: `Parcelle ${p.section} ${+p.number}`, sub: [p.city, p.id].filter(Boolean).join(", "), lon, lat, zoom: 19, kind: "parcel", api: 1 };
   if (p._type === "poi") {
     const cat = [].concat(p.category || []).join(", "), name = [].concat(p.toponym || p.name || "")[0], commune = /commune/.test(cat);
-    return { label: name, sub: [cat, p.city, p.postcode && [].concat(p.postcode)[0]].filter(Boolean).join(" · "), lon, lat, zoom: commune ? 15 : 17, kind: commune ? "commune" : "poi", api: p.score || 0 };
+    return { label: name, sub: [cat, p.city, p.postcode && [].concat(p.postcode)[0]].filter(Boolean).join(", "), lon, lat, zoom: commune ? 15 : 17, kind: commune ? "commune" : "poi", api: p.score || 0 };
   }
   const [kindLabel, zoom] = ADDR_KIND[p.type] || ["Adresse", 18];
-  return { label: p.label, sub: [kindLabel, p.context].filter(Boolean).join(" · "), lon, lat, zoom, kind: p.type || "address", api: p.score || 0 };
+  return { label: p.label, sub: [kindLabel, p.context].filter(Boolean).join(", "), lon, lat, zoom, kind: p.type || "address", api: p.score || 0 };
 }
 async function geocode(params, signal) {
   const r = await fetch(GEO.geocode + "?" + new URLSearchParams(params), { signal });
@@ -332,7 +332,7 @@ async function importArea() {
   if (Math.max(r.x1 - r.x0, r.y1 - r.y0) * k > 3000) { toast("Emprise trop grande : 3 km de côté au maximum"); return; }
   $("#m-ok").disabled = true;
   const count = { tiles: 0, total: 0, parcelles: 0, bati: 0, feuilles: 0, communes: 0 };
-  const status = () => progress(true, count.total ? count.tiles / count.total : 0, `Photo aérienne ${count.tiles} / ${count.total} · parcelles ${count.parcelles} · bâti ${count.bati}`);
+  const status = () => progress(true, count.total ? count.tiles / count.total : 0, `Photo aérienne ${count.tiles} / ${count.total}, parcelles ${count.parcelles}, bâti ${count.bati}`);
 
   // Photo : tuiles au niveau le plus fin qui tient dans 4 096 pixels, recadrées au rectangle.
   const z = photoZoom(r), n = 2 ** z, px = (x) => (x + HALF) / (2 * HALF) * 256 * n, py = (y) => (HALF - y) / (2 * HALF) * 256 * n;
@@ -381,7 +381,7 @@ async function importArea() {
   if (failed) msgs.push(`${failed} tuile${failed > 1 ? "s" : ""} photo manquante${failed > 1 ? "s" : ""}`);
   if (vecFailed) msgs.push("certaines couches cadastrales n'ont pas pu être chargées");
   if (relief === undefined) msgs.push("le relief n'a pas pu être chargé");
-  toast(msgs.length ? msgs.join(" · ") : site.parcel.length ? "Fond mis à jour" : "Touchez une parcelle cadastrale pour l'étudier");
+  toast(msgs.length ? msgs.join(", ") : site.parcel.length ? "Fond mis à jour" : "Touchez une parcelle cadastrale pour l'étudier");
 }
 // Recale le site d'un ancien repère local vers le nouveau.
 function reframeSite(a, b) {
@@ -532,19 +532,18 @@ function studyParcel(i, merge) {
   site = { ...keep, arcs: [], parcel: ring, setbacks: ring.map(() => 3), entries: [{ edge: li, t: ENTRY_T }], cadastre: [...(merge ? site.cadastre || [] : []), f.p.idu].filter(Boolean) };
   exampleName = "mine"; syncExample(); lastAngle = null; setSel(null); solve(false); commit();
   if (split) toast("Parcelles non contiguës : seule la plus grande emprise est conservée");
-  else toast(merge ? `Parcelle ${cadName(f)} ajoutée · ${fmtInt(Math.abs(polyArea(ring)))} m²` : `Parcelle ${cadName(f)} à l'étude${params.pente ? "" : " · reculs de 3 m, accès sur la plus longue limite"}`);
+  else toast(merge ? `Parcelle ${cadName(f)} ajoutée, ${fmtInt(Math.abs(polyArea(ring)))} m²` : `Parcelle ${cadName(f)} à l'étude${params.pente ? "" : ", reculs de 3 m, accès sur la plus longue limite"}`);
 }
 
-// ---- Panneau des couches : chaque interrupteur est un calque
+// ---- Calques : chaque interrupteur en commande un
 function updateLayersUI() {
-  $("#lay-base").hidden = !baseShown();
   $("#lay-gir").hidden = !gir && !places.res;
   document.querySelectorAll("[data-lay]").forEach((c) => { c.checked = !!VIS[c.dataset.lay]; });
+  updateParties();
   if (!basemap) return;
-  $("#lay-relief").hidden = !basemap.contours;
-  if (basemap.contours) $("#lay-courbes").title = `${basemap.relief.source} de l'IGN, équidistance ${String(basemap.contours.equidistance).replace(".", ",")} m`;
+  if (basemap.contours) $("#c-courbes").parentNode.title = `${basemap.relief.source} de l'IGN, équidistance ${String(basemap.contours.equidistance).replace(".", ",")} m`;
   $("#lay-op").value = Math.round(PHOTO_OPACITY * 100); $("#lay-op").disabled = !VIS.photo;
-  $("#lay-date").textContent = "importé le " + basemap.date + (basemap.img ? "" : " · photo non conservée");
+  $("#lay-date").textContent = "importé le " + basemap.date + (basemap.img ? "" : ", photo non conservée");
 }
 // Un objet dont le calque est masqué n'est plus sélectionnable.
 const SEL_LAYER = { cadastre: "parcelles", building: "pbati", landscape: "pbati", basin: "pbati", exclusion: "servitudes" };
@@ -557,7 +556,6 @@ $("#lay-op").addEventListener("input", (ev) => { PHOTO_OPACITY = +ev.target.valu
 $("#lay-op").addEventListener("change", saveVis);
 $("#lay-reframe").addEventListener("click", enterMap);
 $("#lay-remove").addEventListener("click", () => { basemap = null; saveBasemap(); setSel(null); updateLayersUI(); solve(false); toast("Fond de carte retiré"); });
-$("#layers-head").addEventListener("click", () => setPanel("layers", $("#layers-head").getAttribute("aria-expanded") !== "true"));
 $("#sel-study").addEventListener("click", () => sel && sel.type === "cadastre" && studyParcel(sel.i, false));
 $("#sel-merge").addEventListener("click", () => sel && sel.type === "cadastre" && studyParcel(sel.i, true));
 

@@ -49,7 +49,7 @@ function iaOutil(u) {
       if (!Array.isArray(cs) || !cs.length) return { content: "« commandes » doit être une liste non vide.", is_error: true };
       const places = () => (layout && layout.stalls ? layout.stalls.length : 0), avant = places(), r = appliquer(cs);
       if (!r.ok) { iaLigne("act bad", `Refusé : ${r.message}`); return { content: `Commande de rang ${r.index} refusée : ${r.message}. Rien n'a changé.`, is_error: true }; }
-      iaLigne("act", `${cs.length} commande${cs.length > 1 ? "s appliquées" : " appliquée"} · ${avant} puis ${places()} places`);
+      iaLigne("act", `${cs.length} commande${cs.length > 1 ? "s appliquées" : " appliquée"}, ${avant} puis ${places()} places`);
       return { content: iaResume() };
     }
     if (u.name === "annuler") {

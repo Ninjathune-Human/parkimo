@@ -4,7 +4,10 @@
 const mq = window.matchMedia("(prefers-color-scheme: dark)");
 mq.addEventListener("change", () => { readColors(); redraw(); });
 new MutationObserver(() => { readColors(); redraw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-function relayout(cw, ch) { resize(cw, ch); updateCoupe(); if (mode === "map") updateMapUI(); if (!$("#addmenu").hidden) placeMenu("#b-add", "#addmenu"); if (!$("#modmenu").hidden) placeMenu("#b-mod", "#modmenu"); if (!$("#costmenu").hidden) placeMenu("#b-cost", "#costmenu"); if (!$("#girmenu").hidden) placeMenu("#b-gir", "#girmenu"); if (!$("#params").hidden) placeMenu("#b-params", "#params"); if (!$("#dress").hidden) placeMenu("#b-dress", "#dress"); if (!$("#export").hidden) placeMenu("#b-export", "#export"); if (!$("#newmenu").hidden) placeMenu("#b-new", "#newmenu"); }
+function relayout(cw, ch) {
+  resize(cw, ch); updateCoupe(); if (mode === "map") updateMapUI();
+  for (const [b, m] of [["#b-add", "#addmenu"], ["#b-cost", "#costmenu"], ["#b-gir", "#girmenu"], ["#b-export", "#export"], ["#b-new", "#newmenu"]]) if (!$(m).hidden) placeMenu(b, m);
+}
 if (window.ResizeObserver) new ResizeObserver((es) => { const r = es[es.length - 1].contentRect; relayout(r.width, r.height); }).observe(canvas);
 else window.addEventListener("resize", () => relayout());
 
@@ -23,8 +26,6 @@ else window.addEventListener("resize", () => relayout());
   if (["surface", "silo", "pente"].includes(typeLien)) { choisirType(typeLien); history.replaceState(null, "", location.pathname + location.hash); }
   if (params.pente) NIV = "dernier";
   updateLayersUI();
-  if (W < 520) { $("#stats-head").setAttribute("aria-expanded", "false"); $("#stats-body").hidden = true; $("#stats").dataset.open = "false"; }
-  if (W < 760) { $("#layers-head").setAttribute("aria-expanded", "false"); $("#layers-body").hidden = true; }
   syncParamsUI(); syncExample();
   if (workBounds()) fit(); else { view.ox = W / 2; view.oy = H / 2; }
   try { await Engine.load(); $("#boot").remove(); }

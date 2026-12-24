@@ -37,9 +37,10 @@ fn ecarts(a: &Value, b: &Value, chemin: &str, out: &mut Vec<String>) {
 fn l_entree_du_moteur_est_celle_que_l_interface_tire_du_projet() {
     for c in cas() {
         let projet = Projet::lire(c["projet"].clone()).unwrap();
-        // Hors projet : l'orientation du dernier calcul, qui ne sert qu'aux calculs rapides.
+        // Hors projet : l'orientation du dernier calcul, qui ne sert qu'aux calculs rapides, et la vue 3D ouverte.
         let mut attendu = c["entree"].clone();
         attendu["params"]["angle_hint"] = Value::Null;
+        attendu["params"].as_object_mut().unwrap().remove("scene");
         let mut out = Vec::new();
         ecarts(&projet.entree_moteur(), &attendu, "", &mut out);
         assert!(out.is_empty(), "{} : {} écarts, dont {:?}", c["nom"], out.len(), &out[..out.len().min(5)]);

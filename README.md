@@ -14,9 +14,10 @@
 **Pitch.** Étude de capacité de stationnement en temps réel, dans l'esprit de TestFit, adaptée aux règles françaises : on dessine une parcelle, on glisse une poignée, le plan se recalcule en quelques millisecondes (places, allées, PMR, IRVE, plantations, circulation, estimation).
 
 **Principes.**
+- Le parc se règle partie par partie (voies, rampes, poteaux, escaliers…) : toucher une partie sur le plan ou en 3D ouvre ses réglages.
 - Moteur en Rust compilé en WebAssembly, interface en un seul fichier `index.html` : rien à installer, PC, iPad et iPhone, tactile et stylet.
 - Un pipeline unique, rejoué à chaque geste : reculs, obstacles, places en bordure, rangées au cœur optimisées, îlots plantés, accès et circulation.
-- Normes françaises (NF P 91-100, NF P 91-120), places droites ou en épis (Neufert), parking de surface, en ouvrage (rampes, poteaux, niveaux) ou en plateaux dans la pente (coupe cotée, terre, hauteur), fond de carte, cadastre et relief IGN (courbes de niveau, places trop en pente), vue 3D posée sur le terrain, exports DXF, tableur et maquette IFC.
+- Normes françaises (NF P 91-100, NF P 91-120), places droites ou en épis (Neufert), parking de surface, en ouvrage (rampes, poteaux, niveaux) ou en plateaux dans la pente (coupe cotée, terre, hauteur), fond de carte, cadastre et relief IGN (courbes de niveau, places trop en pente), vue 3D posée sur le terrain, en maquette ou au trait, exports DXF, tableur et maquette IFC.
 - Assistant optionnel : on décrit une modification, un modèle Claude l'applique avec votre propre clé d'API.
 - Les calculs restent dans le navigateur.
 
@@ -29,9 +30,10 @@
 **Pitch.** Real-time parking capacity study in the spirit of TestFit, tuned for French rules: draw a plot, drag a handle, and the plan is recomputed in milliseconds (stalls, aisles, accessible bays, EV charging, planting, traffic flow, cost estimate).
 
 **Principles.**
+- The car park is set up part by part (lanes, ramps, columns, stairs…): tap a part on the plan or in 3D to open its settings.
 - Rust engine compiled to WebAssembly, interface in a single `index.html`: nothing to install, works on PC, iPad and iPhone, touch and stylus.
 - One pipeline replayed on every gesture: setbacks, obstacles, perimeter stalls, optimised inner rows, planted islands, access and circulation.
-- French standards (NF P 91-100, NF P 91-120), perpendicular or angled stalls (Neufert), surface, multi-storey (ramps, columns, levels) or hillside decks (dimensioned section, earthworks, height), IGN basemap, cadastre and terrain (contour lines, stalls on too steep a slope), 3D view set on the terrain, DXF, spreadsheet and IFC export.
+- French standards (NF P 91-100, NF P 91-120), perpendicular or angled stalls (Neufert), surface, multi-storey (ramps, columns, levels) or hillside decks (dimensioned section, earthworks, height), IGN basemap, cadastre and terrain (contour lines, stalls on too steep a slope), 3D view set on the terrain, as a scale model or a line drawing, DXF, spreadsheet and IFC export.
 - Optional assistant: describe a change and a Claude model applies it, using your own API key.
 - All computation stays in the browser.
 

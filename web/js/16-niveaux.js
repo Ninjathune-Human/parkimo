@@ -7,10 +7,11 @@ let NIV = "rdc";
 // Niveaux distincts, du plus haut au plus bas ; vide pour un parc de surface ou d'un seul niveau.
 function nivListe() {
   const q = layout && !layout.error && layout.pente;
-  if (q) return q.niveaux.length < 2 ? [] : q.niveaux.map((n, i) => ({ id: i ? "rdc" : "dernier", nom: n.nom, places: n.places[1] - n.places[0] }));
+  const tous = EN3D ? [{ id: "eclate", nom: "Éclaté", places: layout && layout.metrics ? layout.metrics.stalls : 0 }] : [];
+  if (q) return q.niveaux.length < 2 ? [] : tous.concat(q.niveaux.map((n, i) => ({ id: i ? "rdc" : "dernier", nom: n.nom, places: n.places[1] - n.places[0] })));
   const o = layout && !layout.error && layout.ouvrage, n = o ? o.niveaux : 0;
   if (n < 2) return [];
-  const L = [{ id: "dernier", nom: "R+" + (n - 1), places: o.places_dernier }];
+  const L = [...tous, { id: "dernier", nom: "R+" + (n - 1), places: o.places_dernier }];
   if (n > 2) L.push({ id: "courant", nom: n === 3 ? "R+1" : `R+1 à R+${n - 2}`, places: o.places_niveau });
   L.push({ id: "rdc", nom: "RDC", places: o.places_rdc });
   return L;

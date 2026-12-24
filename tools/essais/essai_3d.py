@@ -55,18 +55,34 @@ with sync_playwright() as p:
             if t == "silo": pg.evaluate("() => { params.silo_niveaux = 3; solve(false); }")
             pg.wait_for_function(POSEE, timeout=30000); pg.wait_for_timeout(200); pg.screenshot(path=str(out / f"3d-{nom}-{t}.png"))
             e = pg.evaluate("""() => {
-              const n = [...vue3.niveaux.values()].flatMap((g) => g.children).filter((o) => o.isInstancedMesh).length, P = layout.scene.places, a = freeArea(4, 3, 0), V = new vue3.T.Vector3(), dehors = [];
+              const n = [...vue3.niveaux.values()].flatMap((g) => g.children).filter((o) => o.isInstancedMesh).length, P = layout.scene.places, a = freeArea(4, 3, 14), V = new vue3.T.Vector3(), dehors = [];
               for (const q of P) for (const [i, c] of q.q.entries()) { V.set(c[0], c[1], q.z[i] + (vue3.pose === 'relief' ? vue3.drape(...c) : vue3.pose)).project(vue3.cam); const x = (V.x + 1) / 2 * W, y = (1 - V.y) / 2 * H; if (x < a.x0 || x > a.x1 || y < a.y0 || y > a.y1) dehors.push([x, y]); }
-              return { places: layout.stalls.length, scene: P.length, instances: n, triangles: vue3.r.info.render.triangles, pose: vue3.pose, dehors: dehors.length };
+              return { places: layout.stalls.length, scene: P.length, instances: n, triangles: [...vue3.niveaux.values()].flatMap((g) => g.children).reduce((s, o) => s + (o.isMesh && o.name !== 'trait' ? (o.geometry.index || o.geometry.attributes.position).count / 3 * (o.count || 1) : 0), 0), pose: vue3.pose, dehors: dehors.length };
             }""")
             print("   ", t, e)
             verifier(e["places"] > 10 and e["scene"] >= e["places"] and e["triangles"] > 5000, f"{t} : l'étude est montrée")
             verifier(e["dehors"] == 0, f"{t} : toutes les places sont dans la partie libre de l'écran")
             verifier({"pente": e["pose"] == 0, "surface": e["pose"] == "relief", "silo": isinstance(e["pose"], (int, float)) and 170 < e["pose"] < 200}[t], f"{t} : posée sur le relief comme prévu")
+            if t == "pente":  # la rampe se touche en 3D, et le panneau s'y relie
+                pg.evaluate("ouvrirPartie('rampe')"); pg.wait_for_timeout(300); pg.wait_for_function(POSEE, timeout=30000)
+                a = pg.evaluate("(() => { const a = ancre(), r = vue3.cv.getBoundingClientRect(); return a && [vue3.toucher(a[0] + r.left, a[1] + r.top), !document.querySelector('#lien').hasAttribute('hidden')]; })()")
+                verifier(a and a[0] == "rampe" and a[1] == (nom != "iphone"), f"pente : la rampe est reliée à ses réglages ({a})"); pg.evaluate("fermerPartie()"); pg.wait_for_function(POSEE, timeout=30000)
         # Niveaux d'un silo : le rez seul, puis tout.
         pg.click('#niv button[data-n="rdc"]'); pg.wait_for_timeout(200)
         verifier(pg.evaluate("[...vue3.niveaux].every(([n, g]) => g.visible === (n === 0))"), "le rez seul")
         pg.screenshot(path=str(out / f"3d-{nom}-rez.png")); pg.click('#niv button[data-n="dernier"]')
+
+        # Éclaté : tous les plateaux sont découverts et restent dans la partie libre de l'écran.
+        pg.click('#niv button[data-n="eclate"]'); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); pg.wait_for_timeout(200); pg.screenshot(path=str(out / f"3d-{nom}-eclate.png"))
+        verifier(pg.evaluate("""() => { const a = freeArea(4, 3, 14), V = new vue3.T.Vector3(), z = [...vue3.niveaux.values()].map((g) => g.position.z);
+          return z.length === 3 && z[1] > 5 && z[2] > z[1] && layout.scene.places.every((p) => p.q.every((c, i) => { V.set(c[0], c[1], p.z[i] + vue3.pose + vue3.niveaux.get(p.niveau).position.z).project(vue3.cam); const x = (V.x + 1) / 2 * W, y = (1 - V.y) / 2 * H; return x > a.x0 && x < a.x1 && y > a.y0 && y < a.y1; })); }"""), "l'éclaté écarte les niveaux et tient dans l'écran")
+        pg.evaluate(TYPE, "surface"); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); verifier(pg.evaluate("vue3.vue.dep === 0 && vue3.decor.visible"), "changer de type referme l'éclaté"); pg.evaluate(TYPE, "silo"); pg.wait_for_timeout(150); pg.wait_for_function(POSEE)
+        pg.click('#niv button[data-n="dernier"]'); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); verifier(pg.evaluate("[...vue3.niveaux.values()].every((g) => g.position.z === 0) && vue3.decor.visible"), "les niveaux se rempilent")
+        # Rendus : le trait n'a ni ombre ni matière, le choix est gardé ; la photo ne se propose que s'il y en a une.
+        pg.click('#rendu [data-r="trait"]'); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); pg.wait_for_timeout(200); pg.screenshot(path=str(out / f"3d-{nom}-trait.png"))
+        verifier(pg.evaluate("RENDU === 'trait' && !vue3.soleil.visible && vue3.mats.get('dalle').color.equals(vue3.mats.get('enrobe').color) && localStorage.getItem('parkimo.rendu') === 'trait'"), "le rendu au trait")
+        verifier(not pg.is_visible('#rendu [data-r="photo"]'), "sans photo aérienne, elle n'est pas proposée")
+        pg.click('#rendu [data-r="maquette"]'); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); verifier(pg.evaluate("vue3.soleil.visible"), "retour à la maquette")
 
         # Gestes.
         lire = lambda: pg.evaluate("({ ...vue3.vue })"); v0 = lire(); x, y = vp[0] * 0.55, vp[1] * 0.42
@@ -75,23 +91,23 @@ with sync_playwright() as p:
             doigts("touchStart", [(x, y)]); [doigts("touchMove", [(x + 8 * k, y)]) for k in range(1, 9)]; doigts("touchEnd", [])
             v1 = lire(); verifier(abs(v1["az"] - v0["az"]) > 0.2 and abs(v1["x"] - v0["x"]) < 1e-6, "un doigt tourne")
             doigts("touchStart", [(x - 30, y), (x + 30, y)]); [doigts("touchMove", [(x - 30 - 6 * k, y), (x + 30 + 6 * k, y)]) for k in range(1, 9)]; doigts("touchEnd", [])
-            v2 = lire(); verifier(v2["d"] < 0.6 * v1["d"] and abs(v2["az"] - v1["az"]) < 0.02, "deux doigts zooment")
+            v2 = lire(); verifier(v2["s"] > 1.6 * v1["s"] and abs(v2["az"] - v1["az"]) < 0.02, "deux doigts zooment")
             doigts("touchStart", [(x - 30, y), (x + 30, y)]); [doigts("touchMove", [(x - 30 + 5 * k, y), (x + 30 + 5 * k, y)]) for k in range(1, 9)]; doigts("touchEnd", [])
             v3 = lire(); verifier(((v3["x"] - v2["x"]) ** 2 + (v3["y"] - v2["y"]) ** 2) ** 0.5 > 1, "deux doigts déplacent")
         else:
             pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 80, y, steps=6); pg.mouse.up()
             v1 = lire(); verifier(abs(v1["az"] - v0["az"]) > 0.2, "la souris tourne")
-            pg.mouse.wheel(0, -400); pg.wait_for_timeout(200); v2 = lire(); verifier(v2["d"] < 0.8 * v1["d"], "la molette zoome")
+            pg.mouse.wheel(0, -400); pg.wait_for_timeout(200); v2 = lire(); verifier(v2["s"] > 1.2 * v1["s"], "la molette zoome")
             pg.mouse.down(button="right"); pg.mouse.move(x + 160, y, steps=6); pg.mouse.up(button="right")
             v3 = lire(); verifier(((v3["x"] - v2["x"]) ** 2 + (v3["y"] - v2["y"]) ** 2) ** 0.5 > 1, "le clic droit déplace")
         # Le plan change sous la vue : elle suit, sans bouger la caméra.
         n = pg.evaluate("layout.scene.niveaux.length"); pg.evaluate("() => { params.silo_niveaux = 5; solve(false); commit(); }"); pg.wait_for_function(POSEE)
-        verifier(pg.evaluate("layout.scene.niveaux.length") == n + 2 and abs(lire()["d"] - v3["d"]) < 1e-6, "la vue suit le plan, cadrage gardé")
-        pg.click("#b-fit"); pg.wait_for_function(POSEE); verifier(lire()["d"] != v3["d"], "le bouton de cadrage recadre")
+        verifier(pg.evaluate("layout.scene.niveaux.length") == n + 2 and abs(lire()["s"] - v3["s"]) < 1e-6, "la vue suit le plan, cadrage gardé")
+        pg.click("#b-fit"); pg.wait_for_function(POSEE); verifier(lire()["s"] != v3["s"], "le bouton de cadrage recadre")
         pg.evaluate("() => { VIS.photo = VIS.vehicules = false; redraw(); }"); pg.wait_for_timeout(300)
         verifier(pg.evaluate("[...vue3.niveaux.values()].flatMap((g) => g.children).filter((o) => o.isInstancedMesh && o.geometry === vue3.caisse[0]).length") == 0, "le calque Véhicules agit en 3D")
         # Retour au plan, à l'identique ; un outil de dessin referme la vue.
-        pg.evaluate(TYPE, "pente"); pg.wait_for_function(POSEE); pg.click("#b-3d"); pg.wait_for_function("!EN3D", timeout=10000)
+        pg.evaluate(TYPE, "pente"); pg.wait_for_function(POSEE); pg.click("#b-plan"); pg.wait_for_function("!EN3D", timeout=10000)
         verifier(pg.evaluate("JSON.stringify([view, NIV])") == avant and not pg.evaluate("document.querySelector('#b-add').disabled"), "le plan est retrouvé tel quel")
         pg.click("#b-3d"); pg.wait_for_function("EN3D && " + POSEE); pg.evaluate("setMode('draw')"); verifier(not pg.evaluate("EN3D"), "tracer une parcelle ramène au plan"); pg.evaluate("setMode('edit')")
         large = pg.evaluate("document.documentElement.scrollWidth"); verifier(large <= vp[0], "rien ne dépasse de l'écran")

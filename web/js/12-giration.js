@@ -127,7 +127,7 @@ function girLen(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += Math
 function syncGirBar() {
   const g = gdraft, r = girRev(g), n = g.pts.length;
   for (const b of $("#gb-dir").children) b.setAttribute("aria-pressed", String((b.dataset.r === "1") === r));
-  $("#gb-dim").textContent = n ? `${n} point${n > 1 ? "s" : ""} · ${fmt1(girLen(g.pts))} m` : "Touchez le départ, ou dessinez d'un trait";
+  $("#gb-dim").textContent = n ? `${n} point${n > 1 ? "s" : ""}, ${fmt1(girLen(g.pts))} m` : "Touchez le départ, ou dessinez d'un trait";
   $("#gb-ok").disabled = n < 2; updateUndo();
 }
 function onGirTap(w, dbl) {
@@ -154,7 +154,7 @@ function finishGir() {
   const set = ensureGir();
   Object.assign(set, { pts: g.pts.slice(), cusps: g.cusps.filter((i) => i < n - 1), reverse: g.reverse });
   setMode("edit"); girT = 0; girSel = -1; girRun(); commit(); markMine();
-  if (gir) { const na = gir.conflicts.filter((k) => k.severity !== "conflit").length; toast(`${girCount()}${na ? `, ${na} alerte${na > 1 ? "s" : ""}` : ""} · ${fmt1(gir.length)} m · détail dans Giration`); }
+  if (gir) { const na = gir.conflicts.filter((k) => k.severity !== "conflit").length; toast(`${girCount()}${na ? `, ${na} alerte${na > 1 ? "s" : ""}` : ""}, ${fmt1(gir.length)} m, détail dans Giration`); }
 }
 // Trait libre : le moteur propose la trajectoire droite / arcs / droite la plus proche du trait,
 // rayons faisables par le véhicule, sans contact si une recherche locale en trouve une. Le trait
@@ -171,7 +171,7 @@ async function girStroke(stroke) {
   Object.assign(ensureGir(), { pts: out.pts.map(([x, y, k]) => withK(+x.toFixed(3), +y.toFixed(3), k)), cusps: [], reverse: rev });
   setMode("edit"); girT = 0; girSel = -1; girRun(); commit(); markMine(); setSel({ type: "gir" });
   const n = out.contacts;
-  toast(`Trajectoire proposée · écart au trait ${fmt1(out.deviation)} m${n ? ` · ${n} contact${n > 1 ? "s" : ""} restant${n > 1 ? "s" : ""}` : out.searched ? " · obstacles évités" : ""}`);
+  toast(`Trajectoire proposée, écart au trait ${fmt1(out.deviation)} m${n ? `, ${n} contact${n > 1 ? "s" : ""} restant${n > 1 ? "s" : ""}` : out.searched ? ", obstacles évités" : ""}`);
 }
 $("#gb-dir").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-r]"); if (b && (b.dataset.r === "1") !== girRev(gdraft)) girFlip(); });
 $("#gb-ok").addEventListener("click", finishGir);
@@ -213,7 +213,7 @@ function girCurve(i, on) {
   const P = site.gir.pts; let k = 0;
   if (on) { k = i > 0 ? girTangentK(i) : 0; if (Math.abs(k) < 0.01) k = 0.15; }
   P[i] = withK(P[i][0], P[i][1], k); sel = { type: "gir", e: i };
-  girEdited(); toast(on ? "Segment courbe · glissez le point ou saisissez le rayon" : "Segment droit");
+  girEdited(); toast(on ? "Segment courbe, glissez le point ou saisissez le rayon" : "Segment droit");
 }
 function girSetRadius(i, R) {
   const P = site.gir.pts, e = girEdge(i);
@@ -245,11 +245,11 @@ function girClear() {
 // Panneau de sélection : trajectoire, point, ou segment (droit ou courbe, rayon saisi, tangente).
 function girSelbar() {
   const g = site.gir, P = g.pts, n = P.length;
-  let what = "Trajectoire", dim = `${n} points · ${fmt1(P.slice(1).reduce((a, _, i) => a + girSegLen(i), 0))} m`;
-  if (sel.v != null && P[sel.v]) { const v = P[sel.v]; what = `Point ${sel.v + 1}${g.cusps.includes(sel.v) ? " · rebroussement" : ""}`; dim = `${fmt1(v[0])} ; ${fmt1(v[1])}`; }
+  let what = "Trajectoire", dim = `${n} points, ${fmt1(P.slice(1).reduce((a, _, i) => a + girSegLen(i), 0))} m`;
+  if (sel.v != null && P[sel.v]) { const v = P[sel.v]; what = `Point ${sel.v + 1}${g.cusps.includes(sel.v) ? ", rebroussement" : ""}`; dim = `${fmt1(v[0])} ; ${fmt1(v[1])}`; }
   else if (sel.e != null && sel.e < n - 1) {
     const i = sel.e, R = girRadius(i), rev = girDirs(g)[i], min = girRmin(rev), tight = R > 0 && R < min, r = $("#sel-r");
-    what = `Segment ${i + 1}`; dim = `${fmt1(girSegLen(i))} m${rev ? " · marche arrière" : ""}${tight ? ` · rayon mini ${fmt1(min)} m` : ""}`;
+    what = `Segment ${i + 1}`; dim = `${fmt1(girSegLen(i))} m${rev ? ", marche arrière" : ""}${tight ? `, rayon mini ${fmt1(min)} m` : ""}`;
     for (const b of $("#sel-arc").children) b.setAttribute("aria-pressed", String((b.dataset.c === "1") === (R > 0)));
     $("#sel-arc").hidden = false; $("#sel-rwrap").hidden = !R; $("#sel-tan").hidden = !i;
     if (document.activeElement !== r) r.value = R ? fmt1(R) : "";
@@ -309,7 +309,7 @@ function updateGirList() {
     b.dataset.i = i; if (i === girSel) b.setAttribute("aria-current", "true");
     const bad = k.severity === "conflit";
     b.innerHTML = `<span class="chip ${bad ? "bad" : "warn"}">${bad ? "conflit" : "alerte"}</span><span></span><span class="at"></span>`;
-    b.children[1].textContent = (k.part[0].toUpperCase() + k.part.slice(1)) + " · " + k.obstacle;
+    b.children[1].textContent = (k.part[0].toUpperCase() + k.part.slice(1)) + ", " + k.obstacle;
     b.children[2].textContent = fmt1(k.s_start) + " m";
     li.appendChild(b); ul.appendChild(li);
   });
@@ -331,7 +331,7 @@ function updateGirUI() {
   $("#g-clear").hidden = places.open >= 0;
   $("#g-count").textContent = pl ? `Place ${places.open + 1} : ${pl.verdict}` : girCount();
   const pa = pl ? pl.entry.alerts + pl.exit.alerts : 0;
-  $("#g-sum").textContent = pl ? [`entrée ${STATUS[pl.entry.status]}, sortie ${STATUS[pl.exit.status]}`, `reprises : ${pl.entry.reprises} en entrée, ${pl.exit.reprises} en sortie`, pa ? `${pa} alerte${pa > 1 ? "s" : ""} de marge` : "", `marge minimale ${pl.entry.clearance >= 1 ? "1 m ou plus" : Math.round(Math.min(pl.entry.clearance, pl.exit.clearance) * 100) + " cm"}`, `${fmt1(gir.time)} s`].filter(Boolean).join(" · ") : [na ? `${na} alerte${na > 1 ? "s" : ""} de marge` : "", `${fmt1(gir.length)} m`, `${fmt1(gir.time)} s` + (gir.stationary_time > 0.05 ? ` dont ${fmt1(gir.stationary_time)} s de braquage à l'arrêt` : "")].filter(Boolean).join(" · ");
+  $("#g-sum").textContent = pl ? [`entrée ${STATUS[pl.entry.status]}, sortie ${STATUS[pl.exit.status]}`, `reprises : ${pl.entry.reprises} en entrée, ${pl.exit.reprises} en sortie`, pa ? `${pa} alerte${pa > 1 ? "s" : ""} de marge` : "", `marge minimale ${pl.entry.clearance >= 1 ? "1 m ou plus" : Math.round(Math.min(pl.entry.clearance, pl.exit.clearance) * 100) + " cm"}`, `${fmt1(gir.time)} s`].filter(Boolean).join(", ") : [na ? `${na} alerte${na > 1 ? "s" : ""} de marge` : "", `${fmt1(gir.length)} m`, `${fmt1(gir.time)} s` + (gir.stationary_time > 0.05 ? ` dont ${fmt1(gir.stationary_time)} s de braquage à l'arrêt` : "")].filter(Boolean).join(", ");
   $("#g-pos").max = gir.time; $("#g-pos").step = 0.05; setGirT(girT);
   updateGirList();
   const miss = gir.sections.map((q, i) => (q.reached ? 0 : i + 1)).filter(Boolean), dev = Math.max(0, ...gir.sections.map((q) => q.deviation));
@@ -422,7 +422,7 @@ async function testPlaces() {
   if (failed) { toast("Test impossible : " + failed); placesReset(); return; }
   $("#g-prog").hidden = true; updatePlacesUI();
   const c = placesTally();
-  toast(`${c.vert + c.bleu} vertes, ${c.orange} orange, ${c.rouge} rouges, ${c.gris} grises · ${fmt1((performance.now() - t0) / 1000)} s`);
+  toast(`${c.vert + c.bleu} vertes, ${c.orange} orange, ${c.rouge} rouges, ${c.gris} grises, ${fmt1((performance.now() - t0) / 1000)} s`);
 }
 function placesTally() { const c = { vert: 0, bleu: 0, orange: 0, rouge: 0, gris: 0 }; for (const p of places.res || []) if (p) c[p.verdict]++; return c; }
 function updatePlacesUI() {
@@ -442,7 +442,7 @@ async function openPlace(k) {
   if (run !== places.run || out.error) return;
   const p = out.places[0];
   if (places.res) places.res[k] = p;
-  if (!out.detail) { if (places.res) redraw(); toast(`Place ${k + 1} : ${p.verdict}${p.reason ? " · " + p.reason : ""}`); return; }
+  if (!out.detail) { if (places.res) redraw(); toast(`Place ${k + 1} : ${p.verdict}${p.reason ? ", " + p.reason : ""}`); return; }
   gir = out.detail; places.open = k; girT = 0; girSel = -1;
   updateGirUI(); updateLayersUI(); redraw();
   if ($("#girmenu").hidden) toggleMenu("#b-gir", "#girmenu");

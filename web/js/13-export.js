@@ -22,7 +22,7 @@ function updateExportUI() {
     $("#x-cc").textContent = "CC" + z;
     $("#x-l93").setAttribute("aria-pressed", String(XCRS === "L93")); $("#x-cc").setAttribute("aria-pressed", String(XCRS === "CC"));
     $("#x-epsg").textContent = "EPSG:" + (XCRS === "CC" ? 3900 + z : 2154);
-    $("#x-note").textContent = "RGF93 · AutoCAD 2010 et suivants · unités : mètres. Les calques masqués sont exportés éteints.";
+    $("#x-note").textContent = "RGF93, AutoCAD 2010 et suivants, unités : mètres. Les calques masqués sont exportés éteints.";
   } else {
     $("#x-note").textContent = "Plan non géoréférencé : coordonnées locales en mètres. Importez un fond de carte pour exporter en Lambert-93. Les calques masqués sont exportés éteints.";
   }
@@ -70,7 +70,7 @@ async function exportDxf() {
   const day = new Date().toISOString().slice(0, 10);
   const name = `parkimo-${slug(commune || (exampleName === "mine" ? "mon site" : exampleName))}-${crs.toLowerCase()}-${day}.dxf`;
   closeMenus();
-  await saveFile(name, out.dxf, `${fmtInt(out.entities)} entités · ${out.crs}${out.epsg ? " (EPSG:" + out.epsg + ")" : ""}`, "application/dxf", "DXF");
+  await saveFile(name, out.dxf, `${fmtInt(out.entities)} entités, ${out.crs}${out.epsg ? " (EPSG:" + out.epsg + ")" : ""}`, "application/dxf", "DXF");
 }
 
 // Maquette IFC4 du parc en ouvrage : graine des identifiants propre au projet (date de création).
@@ -83,7 +83,7 @@ async function exportIfc() {
   const commune = geo ? ((basemap.layers.parcelles.find((f) => f.p.nom_com) || { p: {} }).p.nom_com || "") : "";
   const name = `parkimo-${slug(commune || (exampleName === "mine" ? "mon site" : exampleName))}-silo-${new Date().toISOString().slice(0, 10)}.ifc`;
   closeMenus();
-  await saveFile(name, out.ifc, `${fmtInt(out.elements)} éléments · ${out.crs}${out.epsg ? " (EPSG:" + out.epsg + ")" : ""}`, "application/x-step", "IFC");
+  await saveFile(name, out.ifc, `${fmtInt(out.elements)} éléments, ${out.crs}${out.epsg ? " (EPSG:" + out.epsg + ")" : ""}`, "application/x-step", "IFC");
 }
 
 // Export tableur : classeur XML Spreadsheet 2003 (.xls), lu par Excel, LibreOffice et Numbers, sans bibliothèque.
@@ -118,9 +118,9 @@ function buildXls() {
   if (I.lat !== null) { row("Latitude", I.lat, "° (WGS84)", "N5"); row("Longitude", I.lon, "° (WGS84)", "N5"); row("Carte", `https://www.openstreetmap.org/?mlat=${I.lat.toFixed(6)}&mlon=${I.lon.toFixed(6)}#map=18/${I.lat.toFixed(6)}/${I.lon.toFixed(6)}`); }
   sec("Places de stationnement");
   row("Total des places", n, "places"); row("Places standard", m.standard, "places");
-  row("Places PMR", m.pmr, `places · exigées : ${m.pmr_required}`); row("Conformité PMR", m.pmr >= m.pmr_required ? "conforme" : "non conforme");
-  row("Places IRVE pré-équipées", m.irve, `places · exigées : ${m.irve_required}`); row("Conformité IRVE pré-équipement", m.irve >= m.irve_required ? "conforme" : "non conforme");
-  row("Places IRVE équipées (bornes)", m.irve_equipped, `places · exigées : ${m.irve_equipped_required}`); row("Conformité IRVE bornes", m.irve_equipped >= m.irve_equipped_required ? "conforme" : "non conforme");
+  row("Places PMR", m.pmr, `places, exigées : ${m.pmr_required}`); row("Conformité PMR", m.pmr >= m.pmr_required ? "conforme" : "non conforme");
+  row("Places IRVE pré-équipées", m.irve, `places, exigées : ${m.irve_required}`); row("Conformité IRVE pré-équipement", m.irve >= m.irve_required ? "conforme" : "non conforme");
+  row("Places IRVE équipées (bornes)", m.irve_equipped, `places, exigées : ${m.irve_equipped_required}`); row("Conformité IRVE bornes", m.irve_equipped >= m.irve_equipped_required ? "conforme" : "non conforme");
   const pe = layout.pente;
   if (pe) for (const x of pe.niveaux) row(`Niveau ${x.nom.toLowerCase()}`, x.places[1] - x.places[0], "places");
   else { row("Places en bordure", m.perimeter_stalls, "places"); row("Places au cœur", m.interior_stalls, "places"); row("Part en bordure", pct(m.perimeter_stalls, n), "%", "P"); }
@@ -139,8 +139,8 @@ function buildXls() {
   if (pe) penteRows(pe, sec, row);
   sec("Hypothèses de calcul");
   // Réglages du type d'étude en cours : ceux que la page montre.
-  const propre = (k) => ["silo", "pente"].every((t) => !k.startsWith(t + "_") || typeEtude() === t) && !(pe && $("#p-" + k).closest(".hors-pente"));
-  for (const k of PKEYS.filter(propre)) { const lab = $(`label[for="p-${k}"]`), u = $("#p-" + k).parentElement.textContent.trim(); if (lab) row(lab.textContent, LIBRES.includes(k) && !params[k] ? "sans limite" : params[k], u, "N2"); }
+  const propre = (k) => $("#p-" + k).closest("[data-ou]").dataset.ou.split(" ").some((x) => x.startsWith(typeEtude() + ":"));
+  for (const k of PKEYS.filter(propre)) { const lab = $(`label[for="p-${k}"]`), u = $("#p-" + k).parentElement.textContent.trim(); if (lab) row(lab.textContent, LIBRES.includes(k) && !params[k] ? $("#p-" + k).placeholder.toLowerCase() : params[k], u, "N2"); }
   if (layout.ouvrage) {
     const pl = layout.ouvrage.plancher;
     const ov = layout.ouvrage;
@@ -206,7 +206,7 @@ async function saveFile(name, text, info, mime, kind) {
   if (claudeView) {
     const dl = await window.claude.use("downloads");
     if (!dl) { toast("Téléchargement indisponible ici : utilisez la version autonome index.html"); return; }
-    try { await dl.save({ filename: name.replace(/\.\w+$/, ".zip"), data: zipStore(name, text) }); toast(kind + " enregistré dans une archive ZIP · " + info); }
+    try { await dl.save({ filename: name.replace(/\.\w+$/, ".zip"), data: zipStore(name, text) }); toast(kind + " enregistré dans une archive ZIP, " + info); }
     catch (e) { if (!e || e.code !== "declined") toast("Téléchargement indisponible ici : utilisez la version autonome index.html"); }
     return;
   }
@@ -214,7 +214,7 @@ async function saveFile(name, text, info, mime, kind) {
   a.href = URL.createObjectURL(new Blob([text], { type: mime }));
   a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  toast(kind + " téléchargé · " + info);
+  toast(kind + " téléchargé, " + info);
 }
 // Archive ZIP minimale (un fichier, sans compression).
 function zipStore(name, text) {

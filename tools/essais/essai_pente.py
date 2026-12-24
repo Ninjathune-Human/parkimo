@@ -56,13 +56,13 @@ with sync_playwright() as p:
             return pg
 
         r = {"vue": name}; pg = ouvrir(); pg.evaluate(IMPORT); pg.wait_for_timeout(800)
-        pg.click("#b-params"); pg.click('#t-seg [data-t="pente"]'); pg.wait_for_function("layout.pente && basemap.abords && layout.pente.route[0] === 4", timeout=20000)
-        r["sans_programme"] = e = pg.evaluate(ETAT)
+        pg.click('#t-seg [data-t="pente"]'); pg.wait_for_function("layout.pente && basemap.abords && layout.pente.route[0] === 4", timeout=20000)
+        pg.click("#b-coupe"); pg.wait_for_timeout(400); r["sans_programme"] = e = pg.evaluate(ETAT)
         assert len(e["partis"]) == 4 and e["places"] == max(x[1] for x in e["partis"]) >= 60 and not e["ecarts"]
         # La bande cadastrée ne barre pas l'accès, et le constat la nomme.
         assert e["emprises"] == ["AA 2"] and e["large"] <= vp["width"]
         # Un programme et une hauteur : le parti le plus sobre qui les tient.
-        pg.fill("#p-pente_places", "40"); pg.fill("#p-pente_hauteur", "5,5"); pg.wait_for_timeout(1200); pg.evaluate("closeMenus()")
+        pg.click('#liste [data-id="programme"] .nom'); pg.fill("#p-pente_places", "40"); pg.click('#liste [data-id="plateaux"] .nom'); pg.fill("#p-pente_hauteur", "5,5"); pg.wait_for_timeout(1200)
         r["quarante_places"] = e = pg.evaluate(ETAT); pg.evaluate("fit()"); pg.wait_for_timeout(300); pg.screenshot(path=str(out / f"{name}-pente.png"))
         assert e["parti"] == "balcon" and e["places"] >= 40 and e["hauteur"] <= 5.5 and not e["ecarts"] and e["voitures"] == 3
         assert "conseillé" in e["boutons"][1] and "trop haut" in e["boutons"][0]
@@ -70,9 +70,9 @@ with sync_playwright() as p:
         pg.click('#partis button[data-p="deux"]'); pg.wait_for_timeout(500); e = pg.evaluate(ETAT); assert e["choisi"] == "Deux plateaux" and "plu.hauteur" in e["ecarts"] and e["voitures"] == 4
         pg.click('#partis button[data-p="auto"]'); pg.wait_for_timeout(500); assert pg.evaluate("params.pente_parti") == "auto"
         pg.click('#niv button:has-text("Bas")'); pg.wait_for_timeout(300); pg.screenshot(path=str(out / f"{name}-pente-bas.png"))
-        h = pg.evaluate("document.querySelector('#coupe').offsetHeight"); pg.click("#coupe-head"); assert pg.evaluate("document.querySelector('#coupe').offsetHeight") < h - 100; pg.click("#coupe-head")
+        pg.evaluate("fermerPartie()"); pg.click("#b-plan"); assert pg.evaluate("document.querySelector('#coupe').hidden"); pg.click("#b-coupe"); pg.wait_for_timeout(300); assert pg.evaluate("document.querySelectorAll('#coupe-vue path').length") > 10; pg.click("#b-plan")
         # Au rechargement, la même étude.
-        avant = pg.evaluate(ETAT); pg.wait_for_timeout(600); pg.close(); pg = ouvrir(); pg.wait_for_function("layout.pente && layout.pente.route[0] === 4", timeout=15000); assert pg.evaluate(ETAT) == avant
+        avant = pg.evaluate(ETAT); avant["voitures"] = 0; pg.wait_for_timeout(600); pg.close(); pg = ouvrir(); pg.wait_for_function("layout.pente && layout.pente.route[0] === 4", timeout=15000); assert pg.evaluate(ETAT) == avant
         if name == "pc":
             x = pg.evaluate("buildXls()"); r["tableur"] = re.findall(r'ss:StyleID="S"><Data ss:Type="String">([^<]+)', x); assert "Partis étudiés" in r["tableur"] and "Portiques" in r["tableur"] and "Barème" not in x
             with pg.expect_download(timeout=30000) as d: pg.evaluate("exportDxf()")

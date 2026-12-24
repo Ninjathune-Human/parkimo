@@ -360,7 +360,7 @@ pub fn limites(largement_ventile: bool) -> (f64, f64) {
 
 /// Place les escaliers et l'ascenseur dans les rangées du plateau (de préférence en façade), retire
 /// les places qu'ils occupent et rend le bilan d'évacuation.
-pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: AscenseursDemi) -> Evacuation {
+pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: AscenseursDemi, ascenseurs: u32) -> Evacuation {
     let lim = limites(largement_ventile);
     let r = reseau(plan);
     let (w, l) = (plan.largeur(), plan.longueur());
@@ -580,6 +580,17 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
                 noyaux.push(Noyau { q, porte, ascenseur: false, liaison: true, cle: "NY/L1".into() });
                 retirees.extend([i, j]);
             }
+        } else if ascenseurs > 1 {
+            // Second ascenseur contre le premier, porte sur la même allée ; sinon contre un escalier ;
+            // à défaut, au plus près.
+            let contre = |i: usize, j: usize| plan.places[i].q.iter().filter(|x| plan.places[j].q.iter().any(|y| (**x - *y).len() < 1e-6)).count() == 2;
+            let libres: Vec<usize> = (0..plan.places.len()).filter(|&i| !retirees.contains(&i) && libre(&plan.places[i]) && moitie(i).is_some()).collect();
+            let choisi = libres.iter().copied().find(|&i| moitie(i) == ma && contre(i, a)).or_else(|| set.iter().find_map(|&c| libres.iter().copied().find(|&i| contre(i, cands[c].0))));
+            if let Some(b) = choisi.or(libres.iter().copied().min_by(|&i, &j| pres(i, j))) {
+                let porte = devant(&r, &plan.places[b], g.allee).map_or(noyaux[0].porte, |p| point(&r, p));
+                noyaux.push(Noyau { q: plan.places[b].q, porte, ascenseur: true, liaison: false, cle: "NY/A2".into() });
+                retirees.push(b);
+            }
         }
     }
     let (hors, _, dmax, _) = bilan(&set, &retirees);
@@ -772,7 +783,7 @@ mod tests {
                 let g = Gabarit { implantation: imp, ..gab() };
                 let mut p = construire(&g, larg, l).unwrap();
                 let avant: Vec<[V2; 4]> = p.places.iter().map(|pl| pl.q).collect();
-                let ev = placer(&mut p, &g, pslv, AscenseursDemi::Deux);
+                let ev = placer(&mut p, &g, pslv, AscenseursDemi::Deux, 1);
                 let cas = format!("{larg}×{l} {imp:?} PSLV {pslv}");
                 assert_eq!(ev.hors, 0, "{cas}");
                 assert!(ev.distance_max <= ev.limites.0 + 1e-9, "{cas}");
@@ -804,7 +815,7 @@ mod tests {
         // Deux ascenseurs, un par demi-plateau.
         let mut p = construire(&g, 33.0, 100.0).unwrap();
         let avant = p.places.len();
-        assert_eq!(placer(&mut p, &g, false, AscenseursDemi::Deux).hors, 0);
+        assert_eq!(placer(&mut p, &g, false, AscenseursDemi::Deux, 1).hors, 0);
         let asc: Vec<&Noyau> = p.noyaux.iter().filter(|n| n.ascenseur).collect();
         assert_eq!(asc.len(), 2);
         assert!(moitie(&p, asc[0]).is_some() && moitie(&p, asc[0]) != moitie(&p, asc[1]));
@@ -817,7 +828,7 @@ mod tests {
         // Un ascenseur et un escalier de liaison : deux places dos à dos et le joint, 5 + 0,50 + 5
         // = 10,50 de l'allée basse (bord à 0,20 + 5 + 6 = 11,20) à l'allée haute (16,70 + 5 = 21,70).
         let mut p = construire(&g, 33.0, 100.0).unwrap();
-        assert_eq!(placer(&mut p, &g, false, AscenseursDemi::Liaison).hors, 0);
+        assert_eq!(placer(&mut p, &g, false, AscenseursDemi::Liaison, 1).hors, 0);
         assert_eq!(p.noyaux.iter().filter(|n| n.ascenseur).count(), 1);
         let l: Vec<&Noyau> = p.noyaux.iter().filter(|n| n.liaison).collect();
         assert_eq!(l.len(), 1);
@@ -831,7 +842,7 @@ mod tests {
         // Hors demi-niveaux, le choix est sans effet.
         let g = gab();
         let mut p = construire(&g, 32.4, 60.0).unwrap();
-        placer(&mut p, &g, false, AscenseursDemi::Liaison);
+        placer(&mut p, &g, false, AscenseursDemi::Liaison, 1);
         assert!(p.noyaux.iter().filter(|n| n.ascenseur).count() == 1 && !p.noyaux.iter().any(|n| n.liaison));
     }
 

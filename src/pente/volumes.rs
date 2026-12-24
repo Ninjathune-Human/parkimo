@@ -135,7 +135,7 @@ impl Dessin<'_> {
 
     /// Mur sous la route, poteaux et semelles, poteaux entre les deux plateaux, piles de la rampe.
     fn structure(&mut self) {
-        let (x, l, e) = (self.x, self.x.cadre.l, POTEAU / 2.0);
+        let (x, l, e) = (self.x, self.x.cadre.l, self.x.gabarit.poteau / 2.0);
         let n = l.ceil() as usize;
         for i in 0..n {
             let (a, b) = (l * i as f64 / n as f64, l * (i + 1) as f64 / n as f64);
@@ -223,9 +223,10 @@ impl Dessin<'_> {
         let Some(r) = &x.rampe else { return };
         // Le trottoir est à l'intérieur du virage, du côté le plus large.
         let gauche = r.points.iter().any(|q| q.g > q.d + 1e-6);
-        let bords = |q: &PointRampe| if gauche { (q.g, q.g - TROTTOIR, -q.d) } else { (-q.d, -q.d + TROTTOIR, q.g) };
+        let w = x.lieu.trottoir;
+        let bords = |q: &PointRampe| if gauche { (q.g, q.g - w, -q.d) } else { (-q.d, -q.d + w, q.g) };
         let t = |q: &V2| x.lieu.terrain.z(*q);
-        self.nappe(Matiere::Enrobe, 2, r.points.iter().flat_map(|q| { let b = bords(q); [cote(q, b.1, 0.01), cote(q, b.2, 0.01)] }).collect());
+        self.nappe(Matiere::Rampe, 2, r.points.iter().flat_map(|q| { let b = bords(q); [cote(q, b.1, 0.01), cote(q, b.2, 0.01)] }).collect());
         self.nappe(Matiere::Trottoir, 3, r.points.iter().flat_map(|q| { let b = bords(q); [cote(q, b.0, BORDURE), cote(q, b.1, BORDURE), cote(q, b.1, 0.0)] }).collect());
         // Tablier : un côté, le dessous, l'autre côté.
         self.nappe(Matiere::Dalle, 4, r.points.iter().flat_map(|q| { let b = bords(q); [cote(q, b.0, BORDURE), cote(q, b.0, -TABLIER), cote(q, b.2, -TABLIER), cote(q, b.2, RIVE.1)] }).collect());

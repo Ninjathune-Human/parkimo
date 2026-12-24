@@ -54,6 +54,7 @@ pub enum Matiere {
     Ombriere,
     Terre,
     Mur,
+    Rampe,
 }
 
 /// Prisme droit : emprise (contour extérieur, puis vides) entre deux cotes.

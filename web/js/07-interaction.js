@@ -80,22 +80,22 @@ function updateSelbar() {
     const n = layout.ouvrage.noyaux[sel.i], ev = layout.ouvrage.evacuation;
     $("#sel-study").hidden = $("#sel-merge").hidden = true;
     $("#sel-what").textContent = `${CORE_NAME[natureOf(n)]} ${n.cle.replace("NY/", "")}`;
-    $("#sel-dim").textContent = site.noyaux ? "glissez-le vers une place" : "placement automatique · glissez-le pour le déplacer";
+    $("#sel-dim").textContent = site.noyaux ? "glissez-le vers une place" : "placement automatique, glissez-le pour le déplacer";
     if (ev.hors) $("#sel-dim").textContent = `${ev.hors} place${ev.hors > 1 ? "s" : ""} trop loin d'un escalier`;
     return;
   }
   if (sel.type === "slab") {
     const o = slabObj();
-    $("#sel-what").textContent = site.slab ? "Dalle" : "Dalle · emprise automatique";
-    $("#sel-dim").textContent = `${fmt1(o.h)} × ${fmt1(o.w)} m · allées à ${fmt1(((o.rot % 180) + 180) % 180)}°`;
+    $("#sel-what").textContent = site.slab ? "Dalle" : "Dalle, emprise automatique";
+    $("#sel-dim").textContent = `${fmt1(o.h)} × ${fmt1(o.w)} m, allées à ${fmt1(((o.rot % 180) + 180) % 180)}°`;
     return;
   }
   $("#sel-study").hidden = sel.type !== "cadastre"; $("#sel-merge").hidden = sel.type !== "cadastre" || site.parcel.length < 3;
-  if (sel.type === "cadastre") { const f = basemap.layers.parcelles[sel.i]; $("#sel-what").textContent = "Parcelle " + cadName(f); $("#sel-dim").textContent = [f.p.contenance ? fmtInt(f.p.contenance) + " m²" : "", f.p.nom_com].filter(Boolean).join(" · "); return; }
+  if (sel.type === "cadastre") { const f = basemap.layers.parcelles[sel.i]; $("#sel-what").textContent = "Parcelle " + cadName(f); $("#sel-dim").textContent = [f.p.contenance ? fmtInt(f.p.contenance) + " m²" : "", f.p.nom_com].filter(Boolean).join(", "); return; }
   let what = "", dim = "";
   if (sel.type === "building") { const b = site.buildings[sel.i]; what = b.shape === "L" ? "Bâtiment en L" : "Bâtiment"; dim = fmtInt(Math.abs(polyArea(rectPoly(b)))) + " m²"; shape.textContent = b.shape === "L" ? "Forme rectangle" : "Forme en L"; }
   if (sel.type === "landscape") { what = "Espace vert"; dim = fmtInt(Math.abs(polyArea(polyOutline(site.landscapes[sel.i])))) + " m²"; }
-  if (sel.type === "basin") { what = "Bassin de rétention"; dim = fmtInt(Math.abs(polyArea(polyOutline(site.basins[sel.i])))) + " m² · H " + fmt1(params.basin_h) + " m"; }
+  if (sel.type === "basin") { what = "Bassin de rétention"; dim = fmtInt(Math.abs(polyArea(polyOutline(site.basins[sel.i])))) + " m², H " + fmt1(params.basin_h) + " m"; }
   if (sel.type === "exclusion") { what = "Servitude"; dim = fmtInt(Math.abs(polyArea(polyOutline(site.exclusions[sel.i])))) + " m²"; }
   if (sel.type === "entry") { what = "Accès véhicules"; dim = "limite " + (site.entries[sel.i].edge + 1); }
   if (sel.type === "vertex") { what = "Sommet " + (sel.i + 1); const v = site.parcel[sel.i]; dim = `${fmt1(v[0])} ; ${fmt1(v[1])}`; }
@@ -150,7 +150,7 @@ canvas.addEventListener("pointermove", (ev) => {
     const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const k = d / pinch.d, s = Math.max(0.5, Math.min(60, pinch.s * k));
     const wx = (pinch.m[0] - pinch.ox) / pinch.s, wy = (pinch.oy - pinch.m[1]) / pinch.s;
-    view.s = s; view.ox = m[0] - wx * s; view.oy = m[1] + wy * s; redraw(); return;
+    vueMain = true; view.s = s; view.ox = m[0] - wx * s; view.oy = m[1] + wy * s; redraw(); return;
   }
   // Tracé de giration : glisser dessine un trait libre (toucher pose un point).
   if (drag && mode === "gir" && (drag.kind === "drawtap" || drag.kind === "stroke")) {
@@ -165,7 +165,7 @@ canvas.addEventListener("pointermove", (ev) => {
   drag.moved = true;
   const w = toW(sp[0], sp[1]), h = drag.hit;
   switch (drag.kind) {
-    case "pan": view.ox += dx; view.oy += dy; drag.sp = sp; redraw(); return;
+    case "pan": vueMain = true; view.ox += dx; view.oy += dy; drag.sp = sp; redraw(); return;
     case "ramp": {
       // Rampe placée à la main : son centre suit le pointeur, le moteur la recale dans une rangée
       // et réorganise les places autour d'elle.
@@ -241,7 +241,7 @@ function endPointer(ev) {
   canvas.classList.remove("dragging");
   const d = drag; drag = null; if (!d) return;
   if (mode === "map") return;
-  if (d.kind === "core") { if (d.moved) dropCore(d.core); return; }
+  if (d.kind === "core") { if (d.moved) dropCore(d.core); else if (W >= 760) ouvrirPartie("escaliers"); return; }
   const now = performance.now(), dbl = now - lastTap.t < 350 && Math.hypot(sp[0] - lastTap.x, sp[1] - lastTap.y) < 16;
   if (d.kind === "drawtap") { (mode === "gir" ? onGirTap : onDrawTap)(toW(sp[0], sp[1]), dbl, sp); lastTap = { t: now, x: sp[0], y: sp[1] }; return; }
   if (d.kind === "stroke") { if (girLen(d.stroke) >= 1) girStroke(d.stroke); else onGirTap(toW(sp[0], sp[1]), false, sp); return; }
@@ -251,7 +251,7 @@ function endPointer(ev) {
   // Double appui sur une rampe placée à la main : elle reprend sa place d'office.
   if (d.kind === "ramp") {
     if (dbl && site.rampes && site.rampes[d.hit.i]) { site.rampes[d.hit.i] = null; if (!site.rampes.some(Boolean)) delete site.rampes; solve(false); commit(); markMine(); toast("Rampe replacée d'office"); }
-    else toast(site.rampes && site.rampes[d.hit.i] ? "Rampe placée à la main · double appui pour la replacer d'office" : "Glissez la rampe pour la déplacer");
+    else ouvrirPartie("rampes"), toast(site.rampes && site.rampes[d.hit.i] ? "Rampe placée à la main, double appui pour la replacer d'office" : "Glissez la rampe pour la déplacer");
     return;
   }
   const h = d.hit;
@@ -269,10 +269,12 @@ function endPointer(ev) {
     if (h.kind === "move" && POLY[h.type]) { const P = site[POLY[h.type]][h.i], nb = nearRing(P, (i) => vk(P[i]), toW(sp[0], sp[1])); if (nb && nb.d < HIT()) { insertPolyVertex(h.type, h.i, nb.i, nb.t); return; } }
   }
   if (h && h.kind === "cadastre") { setSel({ type: "cadastre", i: h.i }); return; }
-  if (h && h.kind === "slab") { setSel({ type: "slab" }); return; }
+  const w = toW(sp[0], sp[1]), sous = !h || W >= 760 || h.kind === "slab" ? partieSous(w) : null;
+  if (h && h.kind === "slab") { setSel({ type: "slab" }); if (sous) ouvrirPartie(sous); return; }
   { const nb = nearAnyEdge(toW(sp[0], sp[1])); setHoverEdge(nb && nb.d * view.s < 12 && edgeRef(nb.ref).L * view.s >= 100 ? nb.ref : null); }
   if ((!h || h.kind === "pedge" || h.kind === "setback") && places.res && VIS.girplaces) { const k = stallAt(toW(sp[0], sp[1])); if (k >= 0) { openPlace(k); return; } }
   if (!h || h.kind === "pedge" || h.kind === "setback") setSel(null);
+  if (sous && (!h || h.kind === "move")) ouvrirPartie(sous); else if (!h) fermerPartie();
 }
 canvas.addEventListener("pointerup", endPointer);
 canvas.addEventListener("pointercancel", endPointer);
@@ -282,7 +284,7 @@ canvas.addEventListener("wheel", (ev) => {
   if (mode === "map") { mapZoomAt(canvasPos(ev), mapv.z - ev.deltaY * (ev.ctrlKey ? 0.015 : 0.0022)); return; }
   const sp = canvasPos(ev), k = Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015));
   const s = Math.max(0.5, Math.min(60, view.s * k)), [wx, wy] = toW(sp[0], sp[1]);
-  view.s = s; view.ox = sp[0] - wx * s; view.oy = sp[1] + wy * s; redraw();
+  vueMain = true; view.s = s; view.ox = sp[0] - wx * s; view.oy = sp[1] + wy * s; redraw();
 }, { passive: false });
 
 function ensureArcs() { const n = site.parcel.length; if (!site.arcs) site.arcs = []; while (site.arcs.length < n) site.arcs.push(0); site.arcs.length = n; }
@@ -310,13 +312,13 @@ function curveRef(r) {
   if (r.g === "parcel") { curveParcelEdge(r.i); return; }
   if (r.g === "gir") { hoverEdge = null; girCurve(r.i, kOf(r) === 0); return; }
   const was = kOf(r) !== 0; setK(r, was ? 0 : 0.15); hoverEdge = null;
-  solve(false); commit(); markMine(); toast(was ? "Segment redressé" : "Segment arrondi · glissez le point pour régler l'arc");
+  solve(false); commit(); markMine(); toast(was ? "Segment redressé" : "Segment arrondi, glissez le point pour régler l'arc");
 }
 // Arrondit le segment i (arc de cercle dynamique, flèche de 15 % de la corde vers l'extérieur), ou le redresse.
 function curveParcelEdge(i) {
   ensureArcs(); const was = site.arcs[i] !== 0;
   site.arcs[i] = was ? 0 : 0.15;
-  setSel(null); solve(false); commit(); markMine(); toast(was ? "Segment redressé" : "Segment arrondi · glissez le point pour régler l'arc");
+  setSel(null); solve(false); commit(); markMine(); toast(was ? "Segment redressé" : "Segment arrondi, glissez le point pour régler l'arc");
 }
 function removeParcelVertex(i) {
   const n = site.parcel.length; ensureArcs();
@@ -345,7 +347,7 @@ function finishDraft() {
   const P = draft.slice(); if (P.length < 3 || Math.abs(polyArea(P)) < 100) { toast("Parcelle trop petite"); return; }
   let li = 0, lb = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > lb) { lb = L; li = i; } }
   site = { parcel: P, setbacks: P.map((_, i) => (i === li ? 5 : 3)), exclusions: [], buildings: [], landscapes: [], basins: [], entries: [{ edge: li, t: ENTRY_T }] };
-  setMode("edit"); exampleName = "mine"; syncExample(); lastAngle = null; solve(false); commit(); fit(); toast("Parcelle créée · recul 5 m sur la limite la plus longue, 3 m ailleurs");
+  setMode("edit"); exampleName = "mine"; syncExample(); lastAngle = null; solve(false); commit(); fit(); toast("Parcelle créée, recul 5 m sur la limite la plus longue, 3 m ailleurs");
 }
 function setMode(m) {
   if (m !== "edit") quitter3D();
@@ -355,7 +357,7 @@ function setMode(m) {
   gstroke = null;
   updateUndo();
   $("#b-draw").setAttribute("aria-pressed", String(m === "draw")); $("#b-draw").classList.toggle("on", m === "draw");
-  $("#hint").textContent = m === "draw" ? "Touchez pour placer les sommets · touchez le premier sommet pour fermer · Échap pour annuler" : "Glissez sommets, reculs, accès et bâtiments · survolez ou touchez un bord pour ajouter un sommet ou l'arrondir";
+  $("#hint").textContent = m === "draw" ? "Touchez pour placer les sommets, puis le premier pour fermer. Échap annule." : "Glissez sommets, reculs, accès et bâtiments. Touchez un bord pour ajouter un sommet ou l'arrondir.";
   setSel(null); redraw();
 }
 

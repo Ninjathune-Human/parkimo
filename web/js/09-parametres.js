@@ -1,9 +1,9 @@
 // ============================================================================
 // Paramètres.
 // ============================================================================
-const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_pente", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_route", "pente_portee", "pente_travee"];
+const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_cote", "silo_pente", "silo_largeur", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
 // Champs laissés vides quand le réglage est à zéro : pas de limite.
-const LIBRES = ["pente_places", "pente_hauteur"];
+const LIBRES = ["pente_places", "pente_hauteur", "pente_etage"];
 // Densité de la trame du silo : libellés du bilan et du tableur.
 const DENSITE = { longue: "Longue", moyenne: "Moyenne", courte: "Courte" };
 const IMPLANTATION = { rangee: "En rangée", pignon: "En pignon", demi: "Demi-niveaux", helice: "Hélice", helice_ext: "Hélices hors dalle", helice_double: "Hélice à double sens", helice_centre: "Double sens au centre", helice_anneau: "Double sens en anneau", helice_facade: "Double sens en façade", inclines: "Plateaux inclinés" };
@@ -57,17 +57,18 @@ function updateSlantNote() {
   const a = layout && layout.row_aisle ? fmt1(layout.row_aisle).replace(/,0$/, "") : "";
   $("#sl-note").textContent = params.slant < 90
     ? `Épis à ${params.slant}° : allée de ${a || "–"} m entre rangées (Neufert p. 272), à sens unique en alternance. `
-    : `Places perpendiculaires : allée réglée dans Paramètres (${fmt1(params.aisle).replace(/,0$/, "")} m ; Neufert p. 272 : ${layout && layout.neufert_aisle ? fmt1(layout.neufert_aisle).replace(/,0$/, "") : "–"} m pour des places de ${fmt1(params.stall_w).replace(/,0$/, "")} m).`;
+    : `Places perpendiculaires : allée réglée dans Voies (${fmt1(params.aisle).replace(/,0$/, "")} m ; Neufert p. 272 : ${layout && layout.neufert_aisle ? fmt1(layout.neufert_aisle).replace(/,0$/, "") : "–"} m pour des places de ${fmt1(params.stall_w).replace(/,0$/, "")} m).`;
 }
 function syncParamsUI() {
   for (const k of PKEYS) $("#p-" + k).value = LIBRES.includes(k) && !params[k] ? "" : String(params[k]).replace(".", ",");
   for (const b of $("#t-seg").children) b.setAttribute("aria-pressed", String(b.dataset.t === typeEtude()));
-  $("#pente-fields").hidden = !params.pente; $("#p-pente_batis").checked = params.pente_batis !== false; document.body.classList.toggle("pente", !!params.pente);
+  $("#p-pente_batis").checked = params.pente_batis !== false; document.body.classList.toggle("pente", !!params.pente);
   for (const b of $("#prog-seg").children) b.setAttribute("aria-pressed", String(b.dataset.g === params.programme));
-  $("#silo-fields").hidden = typeEtude() !== "silo"; $("#p-silo_rives").checked = !!params.silo_rives; $("#p-ombrieres").checked = !!params.ombrieres;
+  $("#p-silo_rives").checked = !!params.silo_rives; $("#p-ombrieres").checked = !!params.ombrieres;
   $("#p-silo_controle").checked = !!params.silo_controle; $("#voies-field").hidden = !params.silo_controle;
-  for (const b of $("#sy-seg").children) b.setAttribute("aria-pressed", String(b.dataset.s === params.silo_systeme));
+  $("#sy-sel").value = params.silo_systeme;
   for (const b of $("#d-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.d === params.silo_densite)); b.disabled = !!SYSTEMES[params.silo_systeme].densite && b.dataset.d !== SYSTEMES[params.silo_systeme].densite; }
+  for (const b of $("#ascn-seg").children) b.setAttribute("aria-pressed", String(+b.dataset.n === params.silo_ascenseurs));
   $("#ra-sel").value = params.silo_rampes; $("#asc-sel").value = params.silo_asc || "deux"; $("#p-silo_ventile").checked = params.silo_ventile !== false;
   $("#ra-field").hidden = $("#pslv-field").hidden = Math.round(params.silo_niveaux) < 2;
   for (const b of $("#sl-seg").children) b.setAttribute("aria-pressed", String(+b.dataset.sl === params.slant));
@@ -75,9 +76,9 @@ function syncParamsUI() {
   const auto = params.angle === null;
   $("#o-auto").setAttribute("aria-pressed", String(auto)); $("#o-fixed").setAttribute("aria-pressed", String(!auto));
   $("#o-range").hidden = auto; if (!auto) $("#o-range").value = Math.round(params.angle);
-  if (!$("#modmenu").hidden) placeMenu("#b-mod", "#modmenu");
+  updateParties(); majVues();
 }
-function choisirType(t) { params.silo = t === "silo"; params.pente = t === "pente"; if (params.pente) NIV = "dernier"; setSel(null); }
+function choisirType(t) { COUPE = COUPE && t === "pente"; params.silo = t === "silo"; params.pente = t === "pente"; if (params.pente) NIV = "dernier"; setSel(null); }
 let paramTimer = null;
 for (const k of PKEYS) $("#p-" + k).addEventListener("input", (ev) => {
   const v = LIBRES.includes(k) && !ev.target.value.trim() ? 0 : parseFloat(ev.target.value.replace(",", ".")); if (!isFinite(v)) return;
@@ -90,28 +91,28 @@ $("#prog-seg").addEventListener("click", (ev) => {
 $("#t-seg").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-t]"); if (!b || b.dataset.t === typeEtude()) return;
   choisirType(b.dataset.t); syncParamsUI(); lastAngle = null; solve(false); commit();
-  if (!$("#params").hidden) placeMenu("#b-params", "#params");
 });
 $("#p-ombrieres").addEventListener("change", (ev) => { params.ombrieres = ev.target.checked; solve(false); commit(); });
 $("#p-silo_rives").addEventListener("change", (ev) => { params.silo_rives = ev.target.checked; lastAngle = null; solve(false); commit(); });
 $("#p-silo_controle").addEventListener("change", (ev) => { params.silo_controle = ev.target.checked; syncParamsUI(); solve(false); commit(); });
 $("#p-silo_ventile").addEventListener("change", (ev) => { params.silo_ventile = ev.target.checked; lastAngle = null; solve(false); commit(); });
 // Choisir un système applique ses valeurs par défaut (poteau, largeur de place, portée imposée).
-$("#sy-seg").addEventListener("click", (ev) => {
-  const b = ev.target.closest("button[data-s]"); if (!b || b.dataset.s === params.silo_systeme) return;
-  const S = SYSTEMES[b.dataset.s];
-  params.silo_systeme = b.dataset.s; params.silo_pu = S.pu; params.silo_pv = S.pv; params.stall_w = S.w; params.silo_travee = S.travee;
+$("#sy-sel").addEventListener("change", (ev) => {
+  const S = SYSTEMES[ev.target.value];
+  params.silo_systeme = ev.target.value; params.silo_pu = S.pu; params.silo_pv = S.pv; params.stall_w = S.w; params.silo_travee = S.travee;
   if (S.densite) params.silo_densite = S.densite;
   syncParamsUI(); lastAngle = null; solve(false); commit();
 });
 $("#ra-sel").addEventListener("change", (ev) => {
   params.silo_rampes = ev.target.value; lastAngle = null; solve(false); commit();
 });
-$("#asc-sel").addEventListener("change", (ev) => {
-  params.silo_asc = ev.target.value;
+function reglerAscenseurs(cle, v) {
+  params[cle] = v; syncParamsUI();
   if (site.noyaux) { site.noyaux = null; toast("Escaliers et ascenseurs replacés automatiquement"); }
   solve(false); commit();
-});
+}
+$("#asc-sel").addEventListener("change", (ev) => reglerAscenseurs("silo_asc", ev.target.value));
+$("#ascn-seg").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-n]"); if (b && +b.dataset.n !== params.silo_ascenseurs) reglerAscenseurs("silo_ascenseurs", +b.dataset.n); });
 $("#d-seg").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-d]"); if (!b || b.dataset.d === params.silo_densite) return;
   params.silo_densite = b.dataset.d; syncParamsUI(); lastAngle = null; solve(false); commit();

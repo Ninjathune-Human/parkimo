@@ -7,7 +7,8 @@
 
 use super::OuvrageOut;
 use crate::geom::{signed_area, v2, V2};
-use crate::model::{Layout, P2};
+use crate::layout::{KIND_PMR, KIND_PMR_IRVE};
+use crate::model::{Layout, StallOut, P2};
 
 /// Valeur de propriété, avec son type IFC.
 #[derive(Clone, Debug, PartialEq)]
@@ -175,6 +176,9 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
         "PARKING",
         format!("PKM_Place_{}x{}", cm(largeur_place), cm(longueur_place)),
     );
+    let adaptee = |s: &StallOut| s.k == KIND_PMR || s.k == KIND_PMR_IRVE;
+    let large = |s: &StallOut| (pt(&s.q[1]) - pt(&s.q[0])).len();
+    let t_adaptee = lay.stalls.iter().find(|s| adaptee(s)).map(|s| ty("IfcSpace", "PARKING", format!("PKM_PlaceAdaptee_{}x{}", cm(large(s)), cm(longueur_place))));
     let t_allee = ty("IfcSpace", "PARKING", format!("PKM_Allee_{}", cm(allee)));
     let mut t_poteaux: Vec<usize> = Vec::new();
     for q in &o.poteaux {
@@ -266,7 +270,7 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
             cle: k,
             classe: "IfcSpace",
             predefini: "PARKING",
-            type_i: t_place,
+            type_i: t_adaptee.filter(|_| adaptee(s)).unwrap_or(t_place),
             nom: format!("Place {cle}"),
             profil: ccw(s.q.iter().map(pt).collect()),
             z0: 0.0,
@@ -276,7 +280,8 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
                 prop("Pset_SpaceParking", "ParkingUnits", Valeur::Compte(1.0)),
                 prop("Pset_SpaceParking", "IsAisle", Valeur::Booleen(false)),
                 prop("PKM_Stationnement", "CategorieNF", Valeur::Entier(1)),
-                prop("PKM_Stationnement", "Largeur", Valeur::Longueur(largeur_place)),
+                prop("Pset_SpaceCommon", "HandicapAccessible", Valeur::Booleen(adaptee(s))),
+                prop("PKM_Stationnement", "Largeur", Valeur::Longueur(if adaptee(s) { large(s) } else { largeur_place })),
                 prop("PKM_Stationnement", "Longueur", Valeur::Longueur(longueur_place)),
                 prop("PKM_Stationnement", "Reference", Valeur::Texte("NF P 91-100, tab. 2".into())),
             ],

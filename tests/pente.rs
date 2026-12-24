@@ -406,3 +406,25 @@ fn la_scene_3d_reprend_le_parc() {
         assert!(s.haut >= o.niveaux[0].altitudes.iter().copied().fold(f64::MIN, f64::max));
     }
 }
+
+#[test]
+fn la_rampe_suit_sa_pente_maximale_et_son_trottoir() {
+    let largeur = |o: &PenteOut| { let c = &o.rampe.as_ref().unwrap().contour; longueur(c[0], c[c.len() - 1]) };
+    let base = etude(site(0.45, json!({ "parti": "deux" }), false));
+    let large = etude(site(0.45, json!({ "parti": "deux", "trottoir": 1.4 }), false));
+    assert!((largeur(pente(&large)) - largeur(pente(&base)) - 0.5).abs() < 0.02, "{} {}", largeur(pente(&base)), largeur(pente(&large)));
+    let douce = etude(site(0.45, json!({ "parti": "deux", "rampe_max": 0.12 }), false));
+    match &pente(&douce).rampe {
+        Some(r) => assert!(r.pente <= 0.1201, "{}", r.pente),
+        None => assert!(!douce.warnings.is_empty()),
+    }
+}
+
+#[test]
+fn l_etage_et_les_poteaux_suivent_les_reglages() {
+    let base = etude(site(0.45, json!({ "parti": "deux" }), false));
+    let haut = etude(site(0.45, json!({ "parti": "deux", "etage": 3.6, "poteau": 0.5 }), false));
+    let bas = etude(site(0.45, json!({ "parti": "deux", "etage": 2.0 }), false));
+    assert!((pente(&haut).etage - 3.6).abs() < 1e-6);
+    assert_eq!(pente(&bas).etage, pente(&base).etage, "jamais sous 2,20 m libres");
+}
