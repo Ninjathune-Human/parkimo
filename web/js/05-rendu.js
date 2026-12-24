@@ -178,7 +178,10 @@ function draw() {
   const empty = mode === "edit" && !site.parcel.length && !baseShown();
   if ($("#empty").hidden === empty) $("#empty").hidden = !empty;
   $("#b-fit").disabled = !workBounds();
+  $("#b-3d").disabled = !layout || !!layout.error;
   if (mode === "map") { drawMap(); return; }
+  if (EN3D && (!layout || layout.error)) quitter3D();
+  if (EN3D) { vue3.suivre(); return; }
   ctx.fillStyle = C.ground; ctx.fillRect(0, 0, W, H);
   drawGrid();
   drawBasemap();

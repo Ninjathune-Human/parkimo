@@ -47,7 +47,7 @@ fn chaque_place_du_plan_est_dans_la_scene() {
     assert_eq!(s.places.len(), lay.stalls.len());
     for (p, st) in s.places.iter().zip(&lay.stalls) {
         assert_eq!((p.q, p.k, p.borne, p.niveau), (st.q, st.k, st.e, 0));
-        assert_eq!(p.z, scene::ENROBE);
+        assert_eq!(p.z, [scene::ENROBE; 4]);
     }
 }
 
@@ -155,7 +155,7 @@ fn le_silo_empile_ses_niveaux() {
     assert_eq!(s.places.len(), o.places_rdc + o.places_niveau + o.places_dernier);
     for (k, n) in [(0u32, o.places_rdc), (1, o.places_niveau), (2, o.places_dernier)] {
         assert_eq!(s.places.iter().filter(|p| p.niveau == k).count(), n, "niveau {k}");
-        assert!(s.places.iter().filter(|p| p.niveau == k).all(|p| (p.z - k as f64 * h).abs() < 0.05));
+        assert!(s.places.iter().filter(|p| p.niveau == k).all(|p| p.z.iter().all(|z| (z - k as f64 * h).abs() < 0.05)));
     }
     // Une dalle par niveau ; poteaux et poutres sous chaque dalle d'étage.
     assert_eq!(de(&s, Matiere::Dalle).iter().map(|v| v.niveau).collect::<std::collections::BTreeSet<_>>().len(), 3);
@@ -203,4 +203,22 @@ fn les_etages_sont_bordes_d_un_garde_corps() {
     let (_, s) = silo(3);
     let g = de(&s, Matiere::GardeCorps);
     assert!(!g.is_empty() && g.iter().all(|v| v.niveau >= 1 && v.z1 - v.z0 >= 1.0));
+}
+
+/// Une ombrière : un plan de panneaux au-dessus de la hauteur libre, porté par des poteaux posés hors
+/// des allées.
+#[test]
+fn les_ombrieres_couvrent_leurs_rangees_sur_des_poteaux() {
+    let (lay, s) = scene_de("ruisseau", |v| v["params"]["ombrieres"] = json!(true));
+    let (panneaux, poteaux) = (de(&s, Matiere::Ombriere), de(&s, Matiere::Poteau));
+    assert!(!lay.ombrieres.is_empty() && panneaux.len() == lay.ombrieres.len());
+    assert!(panneaux.iter().all(|v| v.z0 >= 2.2 && v.z1 > v.z0));
+    assert!(poteaux.len() >= panneaux.len() && poteaux.iter().all(|v| v.z0 == 0.0 && v.z1 == panneaux[0].z0));
+    let dans = |p: [f64; 2], q: &[[f64; 2]]| {
+        let t: Vec<f64> = (0..4).map(|i| { let (a, b) = (q[i], q[(i + 1) % 4]); ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / (b[0] - a[0]).hypot(b[1] - a[1]) }).collect();
+        t.iter().all(|x| *x > -0.005) || t.iter().all(|x| *x < 0.005)
+    };
+    for v in &poteaux {
+        assert!(v.anneaux[0].iter().all(|&p| lay.ombrieres.iter().any(|q| dans(p, q))), "poteau hors de son ombrière : {:?}", v.anneaux[0]);
+    }
 }

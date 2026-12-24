@@ -903,13 +903,18 @@ impl<'a> Parc<'a> {
         self.ouverture_pignons().iter().all(|&v| v >= ps::PSLV_OUVERTURE_FACADES.v) && self.cadre.l < ps::PSLV_DISTANCE_FACADES.v
     }
 
-    /// Escalier du niveau bas, au pignon opposé à la rampe : marches de 17 × 28 cm.
-    pub fn escalier(&self) -> Option<Quad> {
+    /// Volée du niveau bas, au pignon opposé à la rampe, en marches de 17 × 28 cm : son bord, son
+    /// départ, son giron et le nombre de marches.
+    pub fn marches(&self) -> Option<(f64, f64, f64, usize)> {
         self.gabarit.bas.as_ref()?;
-        let (l, giron) = (self.cadre.l, 0.28 * (self.etage / 0.17).ceil());
+        Some((self.cadre.l - BOUT_ESCALIER + 0.05, 0.3, 0.28, (self.etage / 0.17).ceil() as usize))
+    }
+
+    pub fn escalier(&self) -> Option<Quad> {
+        let (s0, d0, giron, n) = self.marches()?;
+        let (s1, d1) = (self.cadre.l - 0.05, d0 + giron * n as f64);
         let c = |s: f64, d: f64| self.cadre.pos(s, d);
-        let (s0, s1, d0) = (l - BOUT_ESCALIER + 0.05, l - 0.05, 0.3);
-        Some(Quad([c(s0, d0), c(s1, d0), c(s1, d0 + giron), c(s0, d0 + giron)]))
+        Some(Quad([c(s0, d0), c(s1, d0), c(s1, d1), c(s0, d1)]))
     }
 
     pub fn poly(&self, q: &Place) -> Quad {

@@ -24,7 +24,7 @@ function penteInput() {
 // que le cadastre. Lus une fois, gardés avec le fond.
 let abordsLus = "";
 async function loadAbords() {
-  if (!params.pente || !baseShown() || site.parcel.length < 3) return;
+  if (!(params.pente || EN3D) || !baseShown() || site.parcel.length < 3) return;
   const b = basemap, u = parcelBox(80), r = b.abords, essai = u.map(Math.round).join();
   if (abordsLus === essai || (r && r.box[0] <= u[0] && r.box[1] <= u[1] && r.box[2] >= u[2] && r.box[3] >= u[3])) return;
   abordsLus = essai;
@@ -39,9 +39,9 @@ async function loadAbords() {
     const [routes, batis] = await Promise.all([lire("troncon_de_route"), lire("batiment")]);
     b.abords = {
       box, routes: routes.filter(({ geometry: g, properties: p }) => g.type === "LineString" && p.largeur_de_chaussee >= 2 && p.acces_vehicule_leger !== "Physiquement impossible" && p.position_par_rapport_au_sol === "0").map((f) => ({ axe: f.geometry.coordinates.map(loc), largeur: f.properties.largeur_de_chaussee })),
-      batis: batis.map((f) => featureOf(f, loc, [])).filter(Boolean),
+      batis: batis.map((f) => featureOf(f, loc, ["hauteur"])).filter(Boolean),
     };
-  } catch (err) { toast("Routes et bâtiments de l'IGN indisponibles : la route est supposée le long de l'accès"); return; }
+  } catch (err) { if (params.pente) toast("Routes et bâtiments de l'IGN indisponibles : la route est supposée le long de l'accès"); return; }
   if (b !== basemap) return;
   saveBasemap(); solve(false);
 }
@@ -110,7 +110,7 @@ const m2 = (x) => x.toFixed(2).replace(".", ",");
 function updatePente() {
   const p = layout && layout.pente;
   document.body.classList.toggle("pente", !!params.pente);
-  $("#b-mod").disabled = $("#b-gir").disabled = !!params.pente;
+  commandes3D();
   for (const [id, v] of [
     ["#s-hauteur", p && `${fmt1(p.hauteur)} m`], ["#s-rampe", p && (p.rampe ? `${fmtInt(100 * p.rampe.pente)} % sur ${fmtInt(p.rampe.longueur)} m` : "aucune")],
     ["#s-terre", p && `${fmtInt(p.deblai + p.remblai)} m³`], ["#s-mur", p && `${fmt1(p.mur)} m`], ["#s-route", p && (p.route[1] > p.route[0] ? `${m2(p.route[0])} m, à porter à ${m2(p.route[1])} m` : `${m2(p.route[0])} m`)],

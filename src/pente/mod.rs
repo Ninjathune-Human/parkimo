@@ -8,6 +8,7 @@ mod coupe;
 mod lieu;
 mod parc;
 mod recherche;
+mod volumes;
 
 use crate::geom::{signed_area, v2, Quad, V2};
 use crate::layout::{KIND_IRVE, KIND_PMR, KIND_PMR_IRVE, KIND_STD};
@@ -383,6 +384,9 @@ fn decrire(out: &mut Layout, site: &Site, x: &Parc, o: &Pente) {
     }
     if (0..=10).all(|i| x.naturel(c.l * i as f64 / 10.0, x.largeur()) > x.z(0, 0.0, 0.0) + 0.5) {
         out.warnings.push("Le terrain monte depuis la route : les plateaux sont creusés dans la pente".into());
+    }
+    if p.scene {
+        out.scene = Some(volumes::scene(x, out));
     }
     out.pente = Some(sortie);
 }
