@@ -1,0 +1,112 @@
+// ============================================================================
+// Relief : altitudes du terrain lues à l'IGN, courbes de niveau, places trop en pente.
+// Les calculs sont dans le moteur (src/relief.rs).
+// ============================================================================
+// Modèles de terrain, du plus fin au plus couvrant : nom, couche, niveau de sa grille (pixel de 360° / 256 / 2^niveau).
+const RELIEFS = [
+  ["LiDAR HD", "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.WGS84G", 17],
+  ["RGE ALTI", "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", 15],
+];
+// Grille d'altitudes d'une emprise ({ mrect, O, k }) dans son repère local, ou null là où l'IGN n'en a pas.
+async function readRelief({ mrect, O, k }) {
+  const [lon0, lat0] = fromMerc(mrect.x0, mrect.y0), [lon1, lat1] = fromMerc(mrect.x1, mrect.y1);
+  const local = (lon, lat) => { const [x, y] = toMerc(lon, lat); return [(x - O[0]) * k, (y - O[1]) * k]; };
+  let best = null;
+  for (const [source, layer, level] of RELIEFS) {
+    // Un nœud par pixel de la grille du service : demandée ailleurs, elle rend des marches d'escalier. 1 024 par côté au plus.
+    let d = 360 / 256 / 2 ** level; while (Math.max(lon1 - lon0, lat1 - lat0) / d > 1024) d *= 2;
+    const i0 = Math.floor((lon0 + 180) / d), i1 = Math.ceil((lon1 + 180) / d), j0 = Math.floor((90 - lat1) / d), j1 = Math.ceil((90 - lat0) / d), nx = i1 - i0, ny = j1 - j0;
+    const r = await fetch(GEO.wms + "?" + new URLSearchParams({ SERVICE: "WMS", VERSION: "1.3.0", REQUEST: "GetMap", LAYERS: layer, STYLES: "", CRS: "EPSG:4326", BBOX: [90 - j1 * d, i0 * d - 180, 90 - j0 * d, i1 * d - 180].join(), WIDTH: nx, HEIGHT: ny, FORMAT: "image/x-bil;bits=32" }));
+    if (!r.ok) throw new Error("relief : HTTP " + r.status);
+    const alt = new Float32Array(await r.arrayBuffer()), known = alt.filter((a) => a > -500), part = known.length / alt.length;
+    // Le second modèle, moins fin, ne sert que s'il couvre nettement mieux l'emprise.
+    if (known.length && part > (best ? best.part + 0.1 : 0)) {
+      const base = Math.floor(known.reduce((m, a) => Math.min(m, a)));
+      const o = local((i0 + 0.5) * d - 180, 90 - (j1 - 0.5) * d), e = local((i1 - 0.5) * d - 180, 90 - (j0 + 0.5) * d);
+      // Centimètres au-dessus de la base, du sud au nord (l'image va du nord au sud) ; −1 : pas de donnée.
+      const z = Array.from(alt, (_, n) => { const a = alt[(ny - 1 - Math.floor(n / nx)) * nx + n % nx]; return a > -500 ? Math.round((a - base) * 100) : -1; });
+      best = { part, relief: { source, o, pas: [(e[0] - o[0]) / (nx - 1), (e[1] - o[1]) / (ny - 1)], nx, base, z } };
+    }
+    if (part > 0.9) break;
+  }
+  return best && best.relief;
+}
+// Fond enregistré sans son relief (import d'une version antérieure, ou service en panne ce jour-là) : lu au démarrage.
+async function loadRelief() {
+  const b = basemap;
+  try { b.relief = await readRelief(b); } catch (e) { return; }
+  if (b !== basemap) return;
+  computeContours(); saveBasemap(); updateLayersUI(); solve(false);
+}
+function computeContours() {
+  if (!basemap || !Engine.ex) return;
+  const out = basemap.relief ? Engine.call("courbes_json", basemap.relief) : null;
+  basemap.contours = out && !out.error && out.courbes.length ? out : null;
+}
+// Relief utile au calcul : les nœuds autour de la parcelle.
+function parcelRelief() {
+  const r = baseShown() && basemap.relief;
+  if (!r || site.parcel.length < 3) return null;
+  const P = outline(), range = (c, n) => { const v = P.map((p) => (p[c] - r.o[c]) / r.pas[c]); return [Math.max(0, Math.floor(Math.min(...v)) - 1), Math.min(n, Math.ceil(Math.max(...v)) + 2)]; };
+  const [i0, i1] = range(0, r.nx), [j0, j1] = range(1, r.z.length / r.nx), z = [];
+  if (i1 <= i0 || j1 <= j0) return null;
+  for (let j = j0; j < j1; j++) z.push(...r.z.slice(j * r.nx + i0, j * r.nx + i1));
+  return { ...r, o: [r.o[0] + i0 * r.pas[0], r.o[1] + j0 * r.pas[1]], nx: i1 - i0, z };
+}
+
+// Bilan : pente du terrain, et places qui dépassent la norme.
+function updateRelief() {
+  const p = layout && layout.pentes;
+  $("#r-pente").hidden = !p;
+  if (!p) return;
+  const n = p.hors.length, r = basemap.relief, coarse = !layout.ouvrage && layout.stalls.length && !p.places.length;
+  $("#s-pente").innerHTML = `${fmt1(p.moyenne)} %` + (n ? `<span class="chip bad">${fmtInt(n)} place${n > 1 ? "s" : ""} trop en pente</span>` : "");
+  $("#r-pente").title = `Terrain naturel de ${fmt1(p.min)} à ${fmt1(p.max)} m NGF (${r.source} de l'IGN)` + (coarse ? `. Un point tous les ${fmtInt(r.pas[1])} m : pas assez pour juger chaque place.` : "");
+}
+
+// Places trop en pente : liseré intérieur et teinte légère, la couleur de la place reste lisible.
+function drawSteep() {
+  if (!layout.pentes || !layout.pentes.hors.length) return;
+  ctx.save(); ctx.beginPath(); for (const i of layout.pentes.hors) pathPoly(layout.stalls[i].q); ctx.clip();
+  ctx.fillStyle = ctx.strokeStyle = C.bad; ctx.globalAlpha = 0.28; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = Math.min(6, 0.6 * view.s); ctx.stroke();
+  ctx.restore();
+}
+let contourPaths = null; // courbes tracées une fois pour toutes dans le repère du plan
+function drawContours() {
+  const c = baseShown() && VIS.courbes && basemap.contours;
+  if (!c) return;
+  if (!contourPaths || contourPaths.of !== c) {
+    contourPaths = { of: c, fine: new Path2D(), index: new Path2D() };
+    for (const k of c.courbes) { const t = k.m ? contourPaths.index : contourPaths.fine; k.p.forEach((p, i) => (i ? t.lineTo(...p) : t.moveTo(...p))); if (k.f) t.closePath(); }
+  }
+  // Trop serrées à l'écran, les courbes fines s'effacent d'abord, puis les maîtresses.
+  const gap = c.espacement * view.s, wide = gap * c.maitresse / c.equidistance;
+  planTransform(ctx, DPR, view.s, view.ox, view.oy); ctx.lineJoin = "round";
+  for (const [path, shown, w] of [[contourPaths.fine, gap > 5, 0.8], [contourPaths.index, wide > 5, 1.5]]) if (shown) {
+    ctx.globalAlpha = 0.5; ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = (w + 1.8) / view.s; ctx.stroke(path);
+    ctx.globalAlpha = 1; ctx.strokeStyle = C.courbe; ctx.lineWidth = w / view.s; ctx.stroke(path);
+  }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (wide > 16) drawAltitudes(c);
+}
+// Altitude des courbes maîtresses, couchée sur la courbe, tous les 280 pixels, à l'écart des numéros de parcelle.
+function drawAltitudes(c) {
+  const placed = VIS.numeros && VIS.parcelles ? basemap.layers.parcelles.map((f) => toS(f.lp)) : [];
+  ctx.font = `600 10px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const k of c.courbes) {
+    if (!k.m) continue;
+    const P = k.p.map(toS), S = [0]; if (k.f) P.push(P[0]);
+    for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    let i = 1; // les abscisses demandées vont croissant
+    const at = (s) => { while (i < S.length - 1 && S[i] < s) i++; const t = (s - S[i - 1]) / (S[i] - S[i - 1] || 1); return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * t]; };
+    for (let s = 60; s < S[S.length - 1] - 30; s += 280) {
+      const a = at(s - 13), b = at(s + 13), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+      if (x < 0 || x > W || y < 0 || y > H || placed.some((p) => Math.hypot(p[0] - x, p[1] - y) < 40)) continue;
+      placed.push([x, y]);
+      let g = Math.atan2(b[1] - a[1], b[0] - a[0]); if (Math.abs(g) > Math.PI / 2) g += Math.PI;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(g);
+      ctx.lineWidth = 3; ctx.strokeStyle = C["cad-halo"]; ctx.strokeText(fmtInt(k.z), 0, 0); ctx.fillStyle = C.courbe; ctx.fillText(fmtInt(k.z), 0, 0);
+      ctx.restore();
+    }
+  }
+}

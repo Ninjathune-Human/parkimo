@@ -294,17 +294,13 @@ impl Writer {
     }
 }
 
-/// Milieu d'une ligne (à mi-longueur), angle de son segment en degrés, dans le sens de lecture, et longueur.
-fn milieu(pts: &[(f64, f64)]) -> ((f64, f64), f64, f64) {
-    let l = |w: &[(f64, f64)]| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
-    let total: f64 = pts.windows(2).map(l).sum();
-    let mut reste = total / 2.0;
-    let w = pts.windows(2).find(|w| { reste -= l(w); reste <= 0.0 }).unwrap_or(&pts[..2]);
-    let t = 1.0 + reste / l(w).max(1e-9);
+/// Plus long segment d'une ligne : son milieu, son angle en degrés dans le sens de lecture, sa longueur.
+fn plus_long(pts: &[(f64, f64)]) -> ((f64, f64), f64, f64) {
+    let l = |w: &&[(f64, f64)]| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+    let w = pts.windows(2).max_by(|a, b| l(a).total_cmp(&l(b))).unwrap_or(&[(0.0, 0.0); 2]);
     let (dx, dy) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
-    let deg = dy.atan2(dx).to_degrees();
-    let deg = if deg > 90.0 { deg - 180.0 } else if deg <= -90.0 { deg + 180.0 } else { deg };
-    ((w[0].0 + dx * t, w[0].1 + dy * t), deg, total)
+    let sens = if dx < 0.0 { -1.0 } else { 1.0 };
+    ((w[0].0 + dx / 2.0, w[0].1 + dy / 2.0), (sens * dy).atan2(sens * dx).to_degrees(), l(&w))
 }
 
 /// Découpe d'un segment par le rectangle [x0, y0, x1, y1] (Liang-Barsky).
@@ -604,10 +600,10 @@ pub fn export(inp: &ExportIn) -> ExportOut {
     for c in inp.relief.as_ref().map(|r| crate::relief::courbes(r).courbes).unwrap_or_default() {
         let pts = w.map(&c.p);
         w.lwpoly_z(if c.m { "TER_COURBES_MAITRESSES" } else { "TER_COURBES" }, &pts, c.f, Some(c.z));
-        let ((x, y), deg, l) = milieu(&pts);
-        if c.m && l > 15.0 {
+        let ((x, y), deg, l) = plus_long(&pts);
+        if c.m && l > 2.0 {
             let (s, k) = deg.to_radians().sin_cos();
-            w.text_rot("TER_ALTITUDES", x - 0.7 * s, y + 0.7 * k, 0.8, &format!("{:.0}", c.z), true, deg);
+            w.text_rot("TER_ALTITUDES", x - 0.8 * s, y + 0.8 * k, 1.0, &format!("{:.0}", c.z), true, deg);
         }
     }
 

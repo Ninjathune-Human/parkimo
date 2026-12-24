@@ -39,7 +39,7 @@ impl Relief {
 
     fn noeud(&self, i: usize, j: usize) -> Option<f64> {
         let z = self.z[j * self.nx + i];
-        (z >= 0).then(|| self.base + z as f64 / 100.0)
+        (z >= 0).then(|| (self.base * 100.0 + z as f64) / 100.0)
     }
 
     /// Altitude au point `p`, interpolée entre les quatre nœuds voisins (m NGF).

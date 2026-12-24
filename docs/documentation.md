@@ -68,11 +68,21 @@ Bouton **Carte** : recherche d'un lieu (adresse, commune, lieu-dit, référence 
 - La photo aérienne (ORTHOIMAGERY.ORTHOPHOTOS, jusqu'au niveau 19, environ 0,2 m par pixel) est assemblée puis **découpée au rectangle** : seule cette image est conservée.
 - Les données cadastrales du Parcellaire Express (WFS, pagination par 1 000 objets) sont converties dans le repère local du plan et forment des **couches**. Chaque élément affichable ou masquable d'une couche est un **calque**, avec son interrupteur : parcelles, numéros, feuilles et sections, limites communales.
 - **Occupation du sol**, calculée en Rust dans l'emprise : le bâti (cadastre), la voirie (domaine non cadastré : l'emprise moins les parcelles), et tout le reste en **végétation**, représentée par une trame verte. Ce sont de vrais polygones (avec trous, par exemple les cours intérieures), au même titre que le bâti.
+- **Relief** : altitudes du LiDAR HD de l'IGN, ou du RGE ALTI là où le LiDAR HD manque (Martinique, Guyane, Mayotte, quelques secteurs de métropole). Le calque **Courbes de niveau** les trace, avec une équidistance de 0,25 à 5 m selon le dénivelé et l'altitude inscrite sur les courbes maîtresses. Voir « Relief et pente des places ».
 - Toucher une parcelle puis **Étudier** en fait la parcelle d'étude ; **Ajouter à l'étude** la réunit à la précédente (union calculée en Rust).
 - Le fond est enregistré dans le navigateur (IndexedDB) et revient au rechargement.
 
-Services utilisés (Géoplateforme, sans clé) : `data.geopf.fr/wmts`, `data.geopf.fr/wfs/ows`, `data.geopf.fr/geocodage/search`.
+Services utilisés (Géoplateforme, sans clé) : `data.geopf.fr/wmts`, `data.geopf.fr/wms-r/wms` (relief), `data.geopf.fr/wfs/ows`, `data.geopf.fr/geocodage/search`.
 Une page publiée sur claude.ai ne peut pas joindre ces services : le fond de carte fonctionne avec `dist/index.html`, en local ou sur GitHub Pages.
+
+## Relief et pente des places
+
+Le plan est calculé à plat ; le relief l'observe sans le modifier. Pour un parc accessible au public, le contrôle de conformité mesure la pente du terrain naturel sous chaque place (plan moyen de quinze points) et la compare à trois limites : 5 % dans l'axe de la place et 7,5 % pour sa plus grande pente (NF P 91-100, § 3.4), 2 % pour une place adaptée (arrêté du 20/04/2017, art. 3). Le calque **Places trop en pente** les marque sur le plan, et le bilan en donne le nombre à côté de la pente moyenne de la parcelle. Pour un parc en ouvrage, dont les places sont sur des planchers, seul le dénivelé du terrain sous la dalle est signalé.
+
+- Les altitudes sont lues sur la grille même du service (WGS84G, niveau 17 pour le LiDAR HD, 15 pour le RGE ALTI). Demandées sur une autre grille, elles reviennent en marches d'escalier et faussent les pentes.
+- 1 024 nœuds par côté au plus : environ 1 m entre nœuds jusqu'à 880 m d'emprise, 2 m jusqu'à 1,7 km.
+- Au-delà de 2,50 m entre nœuds (RGE ALTI, très grande emprise), les places ne sont pas jugées : comparé au LiDAR HD sur quatre sites, le verdict à 5 % changeait pour 6 à 29 % des places. Les courbes et la pente moyenne restent.
+- Export DXF : une polyligne par courbe, à son altitude (code 38), utilisable pour un modèle de terrain.
 
 ## Habillage
 
@@ -138,6 +148,7 @@ Bouton **Exporter** : fichier DXF AutoCAD 2010 (texte UTF-8), unités en mètres
 |---|---|
 | Projet | `PRJ_PARCELLE`, `PRJ_RECUL`, `PRJ_VOIRIE`, `PRJ_SIGNALISATION`, `PRJ_RAMPES`, `PRJ_GIRATIONS`, `PRJ_NOYAUX`, `PRJ_PLACES`, `PRJ_PLACES_PMR`, `PRJ_PLACES_IRVE`, `PRJ_PLACES_IRVE_EQ`, `PRJ_ILOTS`, `PRJ_NOUES`, `PRJ_BATIMENTS`, `PRJ_ESPACES_VERTS`, `PRJ_BASSIN_TALUS_HAUT`, `PRJ_BASSIN_TALUS_BAS`, `PRJ_SERVITUDES` |
 | Habillage | `HAB_VEHICULES`, `HAB_ARBRES` |
+| Relief | `TER_COURBES`, `TER_COURBES_MAITRESSES`, `TER_ALTITUDES` |
 | Occupation du sol | `OCC_VOIRIE`, `OCC_BATI`, `OCC_VEGETATION` |
 | Cadastre | `CAD_PARCELLES`, `CAD_NUMEROS`, `CAD_FEUILLES`, `CAD_COMMUNES` |
 | Giration | `GIR_TRAJECTOIRE`, `GIR_ROUES`, `GIR_CARROSSERIE`, `GIR_MARGE`, `GIR_VEHICULE`, `GIR_CONFLITS` |
@@ -209,6 +220,7 @@ src/finish.rs     connectivité depuis les accès, PMR, IRVE
 src/circulation.rs réseau des voies, sens de circulation (typologies imposées comprises), flèches au sol
 src/planted.rs    espaces plantés, arrondis en bordure de chaussée
 src/occupation.rs occupation du sol : voirie, bâti, végétation
+src/relief.rs     relief : altitudes, courbes de niveau, pente du terrain sous les places
 src/proj.rs       projections Lambert-93 et CC (RGF93, GRS80)
 src/dxf.rs        export DXF AutoCAD 2010 géoréférencé
 src/giration/     simulateur de giration : véhicule (vehicle.rs), cinématique (kinematics.rs), bordures, murs et
@@ -238,13 +250,14 @@ examples/ifc.rs   export d'un scénario en IFC (scenarios/silo.json)
 tests/ouvrage.rs  plateaux sans chevauchement ni poteau dans les allées (trois densités), identifiants stables, export IFC
 tools/check_ifc.py validation d'un fichier IFC (ifcopenshell)
 tests/conformite.rs constats de conformité, surface et ouvrage
+tests/relief.rs   altitudes, courbes sur des terrains connus (versant, butte, col), limites de pente
 tests/projet.rs   projet : même entrée du moteur et même nombre de places que l'interface (tests/fixtures/projets.json)
 tests/commandes.rs commandes : effets, refus, transaction, catalogue
 tests/resume.rs   résumé : rangs des objets, bilan et constats du plan, plan passé par l'interface
 web/app.html      squelette de la page (panneaux, menus)
 web/style.css     styles
 web/js/           scripts, assemblés dans l'ordre de leur numéro (moteur, données, historique, vue, rendu, calcul,
-                  interaction, menus, paramètres, habillage, carte IGN, giration, export, nouveau projet, assistant, démarrage)
+                  interaction, menus, paramètres, habillage, carte IGN, giration, export, nouveau projet, assistant, niveaux, relief, démarrage)
 tools/page.py     source de la page : squelette, styles et scripts réunis
 tools/bundle.py   assemble dist/index.html avec le moteur embarqué
 tools/essais/     essais de la page dans Chrome : page locale (interface courante, moteur de la dernière page

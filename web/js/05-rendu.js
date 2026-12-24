@@ -4,7 +4,7 @@
 let C = {};
 function readColors() {
   const cs = getComputedStyle(document.documentElement);
-  for (const k of ["glass-solid", "sep", "ground", "grid", "grid-strong", "parcel", "parcel-edge", "asphalt", "stripe", "island", "tree", "tree-edge", "building", "building-edge", "building-label", "slab", "excl", "setback", "pmr", "irve", "pmr-irve", "accent", "label", "label-2", "cad", "cad-halo", "cad-label", "cad-bati", "cad-bati-edge", "cad-sheet", "cad-commune", "veg", "veg-tint", "occ-voirie", "label-3", "ok", "warn", "bad", "gir-wheel", "gir-body", "gir-body-edge"]) C[k] = cs.getPropertyValue("--" + k).trim();
+  for (const k of ["glass-solid", "sep", "ground", "grid", "grid-strong", "parcel", "parcel-edge", "asphalt", "stripe", "island", "tree", "tree-edge", "building", "building-edge", "building-label", "slab", "excl", "setback", "pmr", "irve", "pmr-irve", "accent", "label", "label-2", "cad", "cad-halo", "cad-label", "cad-bati", "cad-bati-edge", "cad-sheet", "cad-commune", "veg", "veg-tint", "occ-voirie", "courbe", "label-3", "ok", "warn", "bad", "gir-wheel", "gir-body", "gir-body-edge"]) C[k] = cs.getPropertyValue("--" + k).trim();
   hatch = null; vegPat = null;
 }
 let hatch = null;
@@ -182,7 +182,7 @@ function draw() {
   ctx.fillStyle = C.ground; ctx.fillRect(0, 0, W, H);
   drawGrid();
   drawBasemap();
-  if (!site.parcel.length) { drawCadSel(); drawScale(view.s); drawDraft(); return; }
+  if (!site.parcel.length) { drawContours(); drawCadSel(); drawScale(view.s); drawDraft(); return; }
 
   // Parcelle (pleine terre), translucide sur la photo aérienne
   ctx.beginPath(); pathPoly(outline()); ctx.fillStyle = C.parcel; ctx.globalAlpha = baseShown() && VIS.photo && basemap.img ? 0.55 : 1; ctx.fill(); ctx.globalAlpha = 1;
@@ -208,6 +208,7 @@ function draw() {
       ctx.beginPath(); for (const st of places) pathPoly(st.q); ctx.fill();
       const kinds = [null, C.pmr, C.irve, C["pmr-irve"]];
       for (let k = 1; k <= 3; k++) { ctx.beginPath(); for (const st of places) if (st.k === k) pathPoly(st.q); ctx.fillStyle = kinds[k]; ctx.fill(); }
+      if (VIS.pentes) drawSteep();
       // Borne installée : repère clair au fond de la place (sinon la place IRVE est seulement pré-équipée).
       ctx.fillStyle = C.stripe; ctx.beginPath();
       for (const st of places) if (st.e) { const q = st.q.map(toS), x = (q[0][0] + q[1][0]) / 2, y = (q[0][1] + q[1][1]) / 2, cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4, r = 0.3 * view.s; const px = x + (cx - x) * 0.45, py = y + (cy - y) * 0.45; ctx.moveTo(px + r, py); ctx.arc(px, py, r, 0, 6.2832); }
@@ -239,6 +240,8 @@ function draw() {
     if (SKEL) { drawSkeleton(); drawTraverses(); }
     if (NSKEL) drawNoueSkeleton(); else noueBtns = [];
   }
+
+  drawContours();
 
   // Calque Servitudes
   if (VIS.servitudes) site.exclusions.forEach((e) => {

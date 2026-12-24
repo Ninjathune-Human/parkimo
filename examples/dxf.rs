@@ -19,6 +19,7 @@ fn main() {
         cadastre: Default::default(),
         date: String::new(),
         dress: Default::default(),
+        relief: None,
         giration: None,
     };
     let t = std::time::Instant::now();

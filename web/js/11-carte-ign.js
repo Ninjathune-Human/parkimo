@@ -1,8 +1,8 @@
 // ============================================================================
 // Fond de carte IGN : recherche, emprise, photo découpée, calques cadastraux.
-// Services de la Géoplateforme (data.geopf.fr) : WMTS, WFS Parcellaire Express, géocodage.
+// Services de la Géoplateforme (data.geopf.fr) : WMTS, WMS (relief), WFS Parcellaire Express, géocodage.
 // ============================================================================
-const GEO = { wmts: "https://data.geopf.fr/wmts", wfs: "https://data.geopf.fr/wfs/ows", geocode: "https://data.geopf.fr/geocodage/search" };
+const GEO = { wmts: "https://data.geopf.fr/wmts", wms: "https://data.geopf.fr/wms-r/wms", wfs: "https://data.geopf.fr/wfs/ows", geocode: "https://data.geopf.fr/geocodage/search" };
 const R_EARTH = 6378137, HALF = Math.PI * R_EARTH;
 const toMerc = (lon, lat) => [lon * Math.PI / 180 * R_EARTH, R_EARTH * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
 const fromMerc = (x, y) => [x / R_EARTH * 180 / Math.PI, (2 * Math.atan(Math.exp(y / R_EARTH)) - Math.PI / 2) * 180 / Math.PI];
@@ -15,6 +15,7 @@ const CAD_TYPES = { parcelles: "parcelle", bati: "batiment", feuilles: "feuille"
 // Calques : ce que l'on affiche ou masque. Chacun devient un calque AutoCAD à l'export.
 const LAYER_DEFAULTS = {
   places: true, pvoirie: true, girations: true, noyaux: true, structure: true, sens: true, ilots: true, pbati: true, servitudes: true, recul: true, vehicules: true, arbres: true,
+  courbes: true, pentes: true,
   ovoirie: true, bati: true, vegetation: true,
   photo: true, parcelles: true, numeros: true, feuilles: false, communes: true,
   girroues: true, girenv: true, girmarge: true, girconf: true, girplaces: true,
@@ -354,7 +355,7 @@ async function importArea() {
     wfs(type, bbox, (c) => { count[key] = c; status(); })
       .then((fs) => [key, fs.map((f) => featureOf(f, loc, KEEP[key])).filter(Boolean)])
       .catch(() => [key, null])));
-  const [, layersList] = await Promise.all([photo, vectors]);
+  const [, layersList, relief] = await Promise.all([photo, vectors, readRelief({ mrect: r, O, k }).catch(() => undefined)]);
   progress(false);
   $("#m-ok").disabled = false;
   const layers = Object.fromEntries(layersList.map(([key, v]) => [key, v || []]));
@@ -368,17 +369,18 @@ async function importArea() {
   basemap = {
     O, k, z, mrect: r, tainted, img: failed === list.length ? null : cv,
     rect: { x0: (r.x0 - O[0]) * k, y0: (r.y0 - O[1]) * k, x1: (r.x1 - O[0]) * k, y1: (r.y1 - O[1]) * k },
-    layers, failed: failedKeys, date: new Date().toLocaleDateString("fr-FR"),
+    layers, failed: failedKeys, relief, date: new Date().toLocaleDateString("fr-FR"),
   };
   progress(true, 1, "Calcul de l'occupation du sol…");
   await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
-  computeOccupation();
+  computeOccupation(); computeContours();
   progress(false);
   saveBasemap();
   exitMap(); syncExample(); updateLayersUI(); lastAngle = null; setSel(null); solve(false); commit(); fit();
   const msgs = [];
   if (failed) msgs.push(`${failed} tuile${failed > 1 ? "s" : ""} photo manquante${failed > 1 ? "s" : ""}`);
   if (vecFailed) msgs.push("certaines couches cadastrales n'ont pas pu être chargées");
+  if (relief === undefined) msgs.push("le relief n'a pas pu être chargé");
   toast(msgs.length ? msgs.join(" · ") : site.parcel.length ? "Fond mis à jour" : "Touchez une parcelle cadastrale pour l'étudier");
 }
 // Recale le site d'un ancien repère local vers le nouveau.
@@ -404,7 +406,8 @@ async function saveBasemap() {
   try {
     if (!basemap) { await IDB.del("base"); return; }
     let blob = null;
-    if (basemap.img && !basemap.tainted && basemap.img.toBlob) blob = await new Promise((res) => basemap.img.toBlob(res, "image/jpeg", 0.88));
+    // Photo relue du stockage au démarrage : elle n'a pas changé, celle qui est enregistrée reste.
+    if (basemap.img && !basemap.tainted) blob = basemap.img.toBlob ? await new Promise((res) => basemap.img.toBlob(res, "image/jpeg", 0.88)) : (await IDB.get("base") || {}).blob;
     const { img, ...meta } = basemap;
     await IDB.put("base", { meta, blob });
     if (basemap.img && !blob) toast("Photo affichée mais non conservée : le serveur n'autorise pas sa copie");
@@ -538,6 +541,8 @@ function updateLayersUI() {
   $("#lay-gir").hidden = !gir && !places.res;
   document.querySelectorAll("[data-lay]").forEach((c) => { c.checked = !!VIS[c.dataset.lay]; });
   if (!basemap) return;
+  $("#lay-relief").hidden = !basemap.contours;
+  if (basemap.contours) $("#lay-courbes").title = `${basemap.relief.source} de l'IGN, équidistance ${String(basemap.contours.equidistance).replace(".", ",")} m`;
   $("#lay-op").value = Math.round(PHOTO_OPACITY * 100); $("#lay-op").disabled = !VIS.photo;
   $("#lay-date").textContent = "importé le " + basemap.date + (basemap.img ? "" : " · photo non conservée");
 }
@@ -551,7 +556,7 @@ document.querySelectorAll("[data-lay]").forEach((c) => c.addEventListener("chang
 $("#lay-op").addEventListener("input", (ev) => { PHOTO_OPACITY = +ev.target.value / 100; redraw(); });
 $("#lay-op").addEventListener("change", saveVis);
 $("#lay-reframe").addEventListener("click", enterMap);
-$("#lay-remove").addEventListener("click", () => { basemap = null; saveBasemap(); setSel(null); updateLayersUI(); redraw(); toast("Fond de carte retiré"); });
+$("#lay-remove").addEventListener("click", () => { basemap = null; saveBasemap(); setSel(null); updateLayersUI(); solve(false); toast("Fond de carte retiré"); });
 $("#layers-head").addEventListener("click", () => setPanel("layers", $("#layers-head").getAttribute("aria-expanded") !== "true"));
 $("#sel-study").addEventListener("click", () => sel && sel.type === "cadastre" && studyParcel(sel.i, false));
 $("#sel-merge").addEventListener("click", () => sel && sel.type === "cadastre" && studyParcel(sel.i, true));

@@ -39,7 +39,7 @@ function chip(ok) { return `<span class="chip ${ok ? "ok" : "bad"}">${ok ? "conf
 // Conformité : constats du dernier calcul complet. Un calcul rapide (pendant un glisser) n'en rend
 // pas : les précédents restent affichés jusqu'au relâchement.
 let constats = [];
-const cstNum = (x, u) => (u === "m" ? x.toFixed(2).replace(".", ",") : fmtInt(x));
+const cstNum = (x, u) => (u === "m" ? x.toFixed(2).replace(".", ",") : u === "%" ? fmt1(x) : fmtInt(x));
 function updateConf() {
   const head = $("#conf-head"), body = $("#conf-body");
   head.hidden = !constats.length; body.hidden = !constats.length || head.getAttribute("aria-expanded") !== "true";
@@ -58,7 +58,7 @@ $("#conf-head").addEventListener("click", () => { const h = $("#conf-head"); h.s
 
 function updateStats(quick) {
   const m = layout && layout.metrics;
-  if (!quick || !m) constats = (m && layout.constats) || [];
+  if (!quick || !m) { constats = (m && layout.constats) || []; updateRelief(); }
   updateConf();
   if (!m) {
     $("#s-total").textContent = "0";
