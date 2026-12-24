@@ -255,6 +255,16 @@ fn les_coupes_montrent_le_terrain_et_l_ouvrage() {
     assert!((max - o.hauteur).abs() < 0.15, "{max} {}", o.hauteur);
 }
 
+/// Toutes les places précâblées, places adaptées comprises.
+#[test]
+fn la_recharge_peut_couvrir_tout_le_parc() {
+    let mut v = site(0.45, json!({}), false);
+    v["params"] = json!({ "irve_ratio": 1.0, "pmr_ratio": 0.05 });
+    let l = etude(v);
+    assert!(l.metrics.pmr > 1);
+    assert_eq!((l.metrics.irve, l.metrics.irve_required), (l.metrics.stalls, l.metrics.stalls));
+}
+
 /// Devant une route à 7 %, un plateau tenu à 2 % s'en écarte : les places ne se prennent plus depuis
 /// elle, et le parc conseillé a sa voie.
 #[test]

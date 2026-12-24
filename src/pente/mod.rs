@@ -408,9 +408,9 @@ fn recharge(out: &mut Layout, site: &Site, pres: V2, haut: usize) {
         (c - pres).len()
     };
     ordre.sort_by(|&a, &b| (a >= haut).cmp(&(b >= haut)).then(loin(&out.stalls[a]).total_cmp(&loin(&out.stalls[b]))).then(a.cmp(&b)));
-    // Une place adaptée d'abord, puis les places courantes.
-    let adaptee = ordre.iter().copied().find(|&i| out.stalls[i].k == KIND_PMR);
-    let suite: Vec<usize> = adaptee.into_iter().chain(ordre.into_iter().filter(|&i| out.stalls[i].k == KIND_STD)).take(requis).collect();
+    // Une place adaptée d'abord, puis les places courantes, et les autres places adaptées s'il en faut.
+    let (adaptees, courantes): (Vec<usize>, Vec<usize>) = ordre.into_iter().partition(|&i| out.stalls[i].k == KIND_PMR);
+    let suite: Vec<usize> = adaptees.iter().take(1).chain(&courantes).chain(adaptees.iter().skip(1)).copied().take(requis).collect();
     let equipees = bornes(n, p.irve_ratio, p.irve_equip_ratio);
     for (rang, i) in suite.into_iter().enumerate() {
         let s = &mut out.stalls[i];
