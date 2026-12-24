@@ -17,6 +17,7 @@ pub mod normes;
 pub mod occupation;
 pub mod ombrage;
 pub mod ouvrage;
+pub mod pente;
 pub mod perimeter;
 pub mod planted;
 pub mod proj;
@@ -222,13 +223,16 @@ pub fn solve(site: &Site) -> Layout {
         lay.pentes = relief::pentes(site, &lay);
         lay.constats = conformite::controler(site, &lay);
     }
-    if site.params.scene {
+    if site.params.scene && lay.pente.is_none() {
         lay.scene = Some(scene::construire(site, &lay));
     }
     lay
 }
 
 fn solve_plan(site: &Site) -> Layout {
+    if let Some(o) = site.pente.as_ref().filter(|o| o.actif) {
+        return pente::solve(site, o);
+    }
     if let Some(o) = site.ouvrage.as_ref().filter(|o| o.actif) {
         return ouvrage::solve(site, o);
     }

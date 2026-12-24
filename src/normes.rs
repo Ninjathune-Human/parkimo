@@ -144,6 +144,8 @@ pub mod neufert {
 pub mod ps {
     use super::{val, Val};
 
+    /// Au-delà de ce nombre de véhicules, un parc couvert relève du type PS.
+    pub const SEUIL_COUVERTES: Val = val(10.0, "places", "PS 1");
     pub const COMPARTIMENT: Val = val(3000.0, "m²", "PS 12 § 1");
     pub const COMPARTIMENT_NIVEAU: Val = val(3600.0, "m²", "PS 12 § 1 (surface du niveau)");
     pub const COMPARTIMENT_SPRINKLE: Val = val(6000.0, "m²", "PS 12 § 1");

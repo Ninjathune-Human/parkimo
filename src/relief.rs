@@ -29,7 +29,7 @@ pub struct Relief {
 }
 
 impl Relief {
-    fn ny(&self) -> usize {
+    pub(crate) fn ny(&self) -> usize {
         self.z.len() / self.nx.max(1)
     }
 
@@ -37,7 +37,7 @@ impl Relief {
         [self.o[0] + i * self.pas[0], self.o[1] + j * self.pas[1]]
     }
 
-    fn noeud(&self, i: usize, j: usize) -> Option<f64> {
+    pub(crate) fn noeud(&self, i: usize, j: usize) -> Option<f64> {
         let z = self.z[j * self.nx + i];
         (z >= 0).then(|| (self.base * 100.0 + z as f64) / 100.0)
     }
@@ -299,7 +299,7 @@ pub fn pentes(site: &Site, lay: &Layout) -> Option<Pentes> {
     let r = site.relief.as_ref()?;
     let g = gradient(&r.dans(&site.parcel))?;
     let [min, max] = r.extremes(&site.parcel)?;
-    let juger = lay.ouvrage.is_none() && r.pas[0].max(r.pas[1]) <= PAS_MAX;
+    let juger = lay.ouvrage.is_none() && lay.pente.is_none() && r.pas[0].max(r.pas[1]) <= PAS_MAX;
     let stalls = if juger { &lay.stalls[..] } else { &[] };
     let places: Vec<Option<P2>> = stalls.iter().map(|s| pente_place(r, &s.q)).collect();
     let trop = |k: u8, p: P2| {

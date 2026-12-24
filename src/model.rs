@@ -39,6 +39,9 @@ pub struct Site {
     /// Parc de stationnement en ouvrage (silo) : absent ou inactif = parking de surface.
     #[serde(default)]
     pub ouvrage: Option<crate::ouvrage::Ouvrage>,
+    /// Parc en plateaux sur un terrain en pente : absent ou inactif = les deux autres types.
+    #[serde(default)]
+    pub pente: Option<crate::pente::Pente>,
     /// Relief autour de la parcelle, s'il est connu.
     #[serde(default)]
     pub relief: Option<crate::relief::Relief>,
@@ -357,6 +360,9 @@ pub struct Layout {
     /// Parc en ouvrage : trame, poteaux, dalle, niveaux (absent pour un parking de surface).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ouvrage: Option<crate::ouvrage::OuvrageOut>,
+    /// Parc en pente : plateaux, rampe, coupes, terre (absent des deux autres types).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pente: Option<crate::pente::PenteOut>,
     /// Scène 3D du plan, si elle est demandée (`Params::scene`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scene: Option<crate::scene::Scene>,

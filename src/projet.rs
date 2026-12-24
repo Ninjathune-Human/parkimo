@@ -88,6 +88,15 @@ pub const REGLAGES: &[Reglage] = &[
     Reglage { cle: "silo_controle", libelle: "Rez payant : contrôle d'accès à barrières et local d'accueil", unite: "", defaut: Defaut::B(false), genre: Genre::Bool },
     Reglage { cle: "silo_voies", libelle: "Voies du contrôle d'accès", unite: "voies", defaut: Defaut::N(3.0), genre: Genre::Entier { min: 1.0, max: 4.0 } },
     Reglage { cle: "silo_asc", libelle: "Ascenseurs des demi-niveaux", unite: "", defaut: Defaut::S("deux"), genre: Genre::Choix(&["deux", "liaison"]) },
+    Reglage { cle: "pente", libelle: "Parc en plateaux sur un terrain en pente", unite: "", defaut: Defaut::B(false), genre: Genre::Bool },
+    Reglage { cle: "pente_parti", libelle: "Parti", unite: "", defaut: Defaut::S("auto"), genre: Genre::Choix(&["auto", "deux", "balcon", "file", "un"]) },
+    Reglage { cle: "pente_places", libelle: "Places demandées", unite: "places", defaut: Defaut::N(0.0), genre: Genre::Entier { min: 0.0, max: 1000.0 } },
+    nombre("pente_hauteur", "Hauteur admise à l'égout", "m", 0.0, 0.0, 30.0),
+    nombre("pente_recul", "Recul des limites voisines", "m", 0.0, 0.0, 10.0),
+    nombre("pente_route", "Largeur de la route devant le parc", "m", 6.0, 3.0, 12.0),
+    nombre("pente_portee", "Portée maximale des poutres", "m", 16.0, 6.0, 20.0),
+    Reglage { cle: "pente_batis", libelle: "Garder les bâtiments existants", unite: "", defaut: Defaut::B(true), genre: Genre::Bool },
+    Reglage { cle: "pente_travee", libelle: "Places entre portiques", unite: "places", defaut: Defaut::N(2.0), genre: Genre::Entier { min: 1.0, max: 4.0 } },
 ];
 
 impl Defaut {
@@ -368,7 +377,26 @@ impl Projet {
             .collect();
         let p = self.params();
         let v = |cle: &str| p.get(cle).cloned().unwrap_or(Value::Null);
-        let ouvrage = if p.get("silo").and_then(Value::as_bool) == Some(true) {
+        let vrai = |cle: &str| p.get(cle).and_then(Value::as_bool) == Some(true);
+        // Route, voisins et relief viennent du fond de carte : l'interface les ajoute.
+        let pente = if vrai("pente") {
+            json!({
+                "actif": true,
+                "routes": [],
+                "voisins": [],
+                "batis": [],
+                "places": arrondi(self.reglage("pente_places")).max(0.0) as u64,
+                "largeur_route": self.reglage("pente_route"),
+                "travee": arrondi(self.reglage("pente_travee")).clamp(1.0, 4.0) as u64,
+                "portee": self.reglage("pente_portee"),
+                "hauteur": self.reglage("pente_hauteur"),
+                "recul": self.reglage("pente_recul"),
+                "parti": p.get("pente_parti").and_then(Value::as_str).filter(|x| *x != "auto"),
+            })
+        } else {
+            Value::Null
+        };
+        let ouvrage = if vrai("silo") && !vrai("pente") {
             let dalle = site.get("slab").filter(|s| s.is_object());
             json!({
                 "actif": true,
@@ -422,6 +450,7 @@ impl Projet {
                 "canopy": v("canopy"), "ombrieres": p.get("ombrieres").and_then(Value::as_bool) == Some(true),
             },
             "ouvrage": ouvrage,
+            "pente": pente,
         })
     }
 
