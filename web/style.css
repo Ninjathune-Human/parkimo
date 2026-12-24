@@ -264,7 +264,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px
 .sw-ico { flex: none; color: var(--label-2); margin: 0 -2px; }
 
 /* Mode carte */
-body.mapmode #b-fit, body.mapmode #b-ia, body.mapmode #niv, body.mapmode #ia, body.mapmode #empty, body.mapmode #side, body.mapmode #toolbar, body.mapmode #selbar, body.mapmode #hint, body.mapmode .menu { display: none !important; }
+body.mapmode #b-fit, body.mapmode #b-ia, body.mapmode #b-3d, body.mapmode #niv, body.mapmode #ia, body.mapmode #empty, body.mapmode #side, body.mapmode #toolbar, body.mapmode #selbar, body.mapmode #hint, body.mapmode .menu { display: none !important; }
 #search { position: absolute; top: calc(16px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 32px)); border-radius: var(--r-xl); overflow: hidden; }
 .search-field { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 8px 0 16px; color: var(--label-2); }
 .search-field input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: inherit; font-size: 17px; color: var(--label); }
@@ -387,9 +387,12 @@ body:has(#girbar:not([hidden])) #hint { opacity: 0; }
 /* Assistant : bouton flottant sous le cadrage, panneau ancré à droite ; feuille basse sur téléphone. */
 #b-ia { top: calc(68px + env(safe-area-inset-top, 0px)); }
 #b-ia[aria-expanded="true"] { color: var(--accent); }
+#b-3d { top: calc(120px + env(safe-area-inset-top, 0px)); font: inherit; font-size: 15px; font-weight: 600; }
+#b-3d[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+#b-3d[aria-busy="true"] { opacity: .5; }
 #ia {
-  position: absolute; z-index: 4; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(120px + env(safe-area-inset-top, 0px));
-  width: min(360px, calc(100vw - 32px)); max-height: calc(100% - 216px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  position: absolute; z-index: 4; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(172px + env(safe-area-inset-top, 0px));
+  width: min(360px, calc(100vw - 32px)); max-height: calc(100% - 268px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column; border-radius: var(--r-xl); overflow: hidden; animation: pop var(--medium) var(--ease);
 }
 #ia-head { display: flex; align-items: center; gap: 2px; padding: 6px 6px 2px 16px; }
@@ -420,13 +423,14 @@ body:has(#girbar:not([hidden])) #hint { opacity: 0; }
 #ia-go { width: 44px; padding: 0; flex: none; }
 @media (max-width: 760px) {
   #b-ia { top: auto; right: calc(max(16px, env(safe-area-inset-right, 0px)) + 52px); }
+  #b-3d { top: auto; right: calc(max(16px, env(safe-area-inset-right, 0px)) + 104px); }
   #ia { top: auto; left: 16px; right: 16px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); max-height: 62vh; }
   /* La feuille couvre les boutons flottants : ils s'effacent, la croix de l'en-tête la referme. */
   body:has(#ia:not([hidden])) .fab, body:has(#ia:not([hidden])) #niv { visibility: hidden; }
 }
 
 /* Niveaux du parc en ouvrage : pile de niveaux sous les boutons flottants, le plus haut en tête. */
-#niv { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(120px + env(safe-area-inset-top, 0px)); display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 26px; }
+#niv { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(172px + env(safe-area-inset-top, 0px)); display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 26px; }
 #niv[hidden] { display: none; }
 #niv button { min-width: 44px; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 22px; background: none; color: var(--label); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.15; display: flex; flex-direction: column; align-items: center; justify-content: center; white-space: nowrap; cursor: pointer; transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
 #niv button small { font-size: 11px; font-weight: 400; color: var(--label-2); font-variant-numeric: tabular-nums; }
@@ -481,3 +485,11 @@ body:not(.pente) .pente-seul, body.pente .hors-pente, body.pente #hint { display
 /* Téléphone couché : les partis seuls, la coupe ne laisserait rien du plan. */
 @media (max-height: 500px) { #coupe-tete, #coupe-vue { display: none; } }
 body.mapmode #coupe, body:has(#ia:not([hidden])) #coupe { display: none; }
+
+/* Vue 3D : même place que le plan, sous les mêmes panneaux ; seuls restent les calques qu'elle montre. */
+#vue3d { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; visibility: hidden; opacity: 0; transition: opacity var(--fast) linear, visibility 0s var(--fast); }
+#vue3d:active { cursor: grabbing; }
+#vue3d:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+body.en3d #vue3d { visibility: visible; opacity: 1; transition: opacity var(--fast) linear; }
+body.en3d :is(#hint, #selbar) { display: none; }
+body.en3d #layers-body .lrow:not(:has([data-lay="vehicules"], [data-lay="arbres"], [data-lay="courbes"], [data-lay="ovoirie"], [data-lay="bati"], [data-lay="photo"], [data-lay="parcelles"], #lay-op)), body.en3d .couche:not(:has(.lrow :is([data-lay="vehicules"], [data-lay="arbres"], [data-lay="courbes"], [data-lay="ovoirie"], [data-lay="photo"]))) { display: none; }

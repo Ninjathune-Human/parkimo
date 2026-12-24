@@ -52,7 +52,8 @@ function freeArea(bw, bh, m) {
   const cr = canvas.getBoundingClientRect();
   const obst = ["#stats", "#layers", "#toolbar", "#selbar", "#girmenu", "#ia", "#niv", "#coupe"].map((q) => $(q))
     .filter((el) => el && !el.hidden && el.getClientRects().length)
-    .map((el) => { const r = el.getBoundingClientRect(); return [r.left - cr.left - 8, r.top - cr.top - 8, r.right - cr.left + 8, r.bottom - cr.top + 8]; });
+    .map((el) => { const r = el.getBoundingClientRect(); return [r.left - cr.left - 8, r.top - cr.top - 8, r.right - cr.left + 8, r.bottom - cr.top + 8]; })
+    .filter((r) => r[0] < W && r[1] < H && r[2] > 0 && r[3] > 0).map((r) => [r[0], r[1], Math.min(W, r[2]), Math.min(H, r[3])]); // un panneau peut dépasser de l'écran
   const xs0 = [0, ...obst.map((r) => r[2])], xs1 = [W, ...obst.map((r) => r[0])], ys0 = [0, ...obst.map((r) => r[3])], ys1 = [H, ...obst.map((r) => r[1])];
   let best = null;
   for (const a of xs0) for (const b of xs1) for (const c of ys0) for (const d of ys1) {
@@ -66,6 +67,7 @@ function freeArea(bw, bh, m) {
 }
 let viewAnim = 0;
 function fit(animate) {
+  if (EN3D) { solveQueued || vue3.suivre(); vue3.cadrer(animate); return; }
   const bb = workBounds(); if (!bb || !W || !H) return;
   const m = 28, bw = Math.max(1, bb.x1 - bb.x0), bh = Math.max(1, bb.y1 - bb.y0);
   const fa = freeArea(bw, bh, m), s = Math.max(0.5, Math.min(40, fa.s));

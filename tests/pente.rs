@@ -362,3 +362,47 @@ fn l_export_autocad_separe_les_niveaux_et_dessine_les_coupes() {
     assert_eq!(dxf.matches("Coupe au portique").count(), o.coupes.len());
     assert_eq!(sur("COU_NATUREL").len(), o.coupes.len());
 }
+
+/// La scène 3D reprend le parc : mêmes places, à la cote de leur plateau, hauteur libre sous les
+/// poutres, poteaux jusqu'à elles, sol jamais au-dessus du terrain naturel.
+#[test]
+fn la_scene_3d_reprend_le_parc() {
+    use parkimo::scene::Matiere;
+    for parti in ["deux", "balcon", "file", "un"] {
+        let mut v = site(0.45, json!({ "parti": parti }), false);
+        assert!(etude(v.clone()).scene.is_none(), "la scène n'est décrite que sur demande");
+        v["params"]["scene"] = json!(true);
+        let l = etude(v);
+        let (o, s) = (pente(&l), l.scene.as_ref().unwrap());
+        assert!(s.ngf);
+        assert_eq!(s.places.len(), l.stalls.len());
+        let n = o.niveaux.len();
+        for (i, (p, st)) in s.places.iter().zip(&l.stalls).enumerate() {
+            assert_eq!((p.q, p.k, p.borne), (st.q, st.k, st.e));
+            let k = o.niveaux.iter().position(|x| (x.places[0]..x.places[1]).contains(&i)).unwrap();
+            assert_eq!(p.niveau as usize, n - 1 - k);
+            let (bas, haut) = o.niveaux[k].altitudes.iter().fold((f64::MAX, f64::MIN), |(a, b), &z| (a.min(z), b.max(z)));
+            assert!(p.z.iter().all(|&z| z > bas - 0.02 && z < haut + 0.03), "{parti} place {i} : {:?} hors de {bas} à {haut}", p.z);
+        }
+        assert_eq!(s.niveaux.len(), n);
+        assert!(s.niveaux.windows(2).all(|w| (w[1].z - w[0].z - o.etage).abs() < 0.02));
+        let de = |m: Matiere, niveau: u32| s.blocs.iter().filter(move |b| b.matiere == m && b.niveau == niveau);
+        let moyenne = |q: &[[f64; 3]; 4]| q.iter().map(|p| p[2]).sum::<f64>() / 4.0;
+        for m in s.blocs.iter() {
+            assert!(moyenne(&m.haut) > moyenne(&m.bas) && m.bas.iter().chain(&m.haut).flatten().all(|x| x.is_finite()), "{parti} : {m:?}");
+        }
+        let poutres = de(Matiere::Poutre, n as u32 - 1).count();
+        assert_eq!(poutres, o.coupes.len() + o.blocs - 1, "une poutre par portique, deux aux joints");
+        assert!(de(Matiere::Poteau, 0).count() >= o.poteaux.len());
+        if n == 2 {
+            // Poteaux du niveau bas : du plateau aux poutres, soit la hauteur libre au moins.
+            assert!(de(Matiere::Poteau, 1).count() > 0);
+            assert!(de(Matiere::Poteau, 1).all(|b| moyenne(&b.haut) - moyenne(&b.bas) >= 2.20 - 1e-6), "{parti}");
+        }
+        for t in s.nappes.iter().filter(|t| t.matiere == Matiere::Terre) {
+            assert_eq!(t.points.len() % t.nx, 0);
+        }
+        assert_eq!(s.vides.len(), 2 + o.rampe.is_some() as usize);
+        assert!(s.haut >= o.niveaux[0].altitudes.iter().copied().fold(f64::MIN, f64::max));
+    }
+}

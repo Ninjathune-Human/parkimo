@@ -348,6 +348,7 @@ function finishDraft() {
   setMode("edit"); exampleName = "mine"; syncExample(); lastAngle = null; solve(false); commit(); fit(); toast("Parcelle créée · recul 5 m sur la limite la plus longue, 3 m ailleurs");
 }
 function setMode(m) {
+  if (m !== "edit") quitter3D();
   if (mode === "gir" && m !== "gir") $("#girbar").hidden = true;
   mode = m; draft = []; hoverW = null; canvas.classList.toggle("drawing", m === "draw" || m === "gir");
   if (m === "gir") { gdraft = { pts: [], cusps: [], reverse: false }; $("#girbar").hidden = false; syncGirBar(); }

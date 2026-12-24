@@ -2,8 +2,9 @@
 //! three.js se contente d'afficher. La 3D est une vue du plan, pas un second modèle : rien de ce
 //! qui est ici ne se saisit, tout se déduit du site et du plan calculé.
 //!
-//! Cotes en mètres, z = 0 au niveau du terrain fini. Hypothèses de représentation (aucune norme) :
-//! hauteur des bâtiments, taille des arbres, hauteur des bordures et profondeur du socle.
+//! Cotes en mètres, z = 0 au niveau du terrain fini ; un parc en pente (`pente::volumes`) est donné
+//! en altitudes. Hypothèses de représentation (aucune norme) : hauteur des bâtiments, taille des
+//! arbres, hauteur des bordures et des ombrières, profondeur du socle.
 
 use crate::geom::{clean_ring, signed_area, v2, V2};
 use crate::ombrage::{a_trous, poly, reunion};
@@ -26,6 +27,11 @@ const GRADINS: usize = 6;
 const GARDE_CORPS: f64 = 1.10;
 /// Édicule d'un escalier ou d'un ascenseur au-dessus du dernier niveau.
 const EDICULE: f64 = 2.80;
+/// Ombrière : dessous et dessus des panneaux, écart et côté de ses poteaux.
+const OMBRIERE: (f64, f64) = (2.80, 2.95);
+const OMBRIERE_POTEAU: (f64, f64) = (5.0, 0.25);
+
+pub type P3 = [f64; 3];
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +51,9 @@ pub enum Matiere {
     Poutre,
     Noyau,
     GardeCorps,
+    Ombriere,
+    Terre,
+    Mur,
 }
 
 /// Prisme droit : emprise (contour extérieur, puis vides) entre deux cotes.
@@ -61,11 +70,36 @@ pub struct Volume {
     pub cle: String,
 }
 
-/// Place de stationnement : `q[0]`–`q[1]` au fond, `q[2]`–`q[3]` côté allée.
+/// Pièce à six faces, inclinée au besoin : ses quatre coins bas, puis hauts.
+#[derive(Serialize, Clone, Debug)]
+pub struct Bloc {
+    pub matiere: Matiere,
+    pub bas: [P3; 4],
+    pub haut: [P3; 4],
+    pub niveau: u32,
+}
+
+/// Surface maillée : rangées de `nx` points.
+#[derive(Serialize, Clone, Debug)]
+pub struct Nappe {
+    pub matiere: Matiere,
+    pub nx: usize,
+    pub points: Vec<P3>,
+    pub niveau: u32,
+}
+
+/// Garde-corps, donné par la ligne de son pied.
+#[derive(Serialize, Clone, Debug)]
+pub struct Garde {
+    pub axe: Vec<P3>,
+    pub niveau: u32,
+}
+
+/// Place de stationnement : `q[0]`–`q[1]` au fond, `q[2]`–`q[3]` côté allée ; cote de chaque coin.
 #[derive(Serialize, Clone, Debug)]
 pub struct Place {
     pub q: [P2; 4],
-    pub z: f64,
+    pub z: [f64; 4],
     /// 0 standard, 1 PMR, 2 IRVE, 3 PMR + IRVE.
     pub k: u8,
     pub borne: bool,
@@ -112,7 +146,16 @@ pub struct Scene {
     pub min: P2,
     pub max: P2,
     pub haut: f64,
+    /// Cotes données en altitude (m NGF) : l'ouvrage est posé sur le relief.
+    pub ngf: bool,
+    /// Parties du terrain naturel que l'ouvrage remplace.
+    pub vides: Vec<Vec<P2>>,
     pub volumes: Vec<Volume>,
+    pub blocs: Vec<Bloc>,
+    pub nappes: Vec<Nappe>,
+    pub gardes: Vec<Garde>,
+    /// Bandes hachurées au sol : transfert d'une place adaptée, retournement.
+    pub zebras: Vec<[P3; 4]>,
     pub places: Vec<Place>,
     pub arbres: Vec<Arbre>,
     pub fleches: Vec<Fleche>,
@@ -120,7 +163,7 @@ pub struct Scene {
     pub niveaux: Vec<Niveau>,
 }
 
-fn r3(x: f64) -> f64 {
+pub(crate) fn r3(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
@@ -138,6 +181,23 @@ impl Scene {
             let mut anneaux = vec![ext];
             anneaux.extend(p.interiors().iter().map(anneau).filter(|r| r.len() >= 3));
             self.volumes.push(Volume { matiere, anneaux, z0, z1, niveau, cle: String::new() });
+        }
+    }
+
+    /// Boîte englobante en plan et cote la plus haute, d'après les pièces décrites.
+    pub(crate) fn borner(&mut self) {
+        let (mut min, mut max, mut haut) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2], f64::NEG_INFINITY);
+        let volumes = self.volumes.iter().flat_map(|v| v.anneaux.iter().flatten().map(|q| [q[0], q[1], v.z1]));
+        let pieces = self.blocs.iter().flat_map(|b| b.haut.iter().copied()).chain(self.nappes.iter().flat_map(|n| n.points.iter().copied()));
+        for q in volumes.chain(pieces) {
+            for i in 0..2 {
+                min[i] = min[i].min(q[i]);
+                max[i] = max[i].max(q[i]);
+            }
+            haut = haut.max(q[2]);
+        }
+        if haut.is_finite() {
+            (self.min, self.max, self.haut) = (min, max, haut);
         }
     }
 
@@ -248,23 +308,42 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
     match &lay.ouvrage {
         Some(o) => ouvrage(&mut s, lay, o),
         None => {
-            s.places = lay.stalls.iter().map(|st| Place { q: st.q, z: ENROBE, k: st.k, borne: st.e, niveau: 0 }).collect();
+            s.places = lay.stalls.iter().map(|st| Place { q: st.q, z: [ENROBE; 4], k: st.k, borne: st.e, niveau: 0 }).collect();
             s.niveaux = vec![Niveau { z: 0.0, nom: "Sol".into() }];
         }
     }
 
-    let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for q in s.volumes.iter().flat_map(|v| v.anneaux.iter().flatten()) {
-        for i in 0..2 {
-            min[i] = min[i].min(q[i]);
-            max[i] = max[i].max(q[i]);
+    ombrieres(&mut s, lay);
+    if site.parcel.len() >= 3 {
+        s.vides.push(site.parcel.clone());
+    }
+    s.borner();
+    s
+}
+
+/// Ombrières : un plan de panneaux par rangée, sur une file de poteaux. Entre deux rangées dos à dos
+/// la file est au milieu ; au bord d'une rangée simple, elle est au fond des places.
+fn ombrieres(s: &mut Scene, lay: &Layout) {
+    let fonds: Vec<V2> = lay.stalls.iter().map(|st| (v2(st.q[0][0], st.q[0][1]) + v2(st.q[1][0], st.q[1][1])) * 0.5).collect();
+    for q in &lay.ombrieres {
+        s.prisme(q, Matiere::Ombriere, OMBRIERE.0, OMBRIERE.1, 0, "");
+        let mut q = q.map(|p| v2(p[0], p[1]));
+        if (q[1] - q[0]).len() < (q[3] - q[0]).len() {
+            q.rotate_left(1);
+        }
+        let (u, v) = ((q[1] - q[0]).norm(), (q[3] - q[0]).norm());
+        let (l, large) = ((q[1] - q[0]).len(), (q[3] - q[0]).len());
+        // Éloignement moyen du fond des places, depuis le premier long côté.
+        let sous: Vec<f64> = fonds.iter().map(|&f| ((f - q[0]).dot(u), (f - q[0]).dot(v))).filter(|&(a, b)| a > 0.0 && a < l && b > -0.1 && b < large + 0.1).map(|(_, b)| b).collect();
+        let fond = if sous.is_empty() { large / 2.0 } else { sous.iter().sum::<f64>() / sous.len() as f64 };
+        let (pas, demi) = (OMBRIERE_POTEAU.0, OMBRIERE_POTEAU.1 / 2.0);
+        let (d, n) = (fond.clamp(demi, large - demi), (l / pas).round().max(1.0) as usize);
+        for i in 0..n {
+            let c = q[0] + u * (l * (i as f64 + 0.5) / n as f64) + v * d;
+            let coin = |a: f64, b: f64| { let p = c + u * (a * demi) + v * (b * demi); [r3(p.x), r3(p.y)] };
+            s.prisme(&[coin(-1.0, -1.0), coin(1.0, -1.0), coin(1.0, 1.0), coin(-1.0, 1.0)], Matiere::Poteau, 0.0, OMBRIERE.0, 0, "");
         }
     }
-    if min[0].is_finite() {
-        (s.min, s.max) = (min, max);
-    }
-    s.haut = s.volumes.iter().map(|v| v.z1).fold(0.0, f64::max);
-    s
 }
 
 /// Parc en ouvrage : les niveaux empilés. Chaque niveau reprend le plateau courant, le rez et le
@@ -284,11 +363,11 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
             s.prismes(&dalle.difference(&region::erode(&dalle, 0.15)), Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);
         }
         // Au rez, sans les places prises par le contrôle d'accès.
-        s.places.extend(lay.stalls.iter().enumerate().filter(|(i, _)| k > 0 || !o.places_rdc_retirees.contains(i)).map(|(_, st)| Place { q: st.q, z: cote(k), k: st.k, borne: st.e, niveau: k }));
+        s.places.extend(lay.stalls.iter().enumerate().filter(|(i, _)| k > 0 || !o.places_rdc_retirees.contains(i)).map(|(_, st)| Place { q: st.q, z: [cote(k); 4], k: st.k, borne: st.e, niveau: k }));
         // Places propres au rez et au dernier niveau.
         {
             let seules = if k == 0 { &o.places_rdc_seul[..] } else if k + 1 == niv { &o.places_dernier_seul[..] } else { &[] };
-            s.places.extend(seules.iter().map(|&q| Place { q, z: cote(k), k: 0, borne: false, niveau: k }));
+            s.places.extend(seules.iter().map(|&q| Place { q, z: [cote(k); 4], k: 0, borne: false, niveau: k }));
         }
         // Escaliers et ascenseurs : un tronçon par niveau, un édicule au-dessus du dernier.
         if niv > 1 {

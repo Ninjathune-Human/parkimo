@@ -75,6 +75,19 @@ Bouton **Carte** : recherche d'un lieu (adresse, commune, lieu-dit, référence 
 Services utilisés (Géoplateforme, sans clé) : `data.geopf.fr/wmts`, `data.geopf.fr/wms-r/wms` (relief), `data.geopf.fr/wfs/ows`, `data.geopf.fr/geocodage/search`.
 Une page publiée sur claude.ai ne peut pas joindre ces services : le fond de carte fonctionne avec `dist/index.html`, en local ou sur GitHub Pages.
 
+## Vue 3D
+
+Bouton **3D**, sous l'assistant, pour les trois types d'étude. C'est une vue du plan, pas un second modèle : elle se redessine à chaque calcul et rien ne s'y saisit. Ajouter, Modifier et Giration attendent le retour au plan, qui se retrouve tel quel.
+
+- **Terrain** : relief de l'IGN jusqu'à 45 m autour de l'étude, habillé de la photo aérienne ou, sans elle, d'une teinte unie et des routes ; les calques Courbes de niveau, Bâti, Parcelles, Véhicules et Arbres y agissent.
+- **Surface** : le plan est couché sur le terrain naturel, adouci sur 2 m ; bâtiments et ombrières restent d'aplomb.
+- **Silo** : posé à plat, à l'altitude moyenne du terrain sous sa dalle, avec la fouille et le remblai que cela suppose. Demi-niveaux et plateaux inclinés sont montrés en niveaux plans.
+- **Pente** : aux altitudes calculées, avec dalles inclinées, poutres, poteaux et semelles, mur sous la route, route élargie, rampe et sol creusé.
+- **Niveaux** : les boutons du plan effacent ce qui est au-dessus du niveau choisi.
+- **Gestes** : un doigt ou la souris tourne, deux doigts ou le clic droit déplacent, pincement ou molette pour zoomer, flèches et + / − au clavier.
+
+Représentation seulement : hauteur des bâtiments du projet (7 m), des bâtiments existants quand la BD TOPO ne la donne pas (6 m), des arbres et des ombrières. three.js 0.187.0 est chargé par jsDelivr à la première ouverture ; le reste de l'application n'en dépend pas.
+
 ## Relief et pente des places
 
 Le plan est calculé à plat ; le relief l'observe sans le modifier. Pour un parc accessible au public, le contrôle de conformité mesure la pente du terrain naturel sous chaque place (plan moyen de quinze points) et la compare à trois limites : 5 % dans l'axe de la place et 7,5 % pour sa plus grande pente (NF P 91-100, § 3.4), 2 % pour une place adaptée (arrêté du 20/04/2017, art. 3). Le calque **Places trop en pente** les marque sur le plan, et le bilan en donne le nombre à côté de la pente moyenne de la parcelle. Pour un parc en ouvrage, dont les places sont sur des planchers, seul le dénivelé du terrain sous la dalle est signalé.
@@ -252,8 +265,9 @@ src/giration/     simulateur de giration : véhicule (vehicle.rs), cinématique 
                   limites (scene.rs), suivi de trajectoire (epure.rs), traces, enveloppes et conflits (sweep.rs),
                   A* hybride (planner.rs), test des places (places.rs), trait libre (sketch.rs), contrat JSON (api.rs)
 src/ouvrage/      parking en ouvrage : normes sourcées, plateau et densité de trame, systèmes constructifs, modèle BIM, écriture IFC4
+src/scene.rs      scène 3D : le plan décrit en volumes typés, pour la vue 3D
 src/pente/        parc en pente : lieu (terrain, route, limites), recherche de la position, parc (places, rampe, structure,
-                  terre, hauteur), coupe
+                  terre, hauteur), coupe, volumes de la vue 3D
 src/dxf_template.dxf squelette AutoCAD (calques, types de ligne, blocs d'habillage)
 src/symbols.json  symboles d'habillage (véhicules, arbres) et flèche au sol, partagés par l'interface et l'export
 src/normes.rs     référentiel de règles commun : chaque valeur avec son unité et sa source
@@ -279,14 +293,15 @@ tools/check_ifc.py validation d'un fichier IFC (ifcopenshell)
 tests/conformite.rs constats de conformité, surface et ouvrage
 tests/relief.rs   altitudes, courbes sur des terrains connus (versant, butte, col), limites de pente
 tests/pente.rs    parc en pente sur un versant connu : partis, rampe, terre vérifiée à la main, hauteur, recul, bande
-                  cadastrée, coupes, export AutoCAD
+                  cadastrée, coupes, export AutoCAD, scène 3D
+tests/scene.rs    scène 3D : places, niveaux, ombrières et bassins du plan retrouvés en volumes
 tests/projet.rs   projet : même entrée du moteur et même nombre de places que l'interface (tests/fixtures/projets.json)
 tests/commandes.rs commandes : effets, refus, transaction, catalogue
 tests/resume.rs   résumé : rangs des objets, bilan et constats du plan, plan passé par l'interface
 web/app.html      squelette de la page (panneaux, menus)
 web/style.css     styles
 web/js/           scripts, assemblés dans l'ordre de leur numéro (moteur, données, historique, vue, rendu, calcul,
-                  interaction, menus, paramètres, habillage, carte IGN, giration, export, nouveau projet, assistant, niveaux, relief, pente, démarrage)
+                  interaction, menus, paramètres, habillage, carte IGN, giration, export, nouveau projet, assistant, niveaux, relief, pente, vue 3D, démarrage)
 tools/page.py     source de la page : squelette, styles et scripts réunis
 tools/bundle.py   assemble dist/index.html avec le moteur embarqué
 tools/essais/     essais de la page dans Chrome : page locale (interface courante, moteur de la dernière page

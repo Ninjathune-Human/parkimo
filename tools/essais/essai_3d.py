@@ -1,0 +1,106 @@
+"""Essai de la vue 3D dans Chrome, sur les trois types d'étude : ouverture, gestes, niveaux, suivi du plan, retour.
+Usage : essai_3d.py page.html dossier_des_captures [dossier_three]
+dossier_three (facultatif, machine sans accès au CDN) : paquet npm three@0.187.0 décompressé."""
+import pathlib, sys
+from playwright.sync_api import sync_playwright
+html = pathlib.Path(sys.argv[1]).read_bytes()
+out = pathlib.Path(sys.argv[2]); out.mkdir(exist_ok=True)
+vendor = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
+CDN = "https://cdn.jsdelivr.net/npm/three@0.187.0/"
+GL = ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+POSEE = "vue3 && vue3.S && vue3.S === layout.scene && !vue3.cible && !vue3.image"
+# Versant à 30 % sous une route à 200 m, sans fond de carte : relief posé à la main.
+VERSANT = """() => {
+  const nx = 141, ny = 71, z = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const y = -50 + j; z.push(Math.round(100 * (100 + 0.3 * (Math.min(0, y + 3.5) + Math.max(0, y - 3.5))))); }
+  const rect = { x0: -70, y0: -50, x1: 70, y1: 20 };
+  basemap = { O: [800000, 5400000], k: 0.72, z: 18, mrect: rect, rect, img: null, layers: { parcelles: [], bati: [], feuilles: [], communes: [] }, date: "", relief: { source: "LiDAR HD", o: [-70, -50], pas: [1, 1], nx, base: 100, z },
+    abords: { box: [-1e4, -1e4, 1e4, 1e4], routes: [{ axe: [[-70, 0], [0, 0], [70, 0]], largeur: 5 }], batis: [{ polys: [[[[45, -30], [55, -30], [55, -20], [45, -20]]]], bb: [45, -30, 55, -20], p: { hauteur: 8 } }] } };
+  exampleName = "mine"; site = normSite({ parcel: [[-32, -4.5], [32, -4.5], [34, -30], [-34, -30]], setbacks: [0, 0, 0, 0], exclusions: [], buildings: [], landscapes: [], basins: [], entries: [{ edge: 0, t: 0.5 }] });
+  computeContours(); lastAngle = null; solve(false); fit();
+}"""
+TYPE = "(t) => { choisirType(t); syncParamsUI(); lastAngle = null; solve(false); }"
+errs = []
+
+
+def verifier(ok, quoi):
+    print("  ok " if ok else "  NON", quoi)
+    if not ok: errs.append(quoi)
+
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=GL)
+    for nom, vp, tactile, sombre in [("pc", (1440, 900), False, False), ("ipad", (1024, 1366), True, True), ("iphone", (375, 812), True, False)]:
+        print(nom)
+        ctx = b.new_context(viewport={"width": vp[0], "height": vp[1]}, device_scale_factor=2 if nom == "iphone" else 1, has_touch=tactile, color_scheme="dark" if sombre else "light")
+        ctx.route("http://parkimo.localhost/", lambda r: r.fulfill(status=200, content_type="text/html; charset=utf-8", body=html))
+        ctx.route("https://data.geopf.fr/**", lambda r: r.abort())
+        reseau = {"ouvert": False}
+        def cdn(r):
+            if not reseau["ouvert"]: return r.abort()
+            return r.fulfill(path=str(vendor / r.request.url[len(CDN):]), content_type="text/javascript", headers={"access-control-allow-origin": "*"}) if vendor else r.continue_()
+        ctx.route(CDN + "**", cdn)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errs.append(f"[{nom}] {e}"))
+        pg.goto("http://parkimo.localhost/"); pg.wait_for_function("typeof layout !== 'undefined' && !document.querySelector('#boot')", timeout=30000)
+        pg.evaluate(VERSANT); pg.evaluate(TYPE, "pente"); pg.wait_for_timeout(300)
+
+        pg.click("#b-3d"); pg.wait_for_timeout(500)
+        verifier(not pg.evaluate("EN3D") and "connexion" in pg.inner_text("#toast"), "sans réseau, un message et le plan reste")
+        pg.wait_for_timeout(3200); reseau["ouvert"] = True
+        avant = pg.evaluate("JSON.stringify([view, NIV])")
+        pg.click("#b-3d"); pg.wait_for_function(POSEE, timeout=30000)
+        verifier(pg.evaluate("EN3D && getComputedStyle(document.querySelector('#vue3d')).visibility === 'visible'"), "la vue s'ouvre")
+
+        for t in ["pente", "surface", "silo"]:
+            pg.evaluate(TYPE, t)
+            if t == "silo": pg.evaluate("() => { params.silo_niveaux = 3; solve(false); }")
+            pg.wait_for_function(POSEE, timeout=30000); pg.wait_for_timeout(200); pg.screenshot(path=str(out / f"3d-{nom}-{t}.png"))
+            e = pg.evaluate("""() => {
+              const n = [...vue3.niveaux.values()].flatMap((g) => g.children).filter((o) => o.isInstancedMesh).length, P = layout.scene.places, a = freeArea(4, 3, 0), V = new vue3.T.Vector3(), dehors = [];
+              for (const q of P) for (const [i, c] of q.q.entries()) { V.set(c[0], c[1], q.z[i] + (vue3.pose === 'relief' ? vue3.drape(...c) : vue3.pose)).project(vue3.cam); const x = (V.x + 1) / 2 * W, y = (1 - V.y) / 2 * H; if (x < a.x0 || x > a.x1 || y < a.y0 || y > a.y1) dehors.push([x, y]); }
+              return { places: layout.stalls.length, scene: P.length, instances: n, triangles: vue3.r.info.render.triangles, pose: vue3.pose, dehors: dehors.length };
+            }""")
+            print("   ", t, e)
+            verifier(e["places"] > 10 and e["scene"] >= e["places"] and e["triangles"] > 5000, f"{t} : l'étude est montrée")
+            verifier(e["dehors"] == 0, f"{t} : toutes les places sont dans la partie libre de l'écran")
+            verifier({"pente": e["pose"] == 0, "surface": e["pose"] == "relief", "silo": isinstance(e["pose"], (int, float)) and 170 < e["pose"] < 200}[t], f"{t} : posée sur le relief comme prévu")
+        # Niveaux d'un silo : le rez seul, puis tout.
+        pg.click('#niv button[data-n="rdc"]'); pg.wait_for_timeout(200)
+        verifier(pg.evaluate("[...vue3.niveaux].every(([n, g]) => g.visible === (n === 0))"), "le rez seul")
+        pg.screenshot(path=str(out / f"3d-{nom}-rez.png")); pg.click('#niv button[data-n="dernier"]')
+
+        # Gestes.
+        lire = lambda: pg.evaluate("({ ...vue3.vue })"); v0 = lire(); x, y = vp[0] * 0.55, vp[1] * 0.42
+        if tactile:
+            c = ctx.new_cdp_session(pg); doigts = lambda genre, P: c.send("Input.dispatchTouchEvent", {"type": genre, "touchPoints": [{"x": a, "y": b, "id": i} for i, (a, b) in enumerate(P)]})
+            doigts("touchStart", [(x, y)]); [doigts("touchMove", [(x + 8 * k, y)]) for k in range(1, 9)]; doigts("touchEnd", [])
+            v1 = lire(); verifier(abs(v1["az"] - v0["az"]) > 0.2 and abs(v1["x"] - v0["x"]) < 1e-6, "un doigt tourne")
+            doigts("touchStart", [(x - 30, y), (x + 30, y)]); [doigts("touchMove", [(x - 30 - 6 * k, y), (x + 30 + 6 * k, y)]) for k in range(1, 9)]; doigts("touchEnd", [])
+            v2 = lire(); verifier(v2["d"] < 0.6 * v1["d"] and abs(v2["az"] - v1["az"]) < 0.02, "deux doigts zooment")
+            doigts("touchStart", [(x - 30, y), (x + 30, y)]); [doigts("touchMove", [(x - 30 + 5 * k, y), (x + 30 + 5 * k, y)]) for k in range(1, 9)]; doigts("touchEnd", [])
+            v3 = lire(); verifier(((v3["x"] - v2["x"]) ** 2 + (v3["y"] - v2["y"]) ** 2) ** 0.5 > 1, "deux doigts déplacent")
+        else:
+            pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 80, y, steps=6); pg.mouse.up()
+            v1 = lire(); verifier(abs(v1["az"] - v0["az"]) > 0.2, "la souris tourne")
+            pg.mouse.wheel(0, -400); pg.wait_for_timeout(200); v2 = lire(); verifier(v2["d"] < 0.8 * v1["d"], "la molette zoome")
+            pg.mouse.down(button="right"); pg.mouse.move(x + 160, y, steps=6); pg.mouse.up(button="right")
+            v3 = lire(); verifier(((v3["x"] - v2["x"]) ** 2 + (v3["y"] - v2["y"]) ** 2) ** 0.5 > 1, "le clic droit déplace")
+        # Le plan change sous la vue : elle suit, sans bouger la caméra.
+        n = pg.evaluate("layout.scene.niveaux.length"); pg.evaluate("() => { params.silo_niveaux = 5; solve(false); commit(); }"); pg.wait_for_function(POSEE)
+        verifier(pg.evaluate("layout.scene.niveaux.length") == n + 2 and abs(lire()["d"] - v3["d"]) < 1e-6, "la vue suit le plan, cadrage gardé")
+        pg.click("#b-fit"); pg.wait_for_function(POSEE); verifier(lire()["d"] != v3["d"], "le bouton de cadrage recadre")
+        pg.evaluate("() => { VIS.photo = VIS.vehicules = false; redraw(); }"); pg.wait_for_timeout(300)
+        verifier(pg.evaluate("[...vue3.niveaux.values()].flatMap((g) => g.children).filter((o) => o.isInstancedMesh && o.geometry === vue3.caisse[0]).length") == 0, "le calque Véhicules agit en 3D")
+        # Retour au plan, à l'identique ; un outil de dessin referme la vue.
+        pg.evaluate(TYPE, "pente"); pg.wait_for_function(POSEE); pg.click("#b-3d"); pg.wait_for_function("!EN3D", timeout=10000)
+        verifier(pg.evaluate("JSON.stringify([view, NIV])") == avant and not pg.evaluate("document.querySelector('#b-add').disabled"), "le plan est retrouvé tel quel")
+        pg.click("#b-3d"); pg.wait_for_function("EN3D && " + POSEE); pg.evaluate("setMode('draw')"); verifier(not pg.evaluate("EN3D"), "tracer une parcelle ramène au plan"); pg.evaluate("setMode('edit')")
+        large = pg.evaluate("document.documentElement.scrollWidth"); verifier(large <= vp[0], "rien ne dépasse de l'écran")
+        ctx.close()
+    b.close()
+    # Sans WebGL.
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"]); print("sans WebGL")
+    ctx = b.new_context(); ctx.route("http://parkimo.localhost/", lambda r: r.fulfill(status=200, content_type="text/html; charset=utf-8", body=html))
+    ctx.route(CDN + "**", lambda r: r.fulfill(path=str(vendor / r.request.url[len(CDN):]), content_type="text/javascript", headers={"access-control-allow-origin": "*"}) if vendor else r.continue_())
+    pg = ctx.new_page(); pg.goto("http://parkimo.localhost/"); pg.wait_for_function("typeof layout !== 'undefined' && !document.querySelector('#boot')", timeout=30000)
+    pg.click("#b-3d"); pg.wait_for_timeout(1500); verifier("n'affiche pas la 3D" in pg.inner_text("#toast") and not pg.evaluate("EN3D"), "un message, et le plan reste"); b.close()
+print("\n".join(errs) or "tout passe"); sys.exit(1 if errs else 0)
