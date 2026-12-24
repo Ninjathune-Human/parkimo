@@ -65,40 +65,28 @@ $("#sel-auto").addEventListener("click", () => {
 $("#sel-shape").addEventListener("click", () => { const o = site.buildings[sel.i]; o.shape = o.shape === "L" ? "rect" : "L"; updateSelbar(); solve(false); commit(); });
 
 function closeMenus(except) {
-  for (const [btn, menu] of [["#b-add", "#addmenu"], ["#b-mod", "#modmenu"], ["#b-cost", "#costmenu"], ["#b-gir", "#girmenu"], ["#b-params", "#params"], ["#b-dress", "#dress"], ["#b-export", "#export"], ["#b-new", "#newmenu"]]) if (menu !== except) { $(menu).hidden = true; $(btn).setAttribute("aria-expanded", "false"); }
+  for (const [btn, menu] of [["#b-add", "#addmenu"], ["#b-cost", "#costmenu"], ["#b-gir", "#girmenu"], ["#b-export", "#export"], ["#b-new", "#newmenu"]]) if (menu !== except) { $(menu).hidden = true; $(btn).setAttribute("aria-expanded", "false"); }
 }
 function toggleMenu(btn, menu) {
   const open = $(menu).hidden; closeMenus(menu);
   $(menu).hidden = !open; $(btn).setAttribute("aria-expanded", String(open));
   if (open) placeMenu(btn, menu);
 }
+// Un menu s'ouvre au-dessus de son bouton, ou à côté de la colonne quand son bouton y est ; celui du projet, dessous.
 function placeMenu(btn, menu) {
-  if (menu === "#params") { const p = $(menu); p.classList.remove("two"); if (p.scrollHeight > p.clientHeight + 1 && window.innerWidth >= 760) p.classList.add("two"); }
-  const b = $(btn).getBoundingClientRect(), m = $(menu), mw = m.offsetWidth;
-  const left = Math.max(16, Math.min(window.innerWidth - mw - 16, b.left + b.width / 2 - mw / 2));
-  m.style.left = left + "px";
+  const b = $(btn).getBoundingClientRect(), m = $(menu), s = $("#side").getBoundingClientRect(), col = W >= 760 && b.left < s.right && b.top < s.bottom, bas = menu === "#newmenu";
+  m.style.left = `${Math.max(16, Math.min(window.innerWidth - m.offsetWidth - 16, col && !bas ? s.right + 12 : bas ? b.left : b.left + b.width / 2 - m.offsetWidth / 2))}px`;
+  m.style.top = bas ? `${b.bottom + 6}px` : ""; m.style.bottom = bas ? "auto" : col ? "16px" : "";
 }
 $("#b-add").addEventListener("click", () => toggleMenu("#b-add", "#addmenu"));
-$("#b-mod").addEventListener("click", () => toggleMenu("#b-mod", "#modmenu"));
 $("#b-cost").addEventListener("click", () => { updateCost(); toggleMenu("#b-cost", "#costmenu"); });
 $("#b-gir").addEventListener("click", () => { updateGirUI(); updatePlacesUI(); toggleMenu("#b-gir", "#girmenu"); });
-$("#b-params").addEventListener("click", () => toggleMenu("#b-params", "#params"));
-$("#b-dress").addEventListener("click", () => { syncDressUI(); toggleMenu("#b-dress", "#dress"); });
 $("#b-export").addEventListener("click", () => { updateExportUI(); toggleMenu("#b-export", "#export"); });
 document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => { closeMenus(); if (mode === "draw") setMode("edit"); addObject(b.dataset.add); }));
 $("#b-draw").addEventListener("click", () => { closeMenus(); setMode(mode === "draw" ? "edit" : "draw"); if (mode === "draw") toast("Touchez le plan pour placer les sommets"); });
 $("#b-undo").addEventListener("click", undo);
 $("#b-redo").addEventListener("click", redo);
 $("#b-fit").addEventListener("click", () => { closeMenus(); fit(true); });
-// Panneaux Bilan et Couches dépliables ; sur téléphone, ils se partagent le haut de l'écran : un seul ouvert.
-function setPanel(name, open) {
-  const head = $("#" + name + "-head"), body = $("#" + name + "-body");
-  head.setAttribute("aria-expanded", String(open)); body.hidden = !open;
-  if (name === "stats") $("#stats").dataset.open = String(open);
-  if (open && W < 520) setPanel(name === "stats" ? "layers" : "stats", false);
-}
-$("#stats-head").addEventListener("click", () => setPanel("stats", $("#stats-head").getAttribute("aria-expanded") !== "true"));
-
 window.addEventListener("keydown", (ev) => {
   if (ev.target.tagName === "INPUT" || ev.target.tagName === "SELECT" || ev.target.tagName === "TEXTAREA") return;
   if (mode === "map") { if (ev.key === "Escape") exitMap(); return; }
@@ -111,7 +99,7 @@ window.addEventListener("keydown", (ev) => {
     if (ev.key === "Backspace" || ev.key === "Delete") { ev.preventDefault(); girPop(); }
     return;
   }
-  if (ev.key === "Escape") { if (mode === "draw") setMode("edit"); else { hoverEdge = null; setSel(null); closeMenus(); } }
+  if (ev.key === "Escape") { if (mode === "draw") setMode("edit"); else { hoverEdge = null; setSel(null); closeMenus(); fermerPartie(); } }
   if (ev.key === "Enter" && mode === "draw" && draft.length >= 3) finishDraft();
   if ((ev.key === "Delete" || ev.key === "Backspace") && sel) { ev.preventDefault(); deleteSel(); }
   if (ev.key === "f" && !mod) fit(true);

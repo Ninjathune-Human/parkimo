@@ -21,17 +21,13 @@ function resize(cw, ch) {
   placeSide();
   redraw();
 }
-// Barre d'outils centrée dans la zone libre à droite de la colonne ; si elle n'y tient pas, au milieu de
-// l'écran, et la colonne s'arrête au-dessus d'elle plutôt que de la chevaucher.
+// Barre d'outils à droite de la colonne, toujours au même endroit ; sur téléphone, Estimer et Exporter la rejoignent.
 function placeSide() {
-  const S = $("#side"), T = $("#toolbar"), root = document.documentElement.style;
-  S.classList.remove("lift"); root.removeProperty("--cx");
-  T.classList.remove("compact");
-  if (W < 760) return;
-  if (T.scrollWidth > W - 32) T.classList.add("compact");
-  const x0 = S.getBoundingClientRect().right - canvas.getBoundingClientRect().left + 12, c = (x0 + W - 16) / 2;
-  if (c - T.offsetWidth / 2 >= x0) { root.setProperty("--cx", c + "px"); return; }
-  if (T.getBoundingClientRect().left < x0 - 4) S.classList.add("lift");
+  const S = $("#side"), T = $("#toolbar"), tel = W < 760, hote = tel ? T : $("#pied");
+  for (const q of ["#b-cost", "#b-export"]) if ($(q).parentNode !== hote) hote.insertBefore($(q), tel ? $("#vues") : null);
+  document.documentElement.style.setProperty("--x0", tel ? "16px" : `${Math.round(S.getBoundingClientRect().right + 12)}px`);
+  T.classList.remove("compact"); if (!tel && T.scrollWidth > T.clientWidth) T.classList.add("compact");
+  placerReglages();
 }
 // Zones travaillées : parcelle d'étude, bâtiments, espaces verts, servitudes, accès.
 // Sans parcelle, l'emprise du fond de carte importé.
@@ -50,7 +46,7 @@ function workBounds() {
 // Plus grand rectangle de l'écran libre de tout panneau, choisi pour la forme des zones à cadrer.
 function freeArea(bw, bh, m) {
   const cr = canvas.getBoundingClientRect();
-  const obst = ["#stats", "#layers", "#toolbar", "#selbar", "#girmenu", "#ia", "#niv", "#coupe"].map((q) => $(q))
+  const obst = ["#side", "#tete", "#liste", "#toolbar", "#selbar", "#girmenu", "#ia", "#niv", "#coupe", "#rendu", "#reglages", ...(W < 760 ? ["#b-fit", "#b-ia"] : [])].map((q) => $(q))
     .filter((el) => el && !el.hidden && el.getClientRects().length)
     .map((el) => { const r = el.getBoundingClientRect(); return [r.left - cr.left - 8, r.top - cr.top - 8, r.right - cr.left + 8, r.bottom - cr.top + 8]; })
     .filter((r) => r[0] < W && r[1] < H && r[2] > 0 && r[3] > 0).map((r) => [r[0], r[1], Math.min(W, r[2]), Math.min(H, r[3])]); // un panneau peut dépasser de l'écran
@@ -65,8 +61,9 @@ function freeArea(bw, bh, m) {
   // Écran trop encombré : tout l'écran.
   return best || { x0: 0, y0: 0, x1: W, y1: H, s: Math.min((W - 2 * m) / bw, (H - 2 * m) / bh) };
 }
-let viewAnim = 0;
+let viewAnim = 0, vueMain = false; // vue déplacée à la main
 function fit(animate) {
+  vueMain = false;
   if (EN3D) { solveQueued || vue3.suivre(); vue3.cadrer(animate); return; }
   const bb = workBounds(); if (!bb || !W || !H) return;
   const m = 28, bw = Math.max(1, bb.x1 - bb.x0), bh = Math.max(1, bb.y1 - bb.y0);

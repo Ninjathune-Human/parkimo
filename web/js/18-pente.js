@@ -16,7 +16,8 @@ function penteInput() {
     actif: true, routes: abords ? abords.routes : [], voisins: pres(base && base.layers.parcelles),
     batis: p.pente_batis === false ? [] : pres(abords ? abords.batis : base && base.layers.bati).map((f) => f.contour),
     places: Math.max(0, Math.round(p.pente_places)), largeur_route: p.pente_route, travee: Math.min(4, Math.max(1, Math.round(p.pente_travee))), portee: p.pente_portee,
-    hauteur: Math.max(0, p.pente_hauteur), recul: Math.max(0, p.pente_recul), parti: p.pente_parti === "auto" ? null : p.pente_parti,
+    hauteur: Math.max(0, p.pente_hauteur), recul: Math.max(0, p.pente_recul), rampe_max: p.pente_max / 100, trottoir: p.pente_trottoir, etage: Math.max(0, p.pente_etage), poteau: p.pente_poteau,
+    parti: p.pente_parti === "auto" ? null : p.pente_parti,
   };
 }
 
@@ -75,7 +76,7 @@ function drawPenteDessus() {
     trait(haut.dalle, dessus ? Math.max(1.5, 0.2 * u) : 1.2, dessus ? [] : [6, 4], C["building-edge"]);
     // Mur sous la route, et poteaux du niveau bas ou sous le plateau.
     trait(haut.dalle.slice(0, 2), Math.max(2, 0.3 * u), [], C["building-edge"], false);
-    if (!dessus || !bas) { ctx.fillStyle = C["building-edge"]; const r = Math.max(1.4, 0.2 * u); for (const q of p.poteaux) { const s = toS(q.p); ctx.fillRect(s[0] - r, s[1] - r, 2 * r, 2 * r); } }
+    if (!dessus || !bas) { ctx.fillStyle = C["building-edge"]; const r = Math.max(1.4, params.pente_poteau / 2 * u); for (const q of p.poteaux) { const s = toS(q.p); ctx.fillRect(s[0] - r, s[1] - r, 2 * r, 2 * r); } }
   }
   if (VIS.pvoirie && p.rampe) {
     trait(p.rampe.contour, Math.max(1, 0.12 * u), [], C["building-edge"]);
@@ -117,7 +118,6 @@ function updatePente() {
   ]) $(id).textContent = p ? v : "–";
   $("#r-terre").title = p ? `${fmtInt(p.deblai)} m³ creusés, ${fmtInt(p.remblai)} m³ remis sous la route élargie` : "";
   $("#r-hauteur").title = p ? `À l'égout, au plus haut de la façade. Hauteur frontale : ${fmt1(p.hauteur_frontale)} m` : "";
-  if (p) { $("#lay-structure").hidden = false; $("#lay-noyaux").hidden = !p.escalier; }
 }
 
 // Lignes du tableur : partis comparés, ouvrage, portiques.
@@ -142,7 +142,7 @@ function penteRows(p, sec, row) {
 
 // ---------------------------------------------------------------- partis et coupe
 let coupeI = null; // portique montré ; null : celui où la façade est la plus haute
-const coupeOuverte = () => $("#coupe-head").getAttribute("aria-expanded") === "true" && $("#coupe-head").offsetParent !== null;
+const coupeOuverte = () => COUPE && !EN3D && !!(layout && layout.pente);
 function coupeRang() {
   const C = layout.pente.coupes;
   if (coupeI !== null) return Math.min(coupeI, C.length - 1);
@@ -153,7 +153,7 @@ const MANQUES = { terrain: "ne tient pas", route: "route trop raide", rampe: "sa
 let partisVus = [];
 function updateCoupe() {
   const p = layout && !layout.error && layout.pente, box = $("#coupe");
-  box.hidden = !p; document.body.style.setProperty("--coupe", p ? `${Math.round(box.offsetHeight) + 8}px` : "0px");
+  box.hidden = !coupeOuverte(); majVues(); hauteurs();
   if (!p) return;
   // Pendant un glisser, seul le parti montré est recalculé : les autres gardent leur dernier bilan.
   if (p.partis.length > 1) partisVus = p.partis;
@@ -167,13 +167,11 @@ function updateCoupe() {
     b.setAttribute("aria-label", [x.nom, places, etat].filter(Boolean).join(", "));
     return b;
   }));
+  if (box.hidden) return;
   const i = coupeRang(), r = $("#coupe-i"); r.max = p.coupes.length - 1; r.value = i; $("#coupe-n").textContent = `portique ${i + 1}`;
   drawCoupe();
-  document.body.style.setProperty("--coupe", `${Math.round(box.offsetHeight) + 8}px`);
+  hauteurs();
 }
-$("#coupe-head").addEventListener("click", () => {
-  const h = $("#coupe-head"), o = h.getAttribute("aria-expanded") !== "true"; h.setAttribute("aria-expanded", String(o)); updateCoupe(); redraw();
-});
 $("#p-pente_batis").addEventListener("change", (ev) => { params.pente_batis = ev.target.checked; solve(false); commit(); });
 $("#coupe-i").addEventListener("input", (ev) => { coupeI = +ev.target.value; updateCoupe(); redraw(); });
 $("#partis").addEventListener("click", (ev) => {

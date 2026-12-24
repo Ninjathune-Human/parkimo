@@ -162,7 +162,7 @@ function drawBasins() {
       const c = toS([top.reduce((s, p) => s + p[0], 0) / top.length, top.reduce((s, p) => s + p[1], 0) / top.length]);
       ctx.fillStyle = C["building-label"]; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.font = `600 ${Math.min(12, 1.6 * view.s)}px ${getComputedStyle(document.body).fontFamily}`;
-      ctx.fillText("Bassin · H " + fmt1(params.basin_h) + " m", c[0], c[1]);
+      ctx.fillText("Bassin, H " + fmt1(params.basin_h) + " m", c[0], c[1]);
     }
   });
 }
@@ -182,6 +182,7 @@ function draw() {
   if (mode === "map") { drawMap(); return; }
   if (EN3D && (!layout || layout.error)) quitter3D();
   if (EN3D) { vue3.suivre(); return; }
+  relier();
   ctx.fillStyle = C.ground; ctx.fillRect(0, 0, W, H);
   drawGrid();
   drawBasemap();
@@ -202,7 +203,7 @@ function draw() {
       ctx.fillStyle = C.asphalt;
       ctx.beginPath(); for (const r of layout.paved) pathPoly(r); ctx.fill("evenodd");
       ctx.beginPath(); for (const q of layout.pads) pathPoly(q); for (const q of layout.cross) pathPoly(q); for (const q of layout.entries) pathPoly(q); ctx.fill();
-      if (layout.ouvrage) drawRampes(layout.ouvrage.rampes);
+      if (layout.ouvrage && VIS.rampes) drawRampes(layout.ouvrage.rampes);
     }
     // Calque Places
     if (VIS.places) {
@@ -225,7 +226,7 @@ function draw() {
     }
     if (layout.ouvrage && VIS.noyaux) drawNoyaux(layout.ouvrage.noyaux);
     if (layout.ouvrage && VIS.structure) drawStructure(layout.ouvrage);
-    if (layout.ouvrage && VIS.girations) drawGirations(nivGirations());
+    if (layout.ouvrage && VIS.rampes && VIS.girations) drawGirations(nivGirations());
     // Calque Sens de circulation : flèches peintes sur la chaussée
     if (VIS.sens && view.s > 1.0 && layout.circulation && layout.circulation.arrows.length) {
       planTransform(ctx, DPR, view.s, view.ox, view.oy); ctx.fillStyle = C.stripe; ctx.fill(arrowsPath(layout)); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -288,6 +289,7 @@ function draw() {
   drawGir();
   drawCoreDrag();
   drawCadSel();
+  surligner();
   drawHandles();
   drawEdgeBtns();
   drawSelDel();
@@ -542,9 +544,9 @@ function drawScale(pxPerM) {
   const target = 110 / pxPerM, nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000];
   const m = nice.reduce((b, v) => (Math.abs(v - target) < Math.abs(b - target) ? v : b), nice[0]);
   const len = m * pxPerM, narrow = W < 760;
-  // Plan sur grand écran : en haut à droite, à côté du bouton de cadrage ; sinon en bas à droite.
+  // Plan : en haut à droite, à côté du bouton de cadrage ou sous l'en-tête d'un téléphone ; carte : en bas à droite.
   const top = !narrow && mode !== "map";
-  const x = W - (narrow ? 16 : top ? 74 : 24) - len, y = top ? 44 : H - (narrow ? 96 : 30);
+  const x = W - (narrow ? 16 : top ? 74 : 24) - len, y = top ? 44 : mode !== "map" ? 134 : H - (narrow ? 96 : 30);
   const text = m >= 1000 ? m / 1000 + " km" : m + " m";
   ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.lineTo(x + len, y - 5); ctx.moveTo(x + len / 2, y); ctx.lineTo(x + len / 2, y - 3);
   ctx.font = `600 11px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.lineJoin = "round";

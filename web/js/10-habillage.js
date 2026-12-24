@@ -15,8 +15,10 @@ const TREE_MIX = { feuillu: 35, pin: 20, olivier: 20, palmier: 15, conifere: 10 
 // Teintes courantes du parc automobile : carrosserie, pavillon, part du tirage.
 const CAR_COLORS = [["#F1F1EE", "#E2E2DE", 24], ["#B8BCBF", "#C9CCCE", 16], ["#7B8186", "#8B9196", 16], ["#2B2E31", "#3B3F43", 18],
   ["#33465C", "#40556D", 10], ["#8C3B35", "#9C4A43", 7], ["#C9BCA2", "#D6CBB5", 4], ["#41594B", "#4F6859", 5]];
-let DRESS = { cars: 0, tree: "mix", seed: 1 };
-try { DRESS = { ...DRESS, ...JSON.parse(localStorage.getItem("trame.dress") || "{}") }; } catch (e) { /* stockage indisponible */ }
+let DRESS = { cars: null, tree: "mix", seed: 1 };
+try { DRESS = { ...DRESS, ...JSON.parse(localStorage.getItem("trame.dress") || "{}") }; DRESS.cars ||= null; } catch (e) { /* stockage indisponible */ }
+// Part des places occupées (%). Tant qu'elle n'est pas réglée : aucune voiture sur le plan, sept places sur dix en 3D.
+const tauxVehicules = () => DRESS.cars ?? (EN3D ? 70 : 0);
 function saveDress() { try { localStorage.setItem("trame.dress", JSON.stringify(DRESS)); } catch (e) { /* stockage indisponible */ } }
 
 // Tirage stable : un nombre dans [0, 1[ par place (centre au décimètre), par usage k et par tirage.
@@ -36,9 +38,9 @@ function dressing() {
   if (!layout || layout.error) return NO_DRESS;
   // Parc en ouvrage : véhicules sur les places du niveau affiché.
   const places = nivStalls();
-  const key = `${DRESS.cars}|${DRESS.tree}|${DRESS.seed}|${places === layout.stalls ? "" : nivActif()}`;
+  const key = `${tauxVehicules()}|${DRESS.tree}|${DRESS.seed}|${places === layout.stalls ? "" : nivActif()}`;
   if (dressCache.layout === layout && dressCache.key === key) return dressCache.v;
-  const cars = [], trees = [], rate = DRESS.cars / 100;
+  const cars = [], trees = [], rate = tauxVehicules() / 100;
   for (const st of places) {
     const q = st.q, bx = (q[0][0] + q[1][0]) / 2, by = (q[0][1] + q[1][1]) / 2, fx = (q[2][0] + q[3][0]) / 2, fy = (q[2][1] + q[3][1]) / 2;
     const ix = Math.round((bx + fx) * 5), iy = Math.round((by + fy) * 5);
@@ -169,22 +171,21 @@ function drawThumbs() {
   });
 }
 function syncDressUI() {
-  const n = dressing().cars.length;
-  $("#d-cars").value = DRESS.cars;
-  $("#d-cars-v").textContent = `${DRESS.cars} %` + (DRESS.cars && layout && !layout.error ? ` · ${fmtInt(n)} véhicule${n > 1 ? "s" : ""}` : "");
+  $("#d-cars").value = tauxVehicules(); $("#d-cars-v").textContent = `${tauxVehicules()} %`;
   document.querySelectorAll("#d-trees .sp").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.sp === DRESS.tree)));
   requestAnimationFrame(drawThumbs);
 }
 $("#d-trees").innerHTML = [["mix", "Mélange"], ...SYM.arbres.map((s) => [s.id, s.nom])]
   .map(([id, nom]) => `<button class="sp" role="radio" aria-checked="false" data-sp="${id}"><canvas data-sp="${id}" aria-hidden="true"></canvas>${nom}</button>`).join("");
 document.querySelectorAll("#d-trees .sp").forEach((b) => b.addEventListener("click", () => { DRESS.tree = b.dataset.sp; saveDress(); syncDressUI(); redraw(); }));
-$("#d-cars").addEventListener("input", (ev) => { DRESS.cars = +ev.target.value; syncDressUI(); redraw(); });
+$("#d-cars").addEventListener("input", (ev) => { DRESS.cars = +ev.target.value; syncDressUI(); updateParties(); redraw(); });
 $("#d-cars").addEventListener("change", saveDress);
 $("#d-shuffle").addEventListener("click", () => { DRESS.seed = 1 + Math.floor(Math.random() * 99991); saveDress(); syncDressUI(); redraw(); });
 
 // Exemples (menu Nouveau)
 function syncExample() {
   $("#new-mine").hidden = exampleName !== "mine" && !mineSite;
+  $("#projet-nom").textContent = exampleName === "mine" ? "Mon projet" : "Exemple";
   document.querySelectorAll("[data-ex]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ex === exampleName)));
 }
 // Un exemple modifié devient « Mon site », sauf si un site calé sur un fond de carte est déjà mis de côté.

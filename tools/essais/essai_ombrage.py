@@ -18,21 +18,16 @@ with sync_playwright() as p:
         pg.wait_for_timeout(1200)
         r = {"vue": name}
         r["defaut"] = [pg.evaluate("layout.ombrage"), pg.evaluate(URBA)]
-        if name == "iphone":
-            pg.click("#stats-head"); pg.wait_for_timeout(300)
-        pg.click("#conf-head"); pg.wait_for_timeout(300)
+        pg.click("#b-conf"); pg.wait_for_timeout(300)
         pg.screenshot(path=str(out / f"{name}-ombrage-defaut.png"))
-        if name == "iphone":
-            pg.click("#stats-head"); pg.wait_for_timeout(300)
-        # Ombrières par l'interrupteur de Paramètres, houppier porté à 12 m par son champ.
-        pg.click("#b-params"); pg.wait_for_timeout(300)
+        # Ombrières par l'interrupteur des espaces plantés, houppier porté à 12 m par son champ.
+        pg.click('#liste [data-id="plantes"] .nom'); pg.wait_for_timeout(300)
         pg.locator("#p-ombrieres").scroll_into_view_if_needed(); pg.click("#p-ombrieres"); pg.wait_for_timeout(700)
         r["ombrieres"] = [pg.evaluate("[params.ombrieres, layout.ombrieres.length, layout.pads.length, layout.trees.length]"), pg.evaluate(URBA)]
         pg.screenshot(path=str(out / f"{name}-ombrage-parametres.png"))
-        pg.fill("#p-canopy", "12"); pg.wait_for_timeout(900)
+        pg.click('#liste [data-id="arbres"] .nom'); pg.fill("#p-canopy", "12"); pg.wait_for_timeout(900)
         pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
-        if name == "iphone" and pg.evaluate("!document.querySelector('#params').hidden"):
-            pg.click("#b-params"); pg.wait_for_timeout(300)
+        pg.evaluate("fermerPartie()"); pg.wait_for_timeout(300)
         r["mixte"] = [pg.evaluate("layout.ombrage"), pg.evaluate(URBA)]
         pg.screenshot(path=str(out / f"{name}-ombrage-mixte.png"))
         # Par une commande, comme le ferait l'assistant ; puis annulation.

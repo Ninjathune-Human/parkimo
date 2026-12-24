@@ -18,16 +18,15 @@ with sync_playwright() as p:
         pg.wait_for_timeout(1000)
         pg.evaluate("(params.silo = true, params.silo_niveaux = 3, syncParamsUI(), solve(false), commit(), 0)"); pg.wait_for_timeout(900)
         r = {"vue": name, "sans": pg.evaluate(ETAT)}
-        # Interrupteur de Paramètres, puis deux voies par le champ.
-        pg.click("#b-params"); pg.wait_for_timeout(300)
+        # Interrupteur du contrôle d'accès, puis deux voies par le champ.
+        pg.click('#liste [data-id="controle"] .nom'); pg.wait_for_timeout(300)
         pg.locator("#p-silo_controle").scroll_into_view_if_needed(); pg.click("#p-silo_controle"); pg.wait_for_timeout(900)
         r["avec"] = pg.evaluate(ETAT)
         pg.fill("#p-silo_voies", "2"); pg.wait_for_timeout(900)
         r["deux_voies"] = pg.evaluate(ETAT)
         pg.fill("#p-silo_voies", "3"); pg.wait_for_timeout(900)
         pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
-        if pg.evaluate("!document.querySelector('#params').hidden"):
-            pg.click("#b-params"); pg.wait_for_timeout(300)
+        pg.evaluate("fermerPartie()"); pg.wait_for_timeout(300)
         # Cadrage sur le dispositif, au rez puis à l'étage courant.
         pg.evaluate("(() => { const c = layout.ouvrage.controle, q = c.voies[1].q, x = (q[0][0] + q[2][0]) / 2, y = (q[0][1] + q[2][1]) / 2; view.s = W < 760 ? 9 : 16; view.ox = W / 2 - x * view.s; view.oy = H / 2 + y * view.s; redraw(); })()"); pg.wait_for_timeout(400)
         pg.screenshot(path=str(out / f"{name}-controle-rdc.png"))

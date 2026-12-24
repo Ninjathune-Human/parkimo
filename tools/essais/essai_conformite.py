@@ -6,7 +6,7 @@ page_path = pathlib.Path(sys.argv[1]).resolve()
 out = pathlib.Path(sys.argv[2]); out.mkdir(exist_ok=True)
 errs = []
 LIST = "[...document.querySelectorAll('#conf-body .cst')].map(r => [r.className.replace('cst','').trim(), r.querySelector('.cst-l').textContent, r.querySelector('.cst-v').textContent, r.querySelector('.cst-s').textContent])"
-HEAD = "({cache: document.querySelector('#conf-head').hidden, resume: document.querySelector('#s-conf').textContent, ouvert: !document.querySelector('#conf-body').hidden})"
+HEAD = "({cache: document.querySelector('#b-conf').hidden, resume: document.querySelector('#b-conf').textContent, ouvert: PARTIE === 'conformite'})"
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
     for name, vp in [("pc", {"width": 1440, "height": 900}), ("iphone", {"width": 390, "height": 844})]:
@@ -18,10 +18,8 @@ with sync_playwright() as p:
         pg.wait_for_function("typeof layout !== 'undefined' && layout && layout.stalls && layout.stalls.length > 0", timeout=30000)
         pg.wait_for_timeout(1200)
         r = {"vue": name, "titre": pg.title()}
-        if name == "iphone":
-            pg.click("#stats-head"); pg.wait_for_timeout(300)
         r["defaut"] = pg.evaluate(HEAD)
-        pg.click("#conf-head"); pg.wait_for_timeout(300)
+        pg.click("#b-conf"); pg.wait_for_timeout(300)
         r["defaut_liste"] = pg.evaluate(LIST)
         pg.screenshot(path=str(out / f"{name}-conf-defaut.png"))
         # Allée de 5,50 m : un écart, en tête de liste.
@@ -32,11 +30,11 @@ with sync_playwright() as p:
         pg.evaluate("(solve(true), 0)"); pg.wait_for_timeout(300)
         r["apres_calcul_rapide"] = pg.evaluate(HEAD)["resume"]
         if name == "pc":
-            # Programme privatif par la commande de Paramètres.
-            pg.click("#b-params"); pg.wait_for_timeout(300)
+            # Programme privatif par la commande du programme.
+            pg.click('#liste [data-id="programme"] .nom'); pg.wait_for_timeout(300)
             pg.click("#prog-seg [data-g=privatif]"); pg.wait_for_timeout(600)
             r["privatif"] = [pg.evaluate("params.programme"), pg.evaluate(HEAD)["resume"], [x[1] for x in pg.evaluate(LIST)]]
-            pg.screenshot(path=str(out / "pc-params-programme.png"))
+            pg.screenshot(path=str(out / "pc-programme.png"))
             pg.click("#prog-seg [data-g=public]"); pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
         # Silo à trois niveaux.
         pg.evaluate("(params.aisle = 6, params.silo = true, params.silo_niveaux = 3, syncParamsUI(), solve(false), 0)"); pg.wait_for_timeout(800)
