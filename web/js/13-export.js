@@ -6,6 +6,7 @@ const DXF_LAYERS = {
   places: ["PRJ_PLACES", "PRJ_PLACES_PMR", "PRJ_PLACES_IRVE", "PRJ_PLACES_IRVE_EQ"], pvoirie: ["PRJ_VOIRIE", "PRJ_RAMPES"], girations: ["PRJ_GIRATIONS"], noyaux: ["PRJ_NOYAUX"], structure: ["STR_DALLE", "STR_POUTRES", "STR_POTEAUX", "STR_AXES", "STR_REPERES"], sens: ["PRJ_SIGNALISATION"], ilots: ["PRJ_ILOTS", "PRJ_NOUES"],
   vehicules: ["HAB_VEHICULES"], arbres: ["HAB_ARBRES"],
   pbati: ["PRJ_BATIMENTS", "PRJ_ESPACES_VERTS", "PRJ_BASSIN_TALUS_HAUT", "PRJ_BASSIN_TALUS_BAS"], servitudes: ["PRJ_SERVITUDES"], recul: ["PRJ_RECUL"],
+  courbes: ["TER_COURBES", "TER_COURBES_MAITRESSES", "TER_ALTITUDES"],
   ovoirie: ["OCC_VOIRIE"], bati: ["OCC_BATI"], vegetation: ["OCC_VEGETATION"],
   parcelles: ["CAD_PARCELLES"], numeros: ["CAD_NUMEROS"], feuilles: ["CAD_FEUILLES"], communes: ["CAD_COMMUNES"],
   girroues: ["GIR_TRAJECTOIRE", "GIR_ROUES"], girenv: ["GIR_CARROSSERIE", "GIR_VEHICULE"], girmarge: ["GIR_MARGE"], girconf: ["GIR_CONFLITS"],
@@ -52,6 +53,7 @@ async function exportDxf() {
     const f2 = (f, label) => ({ polys: f.polys, label: label || null, lp: f.lp || null });
     input.georef = { o: basemap.O, k: basemap.k };
     input.date = basemap.date;
+    input.relief = basemap.relief;
     input.cadastre = {
       emprise: [r.x0, r.y0, r.x1, r.y1],
       parcelles: L.parcelles.map((f) => f2(f, f.p.numero ? String(+f.p.numero) : null)),

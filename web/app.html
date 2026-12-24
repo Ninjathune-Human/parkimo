@@ -81,6 +81,7 @@ __STYLE__
         <div class="row" id="r-plancher" hidden><span class="k">Plancher</span><span class="v" id="s-plancher"></span></div>
         <div class="row"><span class="k" id="k-eff">Enrobé par place</span><span class="v" id="s-eff"></span></div>
         <div class="row"><span class="k">Parcelle</span><span class="v" id="s-parcel"></span></div>
+        <div class="row" id="r-pente" hidden><span class="k">Pente du terrain</span><span class="v" id="s-pente"></span></div>
         <div class="row"><span class="k">Espaces verts</span><span class="v" id="s-green"></span></div>
         <div class="row"><span class="k">Orientation des rangées</span><span class="v" id="s-angle"></span></div>
         <button class="row" id="conf-head" aria-expanded="false" aria-controls="conf-body" hidden><span class="k">Conformité</span><span class="v" id="s-conf"></span><span class="chev" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
@@ -119,6 +120,11 @@ __STYLE__
           <label class="lrow"><span><span class="sws"><i class="sw round" style="background:var(--ok)"></i><i class="sw round" style="background:var(--warn)"></i><i class="sw round" style="background:var(--bad)"></i></span>Verdicts des places</span><input type="checkbox" class="switch" role="switch" data-lay="girplaces"></label>
         </div>
         <div id="lay-base" hidden>
+          <div class="couche" id="lay-relief" hidden>
+            <div class="eyebrow">Relief</div>
+          <label class="lrow" id="lay-courbes"><span><i class="ln" style="--c:var(--courbe)"></i>Courbes de niveau</span><input type="checkbox" class="switch" role="switch" data-lay="courbes"></label>
+          <label class="lrow"><span><i class="sw" style="background:color-mix(in srgb, var(--bad) 28%, transparent);box-shadow:inset 0 0 0 1.5px var(--bad)"></i>Places trop en pente</span><input type="checkbox" class="switch" role="switch" data-lay="pentes"></label>
+          </div>
           <div class="couche">
             <div class="eyebrow">Occupation du sol</div>
           <label class="lrow"><span><i class="sw" style="background:var(--occ-voirie)"></i>Voirie (non cadastrée)</span><input type="checkbox" class="switch" role="switch" data-lay="ovoirie"></label>

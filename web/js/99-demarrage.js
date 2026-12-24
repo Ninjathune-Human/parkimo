@@ -30,4 +30,5 @@ else window.addEventListener("resize", () => relayout());
   catch (e) { $("#boot").textContent = "Le moteur n'a pas pu démarrer dans ce navigateur : " + e.message; return; }
   if (basemap && basemap.occ === undefined) { computeOccupation(); saveBasemap(); }
   solve(false); commit();
+  if (basemap && basemap.relief === undefined) loadRelief();
 })();
