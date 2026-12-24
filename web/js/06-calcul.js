@@ -7,12 +7,16 @@ function solve(quick) {
   try { layout = Engine.solve(engineInput(quick)); } catch (e) { layout = { error: String(e) }; }
   lastMs = performance.now() - t0;
   if (!quick && layout && !layout.error) lastAngle = layout.angle;
+  // Parc en pente : l'accès posé loin de toute route est ramené par le moteur sur celle du haut.
+  const ac = !quick && layout && layout.pente && layout.pente.acces, en = site.entries[0];
+  if (ac && !(en && en.edge < site.parcel.length && Math.sqrt(dist2(entryPoint(en), ac)) < 1)) { const e = nearEdge(ac); site.entries[0] = { edge: e.i, t: Math.max(0.02, Math.min(0.98, e.t)) }; }
   // Repères du squelette recalés par le moteur sur le milieu de leur voie (une voie resserrée se décale).
   const ln = !quick && layout && layout.circulation && layout.circulation.lanes;
   if (ln && site.lanes && ln.length === site.lanes.length) site.lanes = ln;
   if (!quick) { placesReset(); girRun(); refine(); }
   if (sel && sel.type === "slab") { if (!(layout && layout.ouvrage)) sel = null; updateSelbar(); }
-  updateStats(quick); updateNiv(); redraw();
+  updateStats(quick); updateNiv(); updateCoupe(); redraw();
+  if (!quick) loadAbords();
 }
 // Places au sortir des virages : le contrôle (recherche de giration, quelques secondes) tourne en
 // arrière-plan, sur un Web Worker à part de ceux du test des places ; le plan affiché tout de suite
@@ -21,7 +25,7 @@ function solve(quick) {
 let refineRev = 0, refining = false;
 function refine() {
   const rev = ++refineRev;
-  if (refining || !layout || layout.error || !layout.stalls.length) return;
+  if (refining || !layout || layout.error || !layout.stalls.length || layout.pente) return;
   refining = true;
   workerCall("solve_json", engineInput(false, true), POOL).then((out) => {
     if (rev !== refineRev || !out || out.error || !layout || layout.error || out.stalls.length === layout.stalls.length) return;
@@ -67,9 +71,9 @@ function updateStats(quick) {
     $("#engine").textContent = "";
     return;
   }
-  $("#s-total").textContent = fmtInt(m.stalls); updateCost();
+  $("#s-total").textContent = fmtInt(m.stalls); updateCost(); updatePente();
   const ov = layout.ouvrage;
-  $("#r-dalle").hidden = !ov; $("#lay-structure").hidden = !ov; $("#k-eff").textContent = ov ? "Dalle par place" : "Enrobé par place";
+  $("#r-dalle").hidden = !ov; $("#lay-structure").hidden = !ov; $("#k-eff").textContent = ov ? "Dalle par place" : layout.pente ? "Plancher par place" : "Enrobé par place";
   // Tours hors de la dalle : longueur de la dalle seule (l'emprise les comprend).
   if (ov) $("#s-dalle").textContent = `${fmt1(ov.largeur)} × ${fmt1(Math.hypot(ov.dalle[1][0] - ov.dalle[0][0], ov.dalle[1][1] - ov.dalle[0][1]))} m · ${ov.modules}${ov.demi_module ? ",5" : ""} module${ov.modules + (ov.demi_module ? 0.5 : 0) >= 2 ? "s" : ""}`;
   $("#r-trame").hidden = !ov; if (ov) $("#s-trame").textContent = `${DENSITE[params.silo_densite]} · portée ${fmt1(ov.portee)} m`;

@@ -51,6 +51,17 @@ fn regler_change_un_reglage() {
     assert_eq!((&p["params"]["angle"], &p["params"]["silo"]), (&Value::Null, &json!(true)));
 }
 
+/// Choisir un type d'étude quitte l'autre.
+#[test]
+fn un_seul_type_d_etude_a_la_fois() {
+    let types = |cles: &[&str]| {
+        let p = apres(json!(cles.iter().map(|c| json!({ "op": "regler", "cle": c, "valeur": true })).collect::<Vec<_>>()));
+        (p["params"]["silo"] == json!(true), p["params"]["pente"] == json!(true))
+    };
+    assert_eq!(types(&["silo", "pente"]), (false, true));
+    assert_eq!(types(&["pente", "silo"]), (true, false));
+}
+
 #[test]
 fn regler_refuse_une_valeur_hors_du_domaine_du_reglage() {
     for (cle, valeur) in [

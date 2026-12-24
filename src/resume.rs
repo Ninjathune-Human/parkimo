@@ -18,6 +18,7 @@ pub struct PlanVu {
     pub warnings: Vec<String>,
     pub angle: f64,
     pub ouvrage: Option<Value>,
+    pub pente: Option<Value>,
 }
 
 impl From<&Layout> for PlanVu {
@@ -28,6 +29,7 @@ impl From<&Layout> for PlanVu {
             warnings: lay.warnings.clone(),
             angle: lay.angle,
             ouvrage: lay.ouvrage.as_ref().and_then(|o| serde_json::to_value(o).ok()),
+            pente: lay.pente.as_ref().and_then(|o| serde_json::to_value(o).ok()),
         }
     }
 }
@@ -142,6 +144,22 @@ pub fn resume(projet: &Projet, plan: &PlanVu) -> Value {
             "hauteur_etage": o["hauteur_etage"],
             "distance_max_a_un_escalier": ev.get("distance_max").cloned().unwrap_or(Value::Null),
             "places_trop_loin_d_un_escalier": ev.get("hors").cloned().unwrap_or(Value::Null),
+        });
+    }
+    if let Some(o) = &plan.pente {
+        let niveaux: Vec<Value> = liste(o, "niveaux").iter().map(|n| json!({ "nom": n["nom"], "places": num(n["places"].get(1)) - num(n["places"].get(0)) })).collect();
+        r["pente"] = json!({
+            "parti": o["parti"],
+            "partis_etudies": o["partis"],
+            "niveaux": niveaux,
+            "longueur": o["longueur"],
+            "hauteur_a_l_egout": o["hauteur"],
+            "hauteur_frontale": o["hauteur_frontale"],
+            "mur_sous_la_route": o["mur"],
+            "terre_m3": { "creusee": o["deblai"], "remise": o["remblai"] },
+            "rampe": o.get("rampe").filter(|r| r.is_object()).map(|r| json!({ "pente": r["pente"], "longueur": r["longueur"] })),
+            "route": { "existante": o["route"][0], "demandee": o["route"][1] },
+            "emprises_hors_de_l_etude": o["emprises"],
         });
     }
     r

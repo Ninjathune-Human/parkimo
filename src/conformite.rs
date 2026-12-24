@@ -6,6 +6,7 @@ use crate::model::{Layout, Programme, Site, P2};
 use crate::normes::{accessibilite, irve, nf, ps, urbanisme, Val};
 use crate::ouvrage::plateau::Densite;
 use crate::ouvrage::{Ouvrage, OuvrageOut};
+use crate::pente::{evacuation, Pente, PenteOut, ECART_MAX};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,12 +93,16 @@ pub fn controler(site: &Site, lay: &Layout) -> Vec<Constat> {
         return out;
     }
     let ouvrage = lay.ouvrage.as_ref().zip(site.ouvrage.as_ref());
+    let pente = lay.pente.as_ref().zip(site.pente.as_ref());
     if p.programme == Programme::Public {
-        dimensions(&mut out, site, lay, ouvrage.is_some());
+        dimensions(&mut out, site, lay, ouvrage.is_some() || pente.is_some());
         places_adaptees(&mut out, site, lay);
         terrain(&mut out, lay);
         if let Some((o, reglages)) = ouvrage {
             structure(&mut out, site, o, reglages);
+        }
+        if let Some((o, _)) = pente {
+            plateaux(&mut out, site, o);
         }
     } else {
         out.push(info(
@@ -108,11 +113,89 @@ pub fn controler(site: &Site, lay: &Layout) -> Vec<Constat> {
         ));
     }
     recharge(&mut out, lay);
-    match ouvrage {
-        Some((o, _)) => sous_la_dalle(&mut out, site, o),
-        None => parc_exterieur(&mut out, lay),
+    match (ouvrage, pente) {
+        (Some((o, _)), _) => sous_la_dalle(&mut out, site, o),
+        (_, Some((o, reglages))) => projet(&mut out, o, reglages, places),
+        _ => parc_exterieur(&mut out, lay),
     }
     out
+}
+
+const POUR_CENT: &str = "%";
+
+/// Parc en pente : voies, pente des plateaux, rampe, hauteur libre et évacuation du niveau bas.
+fn plateaux(out: &mut Vec<Constat>, site: &Site, o: &PenteOut) {
+    let pct = |v: Val| Val { unite: POUR_CENT, ..v };
+    let desservies = o.niveaux.iter().filter(|n| !n.voies.is_empty()).map(|n| n.places[1] - n.places[0]).max();
+    if let Some((n, d)) = desservies.zip(nf::dims_angle(90.0)) {
+        let source = metres("NF P 91-100, § 3.1.2");
+        out.push(chiffre("nf.allee.double_sens", "Allée à double sens", source, site.params.aisle, nf::allee_double_sens(d.allee, n), true));
+    }
+    let devers = accessibilite::PMR_DEVERS_MAX;
+    out.push(chiffre("acc.pmr.pente", "Pente des places adaptées", pct(devers), 100.0 * o.devers, 100.0 * devers.v, false));
+    if o.niveaux.len() < 2 {
+        return;
+    }
+    let libre = nf::HAUTEUR_LIBRE;
+    out.push(chiffre("nf.hauteur", "Hauteur libre au niveau bas", libre, o.etage - o.niveaux[0].poutre, libre.v, true));
+    let max = nf::PENTE_RAMPE_MAX;
+    out.push(match &o.rampe {
+        Some(r) => chiffre("nf.rampe.pente", "Pente de la rampe", pct(max), 100.0 * r.pente, 100.0 * max.v, false),
+        None => Constat { statut: Statut::Ecart, ..info("nf.rampe.pente", "Rampe", max.source, "Aucune rampe ne passe entre la route et le niveau bas") },
+    });
+    if o.couvertes as f64 <= ps::SEUIL_COUVERTES.v {
+        out.push(info("ps.couvert", "Places couvertes", ps::SEUIL_COUVERTES.source, &format!("{} places couvertes : hors du type PS jusqu'à 10", o.couvertes)));
+        return;
+    }
+    let (distance, limite) = evacuation(o);
+    out.push(chiffre("ps.evacuation", "Distance à une issue du niveau bas", metres(ps::DISTANCE_DEUX_ISSUES.source), distance, limite, false));
+    let moitie = ps::PSLV_OUVERTURE_FACADES;
+    let mut c = chiffre("ps.ventile", "Ouverture des pignons du niveau bas", pct(moitie), 100.0 * o.ouvertures[0].min(o.ouvertures[1]), 100.0 * moitie.v, true);
+    if !o.ventile {
+        c.statut = Statut::Info;
+        c.detail = "Parc couvert qui n'est pas largement ventilé : désenfumage à étudier (PS 18)".into();
+    }
+    out.push(c);
+}
+
+/// Ce que le projet se donne et ce qui l'entoure : places demandées, plan d'urbanisme, terrain, route.
+fn projet(out: &mut Vec<Constat>, o: &PenteOut, reglages: &Pente, places: usize) {
+    if reglages.places > 0 {
+        out.push(chiffre("projet.places", "Places demandées", nombre("Programme du projet"), places as f64, reglages.places as f64, true));
+    }
+    if !o.emprises.is_empty() {
+        let noms: Vec<String> = o.emprises.iter().map(|(nom, prise, tout)| format!("{nom} ({prise:.0} m² sur {tout:.0})")).collect();
+        let detail = format!("{} : propriétaire à vérifier, emprise à acquérir s'il y a lieu", noms.join(", "));
+        out.push(info("projet.emprise", "Emprise hors de l'étude", "Cadastre", &detail));
+    }
+    let plu = metres("Plan local d'urbanisme");
+    if reglages.hauteur > 0.0 {
+        let mut c = chiffre("plu.hauteur", "Hauteur à l'égout", plu, o.hauteur, reglages.hauteur, false);
+        c.detail = format!("Hauteur frontale : {} m", fr1(o.hauteur_frontale));
+        out.push(c);
+    }
+    if reglages.recul > 0.0 {
+        out.push(chiffre("plu.recul", "Recul des limites voisines", plu, o.recul, reglages.recul, true));
+    }
+    let haut = &o.niveaux[0];
+    // Un plateau reste sous 2 % : il s'écarte d'une route plus raide.
+    if o.ecart_route > 0.15 {
+        let (statut, detail) = if haut.voies.is_empty() && o.ecart_route > ECART_MAX {
+            (Statut::Ecart, "Route trop raide pour y prendre des places : son profil est à reprendre devant le parc")
+        } else {
+            (Statut::Info, "Raccord à prévoir le long de la route, de plain-pied devant l'entrée")
+        };
+        out.push(Constat { statut, mesure: Some(o.ecart_route), unite: "m".into(), ..info("projet.plain_pied", "Écart entre la route et le plateau haut", "Relief", detail) });
+    }
+    if haut.voies.is_empty() {
+        let detail = format!("{} places en bataille sur la route élargie : manœuvres à valider avec son gestionnaire", haut.places[1] - haut.places[0]);
+        out.push(info("projet.manoeuvre", "Places prises depuis la route", "Voirie", &detail));
+    }
+    let seuil = urbanisme::SEUIL_OMBRAGE;
+    if o.ciel_ouvert > seuil.v {
+        let detail = format!("Au-delà de {} m² : la moitié à l'ombre, par des ombrières sur le plateau haut ou des arbres autour, et des eaux pluviales à gérer", seuil.v);
+        out.push(Constat { mesure: Some(r3(o.ciel_ouvert)), unite: seuil.unite.into(), ..info("urba.ombrage", "Parc à ciel ouvert", seuil.source, &detail) });
+    }
 }
 
 /// Pente du terrain naturel sous les places.

@@ -3,8 +3,10 @@
 //! Le squelette (en-tête, tables, calques, types de ligne, blocs d'habillage) est produit par ezdxf
 //! (tools/dxf_template.py) ; ce module y insère les entités : LWPOLYLINE, HATCH, TEXT, INSERT.
 
+mod pente;
+
 use crate::geom::{v2, V2};
-use crate::model::{Site, P2};
+use crate::model::{Site, StallOut, P2};
 use crate::occupation::{polygon_of, polys_of, PolyRings};
 use crate::proj::{Georef, Lcc};
 use crate::region::to_poly;
@@ -254,6 +256,11 @@ impl Writer {
     /// Texte tourné de `deg` autour de son point d'insertion.
     #[allow(clippy::too_many_arguments)]
     fn text_rot(&mut self, layer: &str, x: f64, y: f64, h: f64, s: &str, centered: bool, deg: f64) {
+        self.text_aligne(layer, x, y, h, s, centered as i8, deg);
+    }
+    /// Texte qui part de son point (0), est centré dessus (1) ou s'y termine (2).
+    #[allow(clippy::too_many_arguments)]
+    fn text_aligne(&mut self, layer: &str, x: f64, y: f64, h: f64, s: &str, cale: i8, deg: f64) {
         self.head("TEXT", layer);
         self.pair(100, "AcDbText");
         self.xy(10, x, y);
@@ -263,16 +270,47 @@ impl Writer {
         if deg != 0.0 {
             self.pair(50, &num(deg));
         }
-        if centered {
-            self.pair(72, "1");
+        if cale > 0 {
+            self.pair(72, &cale.to_string());
             self.pair(11, &num(x));
             self.pair(21, &num(y));
             self.pair(31, "0.0");
         }
         self.pair(100, "AcDbText");
-        if centered {
+        if cale == 1 {
             self.pair(73, "2");
         }
+    }
+    /// File de la trame de `a` à `b`, et son repère en `a` : un cercle et son nom.
+    fn file(&mut self, a: P2, b: P2, nom: &str) {
+        let pts = self.map(&[a, b]);
+        self.lwpoly("STR_AXES", &pts, false);
+        let ((ax, ay), (bx, by)) = (pts[0], pts[1]);
+        let l = ((ax - bx).hypot(ay - by)).max(1e-9);
+        let (r, ux, uy) = (0.8, (ax - bx) / l, (ay - by) / l);
+        let (cx, cy) = (ax + ux * r, ay + uy * r);
+        let cercle: Vec<(f64, f64)> = (0..24)
+            .map(|k| {
+                let t = k as f64 * std::f64::consts::TAU / 24.0;
+                (cx + r * t.cos(), cy + r * t.sin())
+            })
+            .collect();
+        self.lwpoly("STR_REPERES", &cercle, true);
+        self.text("STR_REPERES", cx, cy, 0.6, nom, true);
+    }
+    /// Axe d'une rampe dans le sens de parcours, avec sa pointe, et son libellé au milieu.
+    fn axe_flechi(&mut self, layer: &str, axe: &[P2], txt: &str) {
+        let pts = self.map(axe);
+        self.lwpoly(layer, &pts, false);
+        let n = pts.len();
+        let ((ax, ay), (bx, by)) = (pts[n - 2], pts[n - 1]);
+        let l = ((bx - ax).hypot(by - ay)).max(1e-9);
+        let (ux, uy) = ((bx - ax) / l, (by - ay) / l);
+        let pointe = [(bx - ux * 1.2 - uy * 0.6, by - uy * 1.2 + ux * 0.6), (bx, by), (bx - ux * 1.2 + uy * 0.6, by - uy * 1.2 - ux * 0.6)];
+        self.lwpoly(layer, &pointe, false);
+        let k = (n - 1) / 2;
+        let (mx, my) = ((pts[k].0 + pts[k + 1].0) / 2.0, (pts[k].1 + pts[k + 1].1) / 2.0);
+        self.text(layer, mx, my, 0.5, txt, true);
     }
     /// Bloc inséré au point `p` du plan, tourné de `deg` et mis à l'échelle `scale` dans le repère
     /// local : l'orientation et l'échelle projetées suivent la convergence des méridiens.
@@ -385,6 +423,16 @@ fn clip_ring(ring: &[P2], r: [f64; 4]) -> Vec<(Vec<P2>, bool)> {
 
 fn inside(p: P2, r: [f64; 4]) -> bool {
     p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3]
+}
+
+/// Calque d'une place selon sa nature.
+fn place(s: &StallOut) -> &'static str {
+    match s.k {
+        1 | 3 => "PRJ_PLACES_PMR",
+        2 if s.e => "PRJ_PLACES_IRVE_EQ",
+        2 => "PRJ_PLACES_IRVE",
+        _ => "PRJ_PLACES",
+    }
 }
 
 fn quad_poly(q: &[P2; 4]) -> geo::Polygon<f64> {
@@ -608,8 +656,10 @@ pub fn export(inp: &ExportIn) -> ExportOut {
     }
 
     // Projet.
-    for p in paved_outline(&lay) {
-        w.area("PRJ_VOIRIE", &p, None);
+    if lay.pente.is_none() {
+        for p in paved_outline(&lay) {
+            w.area("PRJ_VOIRIE", &p, None);
+        }
     }
     for e in &site.exclusions {
         w.area(
@@ -652,13 +702,11 @@ pub fn export(inp: &ExportIn) -> ExportOut {
         }
         w.ring("PRJ_NOUES", q);
     }
-    for s in &lay.stalls {
-        let layer = match s.k {
-            1 | 3 => "PRJ_PLACES_PMR",
-            2 if s.e => "PRJ_PLACES_IRVE_EQ",
-            2 => "PRJ_PLACES_IRVE",
-            _ => "PRJ_PLACES",
-        };
+    if let Some(o) = &lay.pente {
+        pente::plan(&mut w, &lay, o);
+    }
+    for s in lay.stalls.iter().filter(|_| lay.pente.is_none()) {
+        let layer = place(s);
         if layer == "PRJ_PLACES_PMR" {
             let l = vec![w.map(&s.q)];
             w.hatch(layer, &l, &Fill::Solid);
@@ -677,20 +725,7 @@ pub fn export(inp: &ExportIn) -> ExportOut {
             w.ring("STR_POTEAUX", q);
         }
         for a in &o.axes {
-            let pts = w.map(&[a.a, a.b]);
-            w.lwpoly("STR_AXES", &pts, false);
-            let ((ax, ay), (bx, by)) = (pts[0], pts[1]);
-            let l = ((ax - bx).hypot(ay - by)).max(1e-9);
-            let (r, ux, uy) = (0.8, (ax - bx) / l, (ay - by) / l);
-            let (cx, cy) = (ax + ux * r, ay + uy * r);
-            let cercle: Vec<(f64, f64)> = (0..24)
-                .map(|k| {
-                    let t = k as f64 * std::f64::consts::TAU / 24.0;
-                    (cx + r * t.cos(), cy + r * t.sin())
-                })
-                .collect();
-            w.lwpoly("STR_REPERES", &cercle, true);
-            w.text("STR_REPERES", cx, cy, 0.6, &a.nom, true);
+            w.file(a.a, a.b, &a.nom);
         }
     }
     // Rampes : voie, axe dans le sens de parcours avec sa pointe, pente au milieu.
@@ -703,14 +738,6 @@ pub fn export(inp: &ExportIn) -> ExportOut {
             if !r.trou.is_empty() {
                 w.ring("PRJ_RAMPES", &r.trou);
             }
-            let pts = w.map(&r.axe);
-            w.lwpoly("PRJ_RAMPES", &pts, false);
-            let n = pts.len();
-            let ((ax, ay), (bx, by)) = (pts[n - 2], pts[n - 1]);
-            let l = ((bx - ax).hypot(by - ay)).max(1e-9);
-            let (ux, uy) = ((bx - ax) / l, (by - ay) / l);
-            let pointe = [(bx - ux * 1.2 - uy * 0.6, by - uy * 1.2 + ux * 0.6), (bx, by), (bx - ux * 1.2 + uy * 0.6, by - uy * 1.2 - ux * 0.6)];
-            w.lwpoly("PRJ_RAMPES", &pointe, false);
             let quoi = match r.forme.as_str() {
                 "u" => "Demi-rampe",
                 "virage" => "Demi-tour",
@@ -720,9 +747,7 @@ pub fn export(inp: &ExportIn) -> ExportOut {
             };
             let pc = if r.forme == "droite" { format!("{}", (r.pente * 100.0).round()) } else { format!("{:.1}", r.pente * 100.0).replace('.', ",") };
             let txt = if r.forme == "virage" { quoi.to_string() } else { format!("{quoi} {pc} %") };
-            let k = (n - 1) / 2;
-            let (mx, my) = ((pts[k].0 + pts[k + 1].0) / 2.0, (pts[k].1 + pts[k + 1].1) / 2.0);
-            w.text("PRJ_RAMPES", mx, my, 0.5, &txt, true);
+            w.axe_flechi("PRJ_RAMPES", &r.axe, &txt);
         }
         // Épures de giration : contour de la bande balayée, trajectoire.
         for gi in &o.girations {
@@ -860,6 +885,9 @@ pub fn export(inp: &ExportIn) -> ExportOut {
         ));
     }
     let (ix, iy) = (w.lo.0, w.lo.1);
+    if let Some(o) = &lay.pente {
+        pente::coupes(&mut w, o);
+    }
     if ix.is_finite() && ix < f64::MAX {
         for (i, line) in info.iter().enumerate() {
             w.text("INFO", ix, iy - 4.0 - 3.5 * i as f64, 2.0, line, false);

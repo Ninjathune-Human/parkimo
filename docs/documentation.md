@@ -146,7 +146,9 @@ Bouton **Exporter** : fichier DXF AutoCAD 2010 (texte UTF-8), unités en mètres
 
 | Couche | Calques AutoCAD |
 |---|---|
-| Projet | `PRJ_PARCELLE`, `PRJ_RECUL`, `PRJ_VOIRIE`, `PRJ_SIGNALISATION`, `PRJ_RAMPES`, `PRJ_GIRATIONS`, `PRJ_NOYAUX`, `PRJ_PLACES`, `PRJ_PLACES_PMR`, `PRJ_PLACES_IRVE`, `PRJ_PLACES_IRVE_EQ`, `PRJ_ILOTS`, `PRJ_NOUES`, `PRJ_BATIMENTS`, `PRJ_ESPACES_VERTS`, `PRJ_BASSIN_TALUS_HAUT`, `PRJ_BASSIN_TALUS_BAS`, `PRJ_SERVITUDES` |
+| Projet | `PRJ_PARCELLE`, `PRJ_RECUL`, `PRJ_VOIRIE`, `PRJ_SIGNALISATION`, `PRJ_RAMPES`, `PRJ_GIRATIONS`, `PRJ_NOYAUX`, `PRJ_PLACES`, `PRJ_PLACES_PMR`, `PRJ_PLACES_IRVE`, `PRJ_PLACES_IRVE_EQ`, `PRJ_VOIRIE_BAS`, `PRJ_PLACES_BAS`, `PRJ_PLACES_IRVE_BAS`, `PRJ_PLACES_IRVE_EQ_BAS`, `PRJ_ILOTS`, `PRJ_NOUES`, `PRJ_BATIMENTS`, `PRJ_ESPACES_VERTS`, `PRJ_BASSIN_TALUS_HAUT`, `PRJ_BASSIN_TALUS_BAS`, `PRJ_SERVITUDES` |
+| Structure | `STR_DALLE`, `STR_DALLE_BAS`, `STR_MUR`, `STR_POUTRES`, `STR_POTEAUX`, `STR_AXES`, `STR_REPERES` |
+| Coupes | `COU_TERRAIN`, `COU_NATUREL`, `COU_OUVRAGE`, `COU_COTES` |
 | Habillage | `HAB_VEHICULES`, `HAB_ARBRES` |
 | Relief | `TER_COURBES`, `TER_COURBES_MAITRESSES`, `TER_ALTITUDES` |
 | Occupation du sol | `OCC_VOIRIE`, `OCC_BATI`, `OCC_VEGETATION` |
@@ -191,6 +193,29 @@ Menu **Paramètres**, « Type d'étude » : Surface ou **Silo**. Le lot 1 dessin
 - **DXF** : calques `STR_DALLE`, `STR_POUTRES`, `STR_POTEAUX`, `STR_AXES`, `STR_REPERES`.
 - **Maquette IFC** (menu Exporter, « Télécharger la maquette IFC ») : IFC4 (ISO 16739-1:2018), écrite par le moteur Rust. Structure spatiale Projet / Site / Bâtiment / Niveau ; `IfcSlab` (dalle et toiture), `IfcColumn`, `IfcBeam`, `IfcSpace` PARKING pour chaque place et chaque allée (`Pset_SpaceParking`), `IfcGrid` de la trame ; types partagés nommés par produit (`PKM_Plancher_DAP_NSC27+5`, `PKM_Poteau_Acier_17x18`, `PKM_Poteau_BA_30x60`…) et propriétés `PKM_Stationnement`. Identifiants stables d'un export à l'autre (dérivés du repère de chaque élément). Géoréférencement `IfcMapConversion` en Lambert-93 ou CC quand le site est sur fond de carte. Contrôle : `python3 tools/check_ifc.py fichier.ifc` (ifcopenshell, règles EXPRESS). Import Revit non encore vérifié.
 
+## Parc en pente
+
+Type d'étude **Pente** (Paramètres, ou `?type=pente`) : un parc en plateaux au bord d'une route, sur un versant. Il lui faut le fond de carte IGN : relief, et tronçons de route et bâtiments de la BD TOPO.
+
+Le calcul part de la coupe. Une file de places est posée contre la route, élargie à la largeur demandée ; les plateaux, les poteaux, la rampe, le mur et la terre en découlent. Quatre partis sont étudiés côte à côte :
+
+| Parti | Plateau haut | Plateau bas |
+|---|---|---|
+| Deux plateaux | rangée, voie, rangée | rangée, voie, rangée |
+| Balcon et terrasse | une rangée prise depuis la route | rangée, voie, rangée |
+| Balcon et file | une rangée prise depuis la route | rangée, voie |
+| Un plateau | rangée, voie, rangée | |
+
+- **Position** : la file glisse le long de la route et tourne de 15° au plus. Chaque position est jugée sur la terre, le mur, les poteaux, la longueur et la pente de la rampe, la route à élargir, la hauteur. Avec un nombre de places demandé, la file la plus courte qui le tient ; sinon la plus longue, tant qu'une place de plus ne coûte pas trop. Le parti conseillé est celui qui passe avec le moins de plancher, ou celui qui a le plus de places.
+- **Plateau haut** : de plain-pied avec la route, ramenée à une droite ; sa pente reste sous 2 % en tout sens pour les places adaptées, qui y sont toutes. Devant une route plus raide il s'en écarte : au-delà de 0,30 m, les rangées prises depuis la route sont écartées. La recharge y est placée d'abord, à l'air libre.
+- **Rampe** (NF P 91-100, § 3.3 et 3.4) : double sens, au bout du parc, virage de 8,50 m de rayon, 5 % sur 4 m au débouché, 18 % au plus, raccords de 10 et 15 m, trottoir de 0,90 m qui tient lieu d'escalier (PS 13). Elle ne traverse ni voisin ni bâtiment ; l'autre issue est un escalier au bout opposé.
+- **Hauteur** : celle à l'égout se mesure du plateau au sol fini, à l'aplomb de la façade. Si une limite est donnée et que le plateau haut est en retrait, le niveau bas descend de ce qu'il faut, tant que la rampe suit. Le recul des limites voisines est nul par défaut.
+- **Terrain** : une bande cadastrée étroite entre la parcelle et la route ne barre pas l'accès ; le constat « Emprise hors de l'étude » nomme les parcelles touchées et la surface prise.
+- **Coupe** : au droit de chaque portique, dessinée par le moteur ; l'écran et l'export AutoCAD montrent la même.
+- **Export DXF** : chaque place à son altitude, niveau bas sur les calques au suffixe `_BAS`, mur sur `STR_MUR`, portiques numérotés, et une coupe par portique à droite du plan (`COU_*`). Le tableur donne les partis, l'ouvrage et les portiques. Pas de maquette IFC ni d'estimation pour ce type.
+
+Hypothèses d'esquisse, à remplacer par celles du bureau d'études : dalle de 0,20 m, poutres au 1/22 de la portée (0,40 m au moins), poteaux de 0,40 m, joint de dilatation tous les 25 m au plus, fouille de 0,15 m sous les poutres, fondations non dimensionnées.
+
 ## Valeurs par défaut
 
 | Paramètre | Valeur | Source |
@@ -222,11 +247,13 @@ src/planted.rs    espaces plantés, arrondis en bordure de chaussée
 src/occupation.rs occupation du sol : voirie, bâti, végétation
 src/relief.rs     relief : altitudes, courbes de niveau, pente du terrain sous les places
 src/proj.rs       projections Lambert-93 et CC (RGF93, GRS80)
-src/dxf.rs        export DXF AutoCAD 2010 géoréférencé
+src/dxf.rs        export DXF AutoCAD 2010 géoréférencé ; dxf/pente.rs : plan par niveau et coupes du parc en pente
 src/giration/     simulateur de giration : véhicule (vehicle.rs), cinématique (kinematics.rs), bordures, murs et
                   limites (scene.rs), suivi de trajectoire (epure.rs), traces, enveloppes et conflits (sweep.rs),
                   A* hybride (planner.rs), test des places (places.rs), trait libre (sketch.rs), contrat JSON (api.rs)
 src/ouvrage/      parking en ouvrage : normes sourcées, plateau et densité de trame, systèmes constructifs, modèle BIM, écriture IFC4
+src/pente/        parc en pente : lieu (terrain, route, limites), recherche de la position, parc (places, rampe, structure,
+                  terre, hauteur), coupe
 src/dxf_template.dxf squelette AutoCAD (calques, types de ligne, blocs d'habillage)
 src/symbols.json  symboles d'habillage (véhicules, arbres) et flèche au sol, partagés par l'interface et l'export
 src/normes.rs     référentiel de règles commun : chaque valeur avec son unité et sa source
@@ -251,13 +278,15 @@ tests/ouvrage.rs  plateaux sans chevauchement ni poteau dans les allées (trois 
 tools/check_ifc.py validation d'un fichier IFC (ifcopenshell)
 tests/conformite.rs constats de conformité, surface et ouvrage
 tests/relief.rs   altitudes, courbes sur des terrains connus (versant, butte, col), limites de pente
+tests/pente.rs    parc en pente sur un versant connu : partis, rampe, terre vérifiée à la main, hauteur, recul, bande
+                  cadastrée, coupes, export AutoCAD
 tests/projet.rs   projet : même entrée du moteur et même nombre de places que l'interface (tests/fixtures/projets.json)
 tests/commandes.rs commandes : effets, refus, transaction, catalogue
 tests/resume.rs   résumé : rangs des objets, bilan et constats du plan, plan passé par l'interface
 web/app.html      squelette de la page (panneaux, menus)
 web/style.css     styles
 web/js/           scripts, assemblés dans l'ordre de leur numéro (moteur, données, historique, vue, rendu, calcul,
-                  interaction, menus, paramètres, habillage, carte IGN, giration, export, nouveau projet, assistant, niveaux, relief, démarrage)
+                  interaction, menus, paramètres, habillage, carte IGN, giration, export, nouveau projet, assistant, niveaux, relief, pente, démarrage)
 tools/page.py     source de la page : squelette, styles et scripts réunis
 tools/bundle.py   assemble dist/index.html avec le moteur embarqué
 tools/essais/     essais de la page dans Chrome : page locale (interface courante, moteur de la dernière page

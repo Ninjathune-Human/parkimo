@@ -3,7 +3,7 @@
 // ============================================================================
 // Calque de l'interface → calques AutoCAD correspondants.
 const DXF_LAYERS = {
-  places: ["PRJ_PLACES", "PRJ_PLACES_PMR", "PRJ_PLACES_IRVE", "PRJ_PLACES_IRVE_EQ"], pvoirie: ["PRJ_VOIRIE", "PRJ_RAMPES"], girations: ["PRJ_GIRATIONS"], noyaux: ["PRJ_NOYAUX"], structure: ["STR_DALLE", "STR_POUTRES", "STR_POTEAUX", "STR_AXES", "STR_REPERES"], sens: ["PRJ_SIGNALISATION"], ilots: ["PRJ_ILOTS", "PRJ_NOUES"],
+  places: ["PRJ_PLACES", "PRJ_PLACES_PMR", "PRJ_PLACES_IRVE", "PRJ_PLACES_IRVE_EQ", "PRJ_PLACES_BAS", "PRJ_PLACES_IRVE_BAS", "PRJ_PLACES_IRVE_EQ_BAS"], pvoirie: ["PRJ_VOIRIE", "PRJ_VOIRIE_BAS", "PRJ_RAMPES"], girations: ["PRJ_GIRATIONS"], noyaux: ["PRJ_NOYAUX"], structure: ["STR_DALLE", "STR_DALLE_BAS", "STR_MUR", "STR_POUTRES", "STR_POTEAUX", "STR_AXES", "STR_REPERES"], sens: ["PRJ_SIGNALISATION"], ilots: ["PRJ_ILOTS", "PRJ_NOUES"],
   vehicules: ["HAB_VEHICULES"], arbres: ["HAB_ARBRES"],
   pbati: ["PRJ_BATIMENTS", "PRJ_ESPACES_VERTS", "PRJ_BASSIN_TALUS_HAUT", "PRJ_BASSIN_TALUS_BAS"], servitudes: ["PRJ_SERVITUDES"], recul: ["PRJ_RECUL"],
   courbes: ["TER_COURBES", "TER_COURBES_MAITRESSES", "TER_ALTITUDES"],
@@ -121,18 +121,26 @@ function buildXls() {
   row("Places PMR", m.pmr, `places · exigées : ${m.pmr_required}`); row("Conformité PMR", m.pmr >= m.pmr_required ? "conforme" : "non conforme");
   row("Places IRVE pré-équipées", m.irve, `places · exigées : ${m.irve_required}`); row("Conformité IRVE pré-équipement", m.irve >= m.irve_required ? "conforme" : "non conforme");
   row("Places IRVE équipées (bornes)", m.irve_equipped, `places · exigées : ${m.irve_equipped_required}`); row("Conformité IRVE bornes", m.irve_equipped >= m.irve_equipped_required ? "conforme" : "non conforme");
-  row("Places en bordure", m.perimeter_stalls, "places"); row("Places au cœur", m.interior_stalls, "places");
-  row("Part en bordure", pct(m.perimeter_stalls, n), "%", "P"); row("Part PMR", pct(m.pmr, n), "%", "P"); row("Part IRVE pré-équipées", pct(m.irve, n), "%", "P"); row("Part IRVE bornes", pct(m.irve_equipped, n), "%", "P");
-  row("Arbres plantés", m.trees, "arbres"); row("Arbres pour 10 places", n ? 10 * m.trees / n : "", "arbres", "N1");
-  row("Angle des rangées", layout.angle, params.angle === null ? "° (optimisé)" : "° (imposé)", "N1");
+  const pe = layout.pente;
+  if (pe) for (const x of pe.niveaux) row(`Niveau ${x.nom.toLowerCase()}`, x.places[1] - x.places[0], "places");
+  else { row("Places en bordure", m.perimeter_stalls, "places"); row("Places au cœur", m.interior_stalls, "places"); row("Part en bordure", pct(m.perimeter_stalls, n), "%", "P"); }
+  row("Part PMR", pct(m.pmr, n), "%", "P"); row("Part IRVE pré-équipées", pct(m.irve, n), "%", "P"); row("Part IRVE bornes", pct(m.irve_equipped, n), "%", "P");
+  if (!pe) { row("Arbres plantés", m.trees, "arbres"); row("Arbres pour 10 places", n ? 10 * m.trees / n : "", "arbres", "N1"); }
+  row("Angle des rangées", layout.angle, params.angle === null || pe ? "° (optimisé)" : "° (imposé)", "N1");
   sec("Surfaces et ratios");
-  row("Surface de la parcelle", pa, "m²"); row("Surface constructible (après reculs)", m.buildable_area, "m²");
-  row("Surface de bâtiments", bat, "m²"); row("Surface enrobée", m.paved_area, "m²"); row("Surface d'espaces verts", m.green_area, "m²");
-  row("Part d'espaces verts", pct(m.green_area, pa), "% de la parcelle", "P"); row("Part enrobée", pct(m.paved_area, pa), "% de la parcelle", "P");
-  row("Enrobé par place", n ? m.m2_paved_per_stall : "", "m² / place", "N1"); row("Parcelle par place", n ? m.m2_parcel_per_stall : "", "m² / place", "N1");
-  row("Densité", n && pa ? n / (pa / 10000) : "", "places / ha", "N1"); row("Constructible par place", n ? m.buildable_area / n : "", "m² / place", "N1");
+  row("Surface de la parcelle", pa, "m²");
+  if (pe) { row("Surface de plancher", pe.surface, "m²"); row("Plancher par place", n ? pe.surface / n : "", "m² / place", "N1"); }
+  else {
+    row("Surface constructible (après reculs)", m.buildable_area, "m²"); row("Surface de bâtiments", bat, "m²"); row("Surface enrobée", m.paved_area, "m²"); row("Surface d'espaces verts", m.green_area, "m²");
+    row("Part d'espaces verts", pct(m.green_area, pa), "% de la parcelle", "P"); row("Part enrobée", pct(m.paved_area, pa), "% de la parcelle", "P");
+    row("Enrobé par place", n ? m.m2_paved_per_stall : "", "m² / place", "N1"); row("Constructible par place", n ? m.buildable_area / n : "", "m² / place", "N1");
+  }
+  row("Parcelle par place", n ? m.m2_parcel_per_stall : "", "m² / place", "N1"); row("Densité", n && pa ? n / (pa / 10000) : "", "places / ha", "N1");
+  if (pe) penteRows(pe, sec, row);
   sec("Hypothèses de calcul");
-  for (const k of PKEYS) { const lab = $(`label[for="p-${k}"]`), u = $("#p-" + k).parentElement.textContent.trim(); if (lab) row(lab.textContent, params[k], u, "N2"); }
+  // Réglages du type d'étude en cours : ceux que la page montre.
+  const propre = (k) => ["silo", "pente"].every((t) => !k.startsWith(t + "_") || typeEtude() === t) && !(pe && $("#p-" + k).closest(".hors-pente"));
+  for (const k of PKEYS.filter(propre)) { const lab = $(`label[for="p-${k}"]`), u = $("#p-" + k).parentElement.textContent.trim(); if (lab) row(lab.textContent, LIBRES.includes(k) && !params[k] ? "sans limite" : params[k], u, "N2"); }
   if (layout.ouvrage) {
     const pl = layout.ouvrage.plancher;
     const ov = layout.ouvrage;
@@ -160,13 +168,15 @@ function buildXls() {
     row("Système constructif (silo)", SYSTEMES[params.silo_systeme].nom); row("Portée de la trame (silo)", DENSITE[params.silo_densite]); row("Portée en travers", layout.ouvrage.portee, "m", "N2");
     row("Plancher", pl.libelle); if (pl.ossature) row(pl.ossature.solive ? "Solives" : "Poutres", `${pl.ossature.profil.replace("_", " ")} : ${layout.ouvrage.poutres.length}`); row("Épaisseur du plancher", pl.epaisseur, "m", "N2"); row("Retombée", pl.retombee, "m", "N2"); row("Hauteur d'étage minimale", pl.hauteur_min, "m (NF P 91-100, § 3.2)", "N2"); row("Source du plancher", pl.source);
   }
-  sec("Estimation financière (€ HT, métropole niçoise)");
-  row("Tranche du barème", `${br.a} à ${br.b} places`);
-  row("Travaux seuls : ratio mini", T[0], "€ / place"); row("Travaux seuls : ratio maxi", T[1], "€ / place");
-  row("Travaux seuls : total mini", n * T[0], "€", "E"); row("Travaux seuls : total maxi", n * T[1], "€", "E"); row("Travaux seuls : valeur centrale", n * (T[0] + T[1]) / 2, "€", "E");
-  row("Études et MOE comprises : ratio mini", E[0], "€ / place"); row("Études et MOE comprises : ratio maxi", E[1], "€ / place");
-  row("Études et MOE comprises : total mini", n * E[0], "€", "E"); row("Études et MOE comprises : total maxi", n * E[1], "€", "E"); row("Études et MOE comprises : valeur centrale", n * (E[0] + E[1]) / 2, "€", "E");
-  row("Travaux seuls (centrale) par m² de parcelle", pa ? n * (T[0] + T[1]) / 2 / pa : "", "€ / m²", "N1"); row("Travaux seuls (centrale) par m² enrobé", m.paved_area ? n * (T[0] + T[1]) / 2 / m.paved_area : "", "€ / m²", "N1");
+  if (!pe) {
+    sec("Estimation financière (€ HT, métropole niçoise)");
+    row("Tranche du barème", `${br.a} à ${br.b} places`);
+    row("Travaux seuls : ratio mini", T[0], "€ / place"); row("Travaux seuls : ratio maxi", T[1], "€ / place");
+    row("Travaux seuls : total mini", n * T[0], "€", "E"); row("Travaux seuls : total maxi", n * T[1], "€", "E"); row("Travaux seuls : valeur centrale", n * (T[0] + T[1]) / 2, "€", "E");
+    row("Études et MOE comprises : ratio mini", E[0], "€ / place"); row("Études et MOE comprises : ratio maxi", E[1], "€ / place");
+    row("Études et MOE comprises : total mini", n * E[0], "€", "E"); row("Études et MOE comprises : total maxi", n * E[1], "€", "E"); row("Études et MOE comprises : valeur centrale", n * (E[0] + E[1]) / 2, "€", "E");
+    row("Travaux seuls (centrale) par m² de parcelle", pa ? n * (T[0] + T[1]) / 2 / pa : "", "€ / m²", "N1"); row("Travaux seuls (centrale) par m² enrobé", m.paved_area ? n * (T[0] + T[1]) / 2 / m.paved_area : "", "€ / m²", "N1");
+  }
   const cell = (st, v) => v === "" || v === undefined ? `<Cell ss:StyleID="${st}"/>` : typeof v === "number" ? `<Cell ss:StyleID="${st}"><Data ss:Type="Number">${isFinite(v) ? v : 0}</Data></Cell>` : `<Cell ss:StyleID="${st}"><Data ss:Type="String">${xe(v)}</Data></Cell>`;
   const body = rows.map(([st, l, v, u]) => st === "S" ? `<Row ss:Height="24"><Cell ss:StyleID="S"><Data ss:Type="String">${xe(l)}</Data></Cell><Cell ss:StyleID="S"/><Cell ss:StyleID="S"/></Row>` : `<Row>${cell("L", l)}${cell(st, v)}${cell("U", u)}</Row>`).join("");
   const bar = '<Row>' + ["Places", "Travaux mini (€/place)", "Travaux maxi (€/place)", "Études + MOE mini (€/place)", "Études + MOE maxi (€/place)", "Tranche appliquée"].map((h) => cell("S", h)).join("") + "</Row>" +
@@ -179,7 +189,7 @@ function buildXls() {
   return `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles>${styles}</Styles>
 <Worksheet ss:Name="Synthèse"><Table>${cols([290, 170, 220])}${body}</Table></Worksheet>
-<Worksheet ss:Name="Barème"><Table>${cols([90, 140, 140, 170, 170, 120])}${bar}</Table></Worksheet></Workbook>`;
+${pe ? "" : `<Worksheet ss:Name="Barème"><Table>${cols([90, 140, 140, 170, 170, 120])}${bar}</Table></Worksheet>`}</Workbook>`;
 }
 async function exportXls() {
   if (!layout || !layout.metrics) { toast("Aucun plan calculé à exporter"); return; }

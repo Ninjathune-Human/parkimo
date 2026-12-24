@@ -48,7 +48,7 @@ function hitTest(w) {
   for (let i = 0; i < site.entries.length; i++) if (site.entries[i].edge < site.parcel.length && dist2(w, entryPoint(site.entries[i])) < h2 * 1.3) return { kind: "entry", i };
   for (let i = 0; i < site.parcel.length; i++) if (dist2(w, site.parcel[i]) < h2) return { kind: "vertex", i };
   { let hit = null; eachRing((r, P) => { for (let i = 0; i < P.length && !hit; i++) { const ref = { ...r, i }, k = kOf(ref); if (k && dist2(w, arcKnob(ref)) < h2) hit = { kind: "arc", ref, s: Math.sign(k) }; } }, true); if (hit) return hit; }
-  if (VIS.recul) for (let i = 0; i < site.parcel.length; i++) { const e = edgeInfo(i); if (e.L * view.s >= 40 && dist2(w, setbackHandle(i)) < h2) return { kind: "setback", i }; }
+  if (setbacksOn()) for (let i = 0; i < site.parcel.length; i++) { const e = edgeInfo(i); if (e.L * view.s >= 40 && dist2(w, setbackHandle(i)) < h2) return { kind: "setback", i }; }
   // Trait de la trajectoire : sélectionne le segment touché.
   if (girEditable()) { const P = site.gir.pts, nb = nearRing(P, (i) => vk(P[i]), w, true); if (nb && nb.d < h * 0.7) return { kind: "gpath", i: nb.i, t: nb.t }; }
   if (VIS.pbati) for (let i = site.buildings.length - 1; i >= 0; i--) if (pointInPoly(w, rectPoly(site.buildings[i]))) return { kind: "move", type: "building", i };

@@ -1,7 +1,9 @@
 // ============================================================================
 // Paramètres.
 // ============================================================================
-const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_pente", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_voies"];
+const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_pente", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_route", "pente_portee", "pente_travee"];
+// Champs laissés vides quand le réglage est à zéro : pas de limite.
+const LIBRES = ["pente_places", "pente_hauteur"];
 // Densité de la trame du silo : libellés du bilan et du tableur.
 const DENSITE = { longue: "Longue", moyenne: "Moyenne", courte: "Courte" };
 const IMPLANTATION = { rangee: "En rangée", pignon: "En pignon", demi: "Demi-niveaux", helice: "Hélice", helice_ext: "Hélices hors dalle", helice_double: "Hélice à double sens", helice_centre: "Double sens au centre", helice_anneau: "Double sens en anneau", helice_facade: "Double sens en façade", inclines: "Plateaux inclinés" };
@@ -41,6 +43,7 @@ function updateCost() {
   if (!n) { for (const id of ["#c-mid", "#c-tr", "#c-tt", "#c-er", "#c-et"]) $(id).textContent = "–"; $("#c-midlabel").textContent = ""; $("#c-note").textContent = "Aucun plan calculé."; return; }
   // Tranche : la plus basse qui contient n (à 50 places exactement, la tranche 20-50) ; hors barème, tranche extrême.
   let i = BAREME.findIndex((r) => n <= r.b); if (i < 0) i = BAREME.length - 1;
+  if (layout.pente) { for (const id of ["#c-mid", "#c-tr", "#c-tt", "#c-er", "#c-et"]) $(id).textContent = "–"; $("#c-midlabel").textContent = ""; $("#c-note").textContent = "Le barème vaut pour un parc de surface : il ne chiffre pas un parc en pente, sur poteaux et avec un mur de soutènement."; return; }
   const r = BAREME[i], T = ord(r.t), E = ord(r.e), tot = (x) => [n * x[0], n * x[1]];
   $("#c-bar").querySelectorAll("tr[data-i]").forEach((tr) => tr.classList.toggle("cur", +tr.dataset.i === i));
   const tt = tot(T), et = tot(E);
@@ -57,10 +60,11 @@ function updateSlantNote() {
     : `Places perpendiculaires : allée réglée dans Paramètres (${fmt1(params.aisle).replace(/,0$/, "")} m ; Neufert p. 272 : ${layout && layout.neufert_aisle ? fmt1(layout.neufert_aisle).replace(/,0$/, "") : "–"} m pour des places de ${fmt1(params.stall_w).replace(/,0$/, "")} m).`;
 }
 function syncParamsUI() {
-  for (const k of PKEYS) $("#p-" + k).value = String(params[k]).replace(".", ",");
-  for (const b of $("#t-seg").children) b.setAttribute("aria-pressed", String((b.dataset.t === "silo") === !!params.silo));
+  for (const k of PKEYS) $("#p-" + k).value = LIBRES.includes(k) && !params[k] ? "" : String(params[k]).replace(".", ",");
+  for (const b of $("#t-seg").children) b.setAttribute("aria-pressed", String(b.dataset.t === typeEtude()));
+  $("#pente-fields").hidden = !params.pente; $("#p-pente_batis").checked = params.pente_batis !== false; document.body.classList.toggle("pente", !!params.pente);
   for (const b of $("#prog-seg").children) b.setAttribute("aria-pressed", String(b.dataset.g === params.programme));
-  $("#silo-fields").hidden = !params.silo; $("#p-silo_rives").checked = !!params.silo_rives; $("#p-ombrieres").checked = !!params.ombrieres;
+  $("#silo-fields").hidden = typeEtude() !== "silo"; $("#p-silo_rives").checked = !!params.silo_rives; $("#p-ombrieres").checked = !!params.ombrieres;
   $("#p-silo_controle").checked = !!params.silo_controle; $("#voies-field").hidden = !params.silo_controle;
   for (const b of $("#sy-seg").children) b.setAttribute("aria-pressed", String(b.dataset.s === params.silo_systeme));
   for (const b of $("#d-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.d === params.silo_densite)); b.disabled = !!SYSTEMES[params.silo_systeme].densite && b.dataset.d !== SYSTEMES[params.silo_systeme].densite; }
@@ -73,9 +77,10 @@ function syncParamsUI() {
   $("#o-range").hidden = auto; if (!auto) $("#o-range").value = Math.round(params.angle);
   if (!$("#modmenu").hidden) placeMenu("#b-mod", "#modmenu");
 }
+function choisirType(t) { params.silo = t === "silo"; params.pente = t === "pente"; if (params.pente) NIV = "dernier"; setSel(null); }
 let paramTimer = null;
 for (const k of PKEYS) $("#p-" + k).addEventListener("input", (ev) => {
-  const v = parseFloat(ev.target.value.replace(",", ".")); if (!isFinite(v)) return;
+  const v = LIBRES.includes(k) && !ev.target.value.trim() ? 0 : parseFloat(ev.target.value.replace(",", ".")); if (!isFinite(v)) return;
   params[k] = v; if (k === "silo_niveaux") $("#ra-field").hidden = $("#pslv-field").hidden = Math.round(v) < 2; clearTimeout(paramTimer); paramTimer = setTimeout(() => { lastAngle = null; solve(false); commit(); }, 120);
 });
 $("#prog-seg").addEventListener("click", (ev) => {
@@ -83,8 +88,8 @@ $("#prog-seg").addEventListener("click", (ev) => {
   params.programme = b.dataset.g; syncParamsUI(); solve(false); commit();
 });
 $("#t-seg").addEventListener("click", (ev) => {
-  const b = ev.target.closest("button[data-t]"); if (!b || (b.dataset.t === "silo") === !!params.silo) return;
-  params.silo = b.dataset.t === "silo"; syncParamsUI(); lastAngle = null; solve(false); commit();
+  const b = ev.target.closest("button[data-t]"); if (!b || b.dataset.t === typeEtude()) return;
+  choisirType(b.dataset.t); syncParamsUI(); lastAngle = null; solve(false); commit();
   if (!$("#params").hidden) placeMenu("#b-params", "#params");
 });
 $("#p-ombrieres").addEventListener("change", (ev) => { params.ombrieres = ev.target.checked; solve(false); commit(); });

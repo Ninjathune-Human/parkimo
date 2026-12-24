@@ -6,6 +6,7 @@
 
 - **[Parkimo Surface](https://ninjathune-human.github.io/parkimo/?type=surface)** : parking de surface · surface car park
 - **[Parkimo Structure](https://ninjathune-human.github.io/parkimo/?type=silo)** : parking en ouvrage, silo · multi-storey car park
+- **[Parkimo Pente](https://ninjathune-human.github.io/parkimo/?type=pente)** : parc en plateaux sur un terrain en pente · decked car park on a hillside
 - **[Squelette de la structure](https://ninjathune-human.github.io/parkimo/squelette/?3d)** : prototype de conception par les voies, vue 3D · lane-skeleton prototype, 3D view
 
 ## Français
@@ -15,7 +16,7 @@
 **Principes.**
 - Moteur en Rust compilé en WebAssembly, interface en un seul fichier `index.html` : rien à installer, PC, iPad et iPhone, tactile et stylet.
 - Un pipeline unique, rejoué à chaque geste : reculs, obstacles, places en bordure, rangées au cœur optimisées, îlots plantés, accès et circulation.
-- Normes françaises (NF P 91-100, NF P 91-120), places droites ou en épis (Neufert), parking de surface et en ouvrage (rampes, poteaux, niveaux), fond de carte, cadastre et relief IGN (courbes de niveau, places trop en pente), exports DXF, tableur et maquette IFC.
+- Normes françaises (NF P 91-100, NF P 91-120), places droites ou en épis (Neufert), parking de surface, en ouvrage (rampes, poteaux, niveaux) ou en plateaux dans la pente (coupe cotée, terre, hauteur), fond de carte, cadastre et relief IGN (courbes de niveau, places trop en pente), exports DXF, tableur et maquette IFC.
 - Assistant optionnel : on décrit une modification, un modèle Claude l'applique avec votre propre clé d'API.
 - Les calculs restent dans le navigateur.
 
@@ -30,7 +31,7 @@
 **Principles.**
 - Rust engine compiled to WebAssembly, interface in a single `index.html`: nothing to install, works on PC, iPad and iPhone, touch and stylus.
 - One pipeline replayed on every gesture: setbacks, obstacles, perimeter stalls, optimised inner rows, planted islands, access and circulation.
-- French standards (NF P 91-100, NF P 91-120), perpendicular or angled stalls (Neufert), surface and multi-storey parking (ramps, columns, levels), IGN basemap, cadastre and terrain (contour lines, stalls on too steep a slope), DXF, spreadsheet and IFC export.
+- French standards (NF P 91-100, NF P 91-120), perpendicular or angled stalls (Neufert), surface, multi-storey (ramps, columns, levels) or hillside decks (dimensioned section, earthworks, height), IGN basemap, cadastre and terrain (contour lines, stalls on too steep a slope), DXF, spreadsheet and IFC export.
 - Optional assistant: describe a change and a Claude model applies it, using your own API key.
 - All computation stays in the browser.
 

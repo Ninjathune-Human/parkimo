@@ -13,7 +13,7 @@ function iaSave() {
 
 // État du projet tel que l'assistant le lit : le résumé du moteur, sur le plan affiché.
 function iaResume() {
-  const plan = layout && !layout.error ? { metrics: layout.metrics, constats: layout.constats || [], warnings: layout.warnings || [], angle: layout.angle, ouvrage: layout.ouvrage || null } : {};
+  const plan = layout && !layout.error ? { metrics: layout.metrics, constats: layout.constats || [], warnings: layout.warnings || [], angle: layout.angle, ouvrage: layout.ouvrage || null, pente: layout.pente || null } : {};
   return JSON.stringify(Engine.call("resume_json", { projet: { site, params }, plan }));
 }
 function iaSysteme() {
