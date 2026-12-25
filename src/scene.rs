@@ -139,6 +139,9 @@ pub struct Fleche {
 pub struct Rampe {
     pub axe: Vec<[f64; 3]>,
     pub largeur: f64,
+    /// Demi-largeurs à gauche et à droite de chaque point, quand elles changent.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub demi: Vec<[f64; 2]>,
     /// Niveau du bas de la rampe.
     pub niveau: u32,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -236,7 +239,11 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
     let socle = SOCLE.max(profondeur + 0.5);
 
     // Entre deux niveaux, le sol s'arrête aux murs et à la rampe : chaque morceau est d'un seul niveau.
-    let coupes = crate::mp_of_quads(&site.coupes.iter().flat_map(|c| c.emprises()).collect::<Vec<_>>());
+    let acces = site.acces.and_then(|a| crate::acces::Trace::new(site, a)).filter(|_| lay.ouvrage.is_none());
+    let coupes = crate::mp_of_quads(&site.coupes.iter().flat_map(|c| c.emprises()).chain(acces.iter().flat_map(|t| t.emprise_sol())).collect::<Vec<_>>());
+    // Ce qui suit la rampe d'accès est décrit à part ; le jeu évite un sommet commun à deux hauteurs.
+    let restes = acces.as_ref().map(|t| t.restes()).unwrap_or_default();
+    let coupes = if restes.is_empty() { coupes } else { coupes.union(&region::grow(&crate::mp_of_quads(&restes), 0.03)) };
 
     // Terrain : la parcelle, ouverte au droit des bassins et d'un parc enterré.
     let enterre = lay.ouvrage.as_ref().and_then(|o| o.enterre.as_ref().map(|e| (o, e)));
@@ -279,7 +286,11 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
     for c in site.coupes.iter().filter(|c| c.a_rampe()) {
         let ([a, b], n) = (c.bouts(), c.l.ceil() as usize);
         let axe = (0..=n).map(|i| { let p = a + (b - a) * (i as f64 / n as f64); [r3(p.x), r3(p.y), ENROBE] }).collect();
-        s.rampes.push(Rampe { axe, largeur: crate::normes::nf::VOIE_DROITE_DOUBLE_SENS.v, niveau: 0, cle: String::new() });
+        s.rampes.push(Rampe { axe, largeur: crate::normes::nf::VOIE_DROITE_DOUBLE_SENS.v, demi: Vec::new(), niveau: 0, cle: String::new() });
+    }
+    if let Some(t) = &acces {
+        let axe = t.axe.iter().map(|p| [r3(p.x), r3(p.y), ENROBE]).collect();
+        s.rampes.push(Rampe { axe, largeur: crate::normes::nf::VOIE_DROITE_DOUBLE_SENS.v, demi: t.demi.iter().map(|d| d.map(r3)).collect(), niveau: 0, cle: String::new() });
     }
     s.prismes(&enrobe, Matiere::Enrobe, 0.0, ENROBE, 0);
 
@@ -308,7 +319,14 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
         .union(&reunion(lay.islands.iter().map(|q| q.to_vec()).chain(site.landscapes.iter().cloned())))
         .difference(&bassins)
         .difference(&batiments);
-    s.prismes(&plante, Matiere::Plante, 0.0, BORDURE, 0);
+    s.prismes(&plante.difference(&coupes), Matiere::Plante, 0.0, BORDURE, 0);
+    // Le long de la rampe d'accès, ce qui reste jusqu'à la limite la suit, tronçon par tronçon.
+    let parcelle = MultiPolygon::new(vec![poly(&site.parcel)]);
+    for q in restes {
+        let reste = crate::mp_of_quads(&[q]).intersection(&parcelle).difference(&bassins);
+        s.prismes(&reste, Matiere::Terrain, -socle, 0.0, 0);
+        s.prismes(&reste.intersection(&plante), Matiere::Plante, 0.0, BORDURE, 0);
+    }
 
     // Trottoir autour des bâtiments, cheminements devant les portes.
     if !batiments.0.is_empty() && p.building_margin > 0.05 && site.parcel.len() >= 3 {
@@ -445,7 +463,7 @@ fn sol_enterre(s: &mut Scene, o: &crate::ouvrage::OuvrageOut, e: &crate::ouvrage
     let m = |a: P2, b: P2| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
     let (pied, tete) = (m(q[0], q[1]), m(q[3], q[2]));
     let axe = vec![[r3(pied[0]), r3(pied[1]), r3(-e.profondeur)], [r3(tete[0]), r3(tete[1]), 0.0]];
-    s.rampes.push(Rampe { axe, largeur: r3((q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1])), niveau: sol, cle: "RA/A".into() });
+    s.rampes.push(Rampe { axe, largeur: r3((q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1])), demi: Vec::new(), niveau: sol, cle: "RA/A".into() });
 }
 
 /// Dessus d'un parc enterré : dalle de couverture, terre plantée, voie de surface, édicules, têtes de gaine.
@@ -572,7 +590,7 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
                 .collect();
             let aire = |ring: &[P2]| signed_area(&ring.iter().map(|q| v2(q[0], q[1])).collect::<Vec<_>>()).abs();
             let largeur = ((aire(&r.contour) - aire(&r.trou)) / total).clamp(2.5, 8.0);
-            s.rampes.push(Rampe { axe, largeur: r3(largeur), niveau: k, cle: r.cle.clone() });
+            s.rampes.push(Rampe { axe, largeur: r3(largeur), demi: Vec::new(), niveau: k, cle: r.cle.clone() });
         }
     }
     if let Some(e) = enterre {

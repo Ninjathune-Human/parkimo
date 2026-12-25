@@ -143,6 +143,7 @@ function buildXls() {
     const N = nivPlateforme(pf), calage = { equilibree: "déblai et remblai équilibrés", entree: "au niveau de la voie à l'entrée", imposee: "imposée" }[params.pf_calage];
     N.forEach((x, i) => row(NOMS_NIVEAUX[N.length - 1][i], x.cote, `m NGF, ${N.length > 1 ? pluriel(x.places, "place") : calage}`, "N2"));
     for (const l of pf.liaisons || []) { row("Mur entre deux niveaux", l.hauteur, "m de terre retenue", "N2"); if (l.rampe) { row("Longueur de la rampe", l.rampe.longueur, "m", "N1"); row("Pente de la rampe", l.rampe.pente, "au plus fort", "P"); } }
+    if (pf.acces && !ouv()) { row("Longueur de la rampe d'accès", pf.acces.l, "m", "N1"); row("Pente de la rampe d'accès", pf.acces.pente, "au plus fort", "P"); row("Mur le long de la rampe d'accès", pf.acces.hauteur, "m de terre retenue, au plus haut", "N2"); }
     if (!ouv()) { row("Pente", pf.pente, { terrain: "comme le terrain", rangees: "le long des rangées", travers: "en travers des rangées" }[params.pf_sens], "P"); row("Altitude la plus basse", pf.bas, "m NGF", "N2"); row("Altitude la plus haute", pf.haut, "m NGF", "N2"); }
     pf.entrees.forEach((e, i) => row(pf.entrees.length > 1 ? `Au-dessus de la voie, entrée ${i + 1}` : "Au-dessus de la voie, à l'entrée", e.ecart, "m", "N2"));
     row("Déblai", pf.deblai, "m³ en place" + (enterre() ? ", hors fouille du parc" : "")); row("Remblai", pf.remblai, "m³ en place");
@@ -151,7 +152,7 @@ function buildXls() {
   sec("Hypothèses de calcul");
   // Réglages du type d'étude en cours : ceux que la page montre.
   const propre = (k) => $("#p-" + k).closest("[data-ou]").dataset.ou.split(" ").some((x) => x.startsWith(typeEtude() + ":"));
-  const sansObjet = [...(layout.ouvrage ? (layout.ouvrage.enterre ? HORS_SOL : ENTERRE) : []), "pf_pente", "pf_cote2", "pf_cote3", ...(pf && pf.liaisons ? [] : ["pf_rampe"]), ...(pf || !ouv() ? ["pf_cote"] : [])]; // la plate-forme a sa rubrique
+  const sansObjet = [...(layout.ouvrage ? (layout.ouvrage.enterre ? HORS_SOL : ENTERRE) : []), "pf_pente", "pf_cote2", "pf_cote3", ...(pf && (pf.liaisons || pf.acces) ? [] : ["pf_rampe"]), ...(pf || !ouv() ? ["pf_cote"] : [])]; // la plate-forme a sa rubrique
   for (const k of PKEYS.filter((k) => propre(k) && !sansObjet.includes(k))) { const lab = $(`label[for="p-${k}"]`), u = $("#p-" + k).parentElement.textContent.trim(); if (lab) row(lab.textContent, k in LIBRES && params[k] === LIBRES[k] ? $("#p-" + k).placeholder.toLowerCase() : params[k], u, "N2"); }
   if (layout.ouvrage) {
     const pl = layout.ouvrage.plancher;

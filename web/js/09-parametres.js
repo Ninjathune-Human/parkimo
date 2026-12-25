@@ -70,7 +70,7 @@ function syncParamsUI() {
   for (const b of $("#t-seg").children) b.setAttribute("aria-pressed", String(b.dataset.t === typeEtude()));
   $("#p-pente_batis").checked = params.pente_batis !== false; document.body.classList.toggle("pente", !!params.pente);
   for (const b of $("#prog-seg").children) b.setAttribute("aria-pressed", String(b.dataset.g === params.programme));
-  $("#p-silo_rives").checked = !!params.silo_rives; $("#p-silo_inverse").checked = !!params.silo_inverse; $("#p-ombrieres").checked = !!params.ombrieres;
+  $("#p-silo_rives").checked = !!params.silo_rives; $("#p-silo_inverse").checked = !!params.silo_inverse; $("#p-ombrieres").checked = !!params.ombrieres; $("#p-pf_acces").checked = !!params.pf_acces;
   $("#p-silo_controle").checked = !!params.silo_controle; $("#voies-field").hidden = !params.silo_controle;
   $("#sy-sel").value = params.silo_systeme; $("#sens-sel").value = params.pf_sens;
   for (const b of $("#pn-seg").children) b.setAttribute("aria-pressed", String(+b.dataset.n === params.pf_niveaux));
@@ -130,6 +130,7 @@ $("#pn-seg").addEventListener("click", (ev) => {
 $("#sens-sel").addEventListener("change", (ev) => { params.pf_sens = ev.target.value; solve(false); commit(); });
 $("#p-silo_sprinkleurs").addEventListener("change", (ev) => { params.silo_sprinkleurs = ev.target.checked; solve(false); commit(); });
 $("#ac-sel").addEventListener("change", (ev) => { params.silo_acces = ev.target.value; solve(false); commit(); });
+$("#p-pf_acces").addEventListener("change", (ev) => { params.pf_acces = ev.target.checked; lastAngle = null; solve(false); commit(); });
 $("#p-ombrieres").addEventListener("change", (ev) => { params.ombrieres = ev.target.checked; solve(false); commit(); });
 $("#p-silo_rives").addEventListener("change", (ev) => { params.silo_rives = ev.target.checked; lastAngle = null; solve(false); commit(); });
 $("#p-silo_inverse").addEventListener("change", (ev) => {

@@ -101,6 +101,12 @@ class Vue3D {
   }
   // Sommets de triangles ou de traits posés sur la plate-forme, ou tous à la même hauteur `plat`.
   poser(t, plat) { for (let i = 0; i < t.length; i += 3) t[i + 2] += plat ?? this.au(t[i], t[i + 1]); return t; }
+  // Triangles : un dessus est tout entier du niveau de son centre, même si un sommet touche un mur.
+  poserFaces(t, plat) {
+    if (plat !== null) return this.poser(t, plat);
+    for (let i = 0; i < t.length; i += 9) { const m = t[i + 2] === t[i + 5] && t[i + 2] === t[i + 8] ? [(t[i] + t[i + 3] + t[i + 6]) / 3, (t[i + 1] + t[i + 4] + t[i + 7]) / 3] : undefined; for (let j = i; j < i + 9; j += 3) t[j + 2] += this.au(t[j], t[j + 1], m); }
+    return t;
+  }
   traits(nom, l) {
     const g = new this.T.LineSegmentsGeometry(); g.setPositions(l); const o = new this.T.LineSegments2(g, this.plume(nom)); o.name = "trait"; if (nom === "limite") o.computeLineDistances(); return o;
   }
@@ -158,15 +164,16 @@ class Vue3D {
     this.niveaux = new Map();
     const groupe = (n) => { if (!this.niveaux.has(n)) { const g = new this.T.Group(); this.niveaux.set(n, g); this.parc.add(g); } return this.niveaux.get(n); };
     if (VIS.vehicules) for (const n of new Set(S.places.map((p) => p.niveau))) this.voitures(S.places.map((p, i) => [p, i]).filter(([p]) => p.niveau === n), groupe(n), trait && pli(n, "fin", 0));
-    for (const { niveau, nom, plat, t } of lots.values()) if (t.length) groupe(niveau).add(this.maille(nom, this.poser(t, plat)));
+    for (const { niveau, nom, plat, t } of lots.values()) if (t.length) groupe(niveau).add(this.maille(nom, this.poserFaces(t, plat)));
     for (const { niveau, nom, plat, t } of plis.values()) if (t.length) groupe(niveau).add(this.traits(nom, this.poser(t, plat)));
     for (const n of lisses) groupe(n.niveau).add(this.nappe(n));
     if (this.feuilles) for (const o of this.feuilles) groupe(this.rang.sol).add(o); this.feuilles = null;
   }
-  // Murs entre les niveaux d'un parc de surface, d'un sol à l'autre, et leur garde-corps ; en altitudes.
+  // Murs entre les niveaux d'un parc de surface et le long de la rampe d'accès, d'un sol à l'autre, et leur garde-corps ; en altitudes.
   murs(lot, pli, trait) {
-    for (const l of (this.fini && this.fini.liaisons) || []) for (const M of l.murs) {
-      const a = M[0], b = M[M.length - 1], n = Math.hypot(b[0] - a[0], b[1] - a[1]), v = [-(b[1] - a[1]) / n * 0.15, (b[0] - a[0]) / n * 0.15], bord = (p, s, z) => [p[0] + v[0] * s, p[1] + v[1] * s, z], haut = (p) => p[2] + 0.1, e = pli(0, "fort", 0);
+    for (const M of mursSurface(this.fini)) {
+      const a = M[0], b = M[M.length - 1], V = new Map(M.map((p, i) => { const q = M[Math.max(0, i - 1)], r = M[Math.min(M.length - 1, i + 1)], n = Math.hypot(r[0] - q[0], r[1] - q[1]) || 1; return [p, [-(r[1] - q[1]) / n * 0.15, (r[0] - q[0]) / n * 0.15]]; }));
+      const bord = (p, s, z) => [p[0] + V.get(p)[0] * s, p[1] + V.get(p)[1] * s, z], haut = (p) => p[2] + 0.1, e = pli(0, "fort", 0);
       for (let i = 1; i < M.length; i++) { const [p, q] = [M[i - 1], M[i]], T = [[p, -1], [q, -1], [q, 1], [p, 1]]; this.piece(lot(0, "mur", 0), T.map(([m, s]) => bord(m, s, m[3] - 0.5)), T.map(([m, s]) => bord(m, s, haut(m)))); for (const s of [-1, 1]) e.push(...bord(p, s, haut(p)), ...bord(q, s, haut(q))); }
       for (const p of [a, b]) { e.push(...bord(p, -1, haut(p)), ...bord(p, 1, haut(p))); for (const s of [-1, 1]) e.push(...bord(p, s, p[3]), ...bord(p, s, haut(p))); }
       const G = M.filter((p) => p[2] - p[3] > 0.5).map((p) => [p[0], p[1], haut(p)]); if (G.length > 1) { if (trait) this.gardeTrait(pli(0, "fin", 0), G); else this.gardeCorps(lot(0, "garde", 0), G); }
@@ -186,7 +193,7 @@ class Vue3D {
   }
   // Rampe de silo : dalle balayée le long de son axe.
   ruban(t, l, r) {
-    const A = r.axe, w = r.largeur / 2, bord = A.map((p, i) => { const a = A[Math.max(0, i - 1)], b = A[Math.min(A.length - 1, i + 1)], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, v = [-(b[1] - a[1]) / n * w, (b[0] - a[0]) / n * w]; return [[p[0] - v[0], p[1] - v[1], p[2]], [p[0] + v[0], p[1] + v[1], p[2]]]; });
+    const A = r.axe, bord = A.map((p, i) => { const a = A[Math.max(0, i - 1)], b = A[Math.min(A.length - 1, i + 1)], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, v = [-(b[1] - a[1]) / n, (b[0] - a[0]) / n], [g, d] = r.demi ? r.demi[i] : [r.largeur / 2, r.largeur / 2]; return [[p[0] - v[0] * d, p[1] - v[1] * d, p[2]], [p[0] + v[0] * g, p[1] + v[1] * g, p[2]]]; });
     const sous = (p) => [p[0], p[1], p[2] - 0.25];
     for (let i = 1; i < A.length; i++) { const [a, b] = bord[i - 1], [d, c] = bord[i]; this.piece(t, [a, b, c, d].map(sous), [a, b, c, d]); l.push(...a, ...d, ...b, ...c, ...sous(a), ...sous(d), ...sous(b), ...sous(c)); }
     for (const [a, b] of [bord[0], bord[A.length - 1]]) l.push(...a, ...b, ...sous(a), ...sous(b), ...a, ...sous(a), ...b, ...sous(b));
@@ -248,10 +255,13 @@ class Vue3D {
     const t = [], bord = [], moyen = [], jupe = (a, c, z, l) => { const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / pas)); for (let i = 0; i < n; i++) { const [p, q, m] = [i / n, (i + 1) / n, (i + 0.5) / n].map((k) => [a[0] + (c[0] - a[0]) * k, a[1] + (c[1] - a[1]) * k]); this.quad(t, [...p, z(p, m)], [...q, z(q, m)], [...q, this.sol(...q)], [...p, this.sol(...p)]); l.push(...p, this.sol(...p), ...q, this.sol(...q)); } l.push(...a, z(a), ...c, z(c), ...a, z(a), ...a, this.sol(...a)); };
     const tour = (F, z, l) => F.forEach((a, i) => jupe(a, F[(i + 1) % F.length], z, l));
     tour([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], () => this.pied, moyen);
-    if (this.relief && !S.ngf) tour(outline(), (p, m) => this.au(...p, m), []);
+    // Contour coupé là où un mur ou la rampe d'accès l'atteint : le sol y change de hauteur.
+    const A = this.fini && this.fini.acces, bouts = mursSurface(this.fini).flatMap((M) => [M[0], M[M.length - 1]]); if (A) { const s = bordsAcces(A, A.sol); bouts.push(s[0], s[s.length - 1]); }
+    const contour = outline().flatMap((a, i, F) => { const c = F[(i + 1) % F.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, d = [(c[0] - a[0]) / l, (c[1] - a[1]) / l]; return [a, ...bouts.map((p) => [(p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1], Math.abs((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0])]).filter(([k, e]) => e < 0.3 && k > 0.05 && k < l - 0.05).sort((u, v) => u[0] - v[0]).map(([k]) => [a[0] + d[0] * k, a[1] + d[1] * k])]; });
+    if (this.relief && !S.ngf) tour(contour, (p, m) => this.au(...p, m), []);
     this.decor.add(this.maille("terre", t), this.traits("moyen", moyen));
     // Limite de la parcelle, relevée du sol.
-    outline().forEach((a, i, F) => { const c = F[(i + 1) % F.length], n = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])), en = (k) => [a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n], at = (k, m) => { const p = en(k); return [...p, Math.max(this.sol(...p), S.ngf || !this.relief ? -Infinity : this.au(...p, m)) + 0.12]; }; for (let k = 0; k < n; k++) bord.push(...at(k, en(k + 0.5)), ...at(k + 1, en(k + 0.5))); });
+    contour.forEach((a, i, F) => { const c = F[(i + 1) % F.length], n = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])), en = (k) => [a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n], at = (k, m) => { const p = en(k); return [...p, Math.max(this.sol(...p), S.ngf || !this.relief ? -Infinity : this.au(...p, m)) + 0.12]; }; for (let k = 0; k < n; k++) bord.push(...at(k, en(k + 0.5)), ...at(k + 1, en(k + 0.5))); });
     this.decor.add(this.traits("limite", bord));
     if (!b) return;
     // Courbes de niveau, cadastre et rives des routes : de vrais traits, nets à tous les zooms, hors de l'étude.
@@ -294,7 +304,7 @@ class Vue3D {
     if (relief !== this.relief) { this.relief = relief; if (relief) { const c = relief.z.filter((z) => z >= 0); this.moyen = c.reduce((s, z) => s + z, 0) / c.length / 100; } vu.S = null; }
     // Relief sans aucun point dans la parcelle : posé à l'altitude de son premier sommet.
     this.fini = S.ngf || !relief ? null : plateforme() || { cote: this.sol(...outline()[0]), montee: [0, 0], repere: [0, 0] };
-    const calques = JSON.stringify([VIS, RENDU, this.nuit, tauxVehicules()]), B = this.cadre(S), decor = JSON.stringify([B, S.vides, this.fini && [this.fini.cote, this.fini.montee, this.fini.niveaux, this.fini.liaisons], layout.pente && layout.pente.axe_route, calques, params.pente && params.pente_batis]), change = S !== vu.S || calques !== vu.calques;
+    const calques = JSON.stringify([VIS, RENDU, this.nuit, tauxVehicules()]), B = this.cadre(S), decor = JSON.stringify([B, S.vides, this.fini && [this.fini.cote, this.fini.montee, this.fini.niveaux, this.fini.liaisons, this.fini.acces], layout.pente && layout.pente.axe_route, calques, params.pente && params.pente_batis]), change = S !== vu.S || calques !== vu.calques;
     if (change) this.construire(S);
     if (decor !== vu.decor || basemap !== vu.fond || (basemap && basemap.abords !== vu.abords)) this.terrain(S, B);
     Object.assign(vu, { S, calques, decor, fond: basemap, abords: basemap && basemap.abords });

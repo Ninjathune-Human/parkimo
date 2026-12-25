@@ -8,6 +8,7 @@ use crate::model::{Layout, Site, P2};
 use crate::normes::{accessibilite, nf};
 use crate::relief::{gradient, Relief};
 use crate::terrasses::{niveau, Coupe};
+use crate::acces::{denivele, Acces, Profil, Trace};
 use serde::{Deserialize, Serialize};
 
 /// Ce qui fixe la cote, quand le relief est connu.
@@ -47,13 +48,15 @@ pub struct Plateforme {
     pub sens: Sens,
     /// Niveaux d'un parc de surface, de 1 à 3.
     pub niveaux: u32,
-    /// Pente la plus forte des rampes entre niveaux (m/m).
+    /// Pente la plus forte des rampes (m/m).
     pub rampe: f64,
+    /// Rampe d'accès à la première entrée d'un parc de surface, si la voie est trop haute ou trop basse.
+    pub acces: bool,
 }
 
 impl Default for Plateforme {
     fn default() -> Self {
-        Plateforme { calage: Calage::default(), cote: 0.0, cotes: [None; 2], pente: None, sens: Sens::default(), niveaux: 1, rampe: nf::PENTE_RAMPE_MAX.v }
+        Plateforme { calage: Calage::default(), cote: 0.0, cotes: [None; 2], pente: None, sens: Sens::default(), niveaux: 1, rampe: nf::PENTE_RAMPE_MAX.v, acces: false }
     }
 }
 
@@ -79,6 +82,40 @@ pub struct PlateformeOut {
     pub niveaux: Vec<NiveauOut>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub liaisons: Vec<LiaisonOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub acces: Option<AccesOut>,
+}
+
+/// Rampe d'accès : axe, altitudes et directions depuis la voie, demi-largeurs de la chaussée à gauche et à droite,
+/// puis de ce qui suit la rampe, murs compris ; murs comme entre deux niveaux.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct AccesOut {
+    #[serde(flatten)]
+    pub acces: Acces,
+    pub axe: Vec<[f64; 3]>,
+    pub dir: Vec<P2>,
+    pub demi: Vec<[f64; 2]>,
+    pub sol: Vec<[f64; 2]>,
+    pub hauteur: f64,
+    pub murs: Vec<Vec<[f64; 4]>>,
+    pub pente: f64,
+}
+
+impl AccesOut {
+    fn bord(&self, i: usize, y: f64) -> P2 {
+        [self.axe[i][0] - self.dir[i][1] * y, self.axe[i][1] + self.dir[i][0] * y]
+    }
+
+    /// Chaussée, un quadrilatère par tronçon.
+    pub fn troncons(&self) -> Vec<[P2; 4]> {
+        (1..self.axe.len()).map(|i| [self.bord(i - 1, -self.demi[i - 1][1]), self.bord(i, -self.demi[i][1]), self.bord(i, self.demi[i][0]), self.bord(i - 1, self.demi[i - 1][0])]).collect()
+    }
+
+    /// Contour de la chaussée : bord gauche depuis la voie, puis bord droit au retour.
+    pub fn contour(&self) -> Vec<P2> {
+        let bord = |i: usize, y: f64| self.bord(i, y);
+        (0..self.axe.len()).map(|i| bord(i, self.demi[i][0])).chain((0..self.axe.len()).rev().map(|i| bord(i, -self.demi[i][1]))).collect()
+    }
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -176,9 +213,9 @@ pub(crate) struct Terrain<'a> {
     noeuds: Vec<(V2, f64)>,
     /// Pente du plan moyen, vers l'amont.
     pub pente: V2,
-    montee: V2,
+    pub montee: V2,
     /// Point d'entrée et altitude de la voie devant lui.
-    acces: Vec<(V2, f64)>,
+    pub acces: Vec<(V2, f64)>,
 }
 
 impl<'a> Terrain<'a> {
@@ -207,7 +244,7 @@ impl<'a> Terrain<'a> {
     }
 
     /// Altitude de chaque niveau à l'origine du plan. `borne` : l'écart entre deux niveaux tient dans leur rampe.
-    pub fn bases(&self, g: &Plateforme, coupes: &[Coupe], borne: bool) -> Vec<f64> {
+    pub fn bases(&self, g: &Plateforme, coupes: &[Coupe], acces: Option<&Trace>, borne: bool) -> Vec<f64> {
         let n = coupes.len() + 1;
         let equilibre = |k: usize| moyenne(self.noeuds.iter().filter(|x| niveau(coupes, x.0) == k).map(|x| x.1 - self.montee.dot(x.0)));
         let tout = moyenne(self.noeuds.iter().map(|x| x.1 - self.montee.dot(x.0))).unwrap_or(0.0);
@@ -232,7 +269,7 @@ impl<'a> Terrain<'a> {
         }
         // Deux niveaux trop écartés pour leur rampe se rapprochent, le plus petit davantage : la terre
         // reste équilibrée sur l'ensemble.
-        for _ in 0..if borne && n > 1 { 40 } else { 0 } {
+        for _ in 0..if borne && (n > 1 || acces.is_some()) { 40 } else { 0 } {
             for (k, c) in coupes.iter().enumerate().filter(|(_, c)| c.a_rampe()) {
                 let h = self.chute(&b, c, k);
                 let trop = h - h.signum() * h.abs().min((c.denivele(g.rampe) - 0.01).max(0.0));
@@ -242,8 +279,18 @@ impl<'a> Terrain<'a> {
                     b[k + 1] += trop * poids[k] / s;
                 }
             }
+            // La voie, elle, ne bouge pas.
+            if let Some((t, k)) = acces.map(|t| (t, niveau(coupes, t.bout()))).filter(|x| poids[x.1] < 1e12) {
+                let h = self.montant(&b, t, k);
+                b[k] -= h - h.signum() * h.abs().min((denivele(t.portee(), g.rampe, h < 0.0) - 0.01).max(0.0));
+            }
         }
         b
+    }
+
+    /// Hauteur du niveau `k` au-dessus de la voie, au bout de la rampe d'accès.
+    pub fn montant(&self, bases: &[f64], t: &Trace, k: usize) -> f64 {
+        bases[k] + self.montee.dot(t.bout()) - self.acces.first().map_or(0.0, |a| a.1)
     }
 
     /// Descente de la rampe `c`, du niveau `k` au suivant ; à défaut de rampe, hauteur du mur.
@@ -274,7 +321,8 @@ pub fn calculer(site: &Site, lay: &Layout) -> Option<PlateformeOut> {
         }
         None => (0..=coupes.len()).map(|k| t.repere(coupes, k)).collect(),
     };
-    let cotes: Vec<f64> = t.bases(g, coupes, true).iter().zip(&reperes).map(|(b, p)| ((b + t.montee.dot(*p)) * 100.0).round() / 100.0).collect();
+    let trace = site.acces.filter(|_| dalle.is_none()).and_then(|a| Trace::new(site, a));
+    let cotes: Vec<f64> = t.bases(g, coupes, trace.as_ref(), true).iter().zip(&reperes).map(|(b, p)| ((b + t.montee.dot(*p)) * 100.0).round() / 100.0).collect();
     let bases: Vec<f64> = cotes.iter().zip(&reperes).map(|(c, p)| c - t.montee.dot(*p)).collect();
     let plan = |k: usize, p: V2| bases[k] + t.montee.dot(p);
     // Une rampe garde en travers la pente des niveaux : elle les rejoint sans marche. `y` : écart à son axe.
@@ -282,9 +330,22 @@ pub fn calculer(site: &Site, lay: &Layout) -> Option<PlateformeOut> {
         let h = t.chute(&bases, &coupes[k], k);
         plan(k, coupes[k].bouts()[0]) - h.signum() * coupes[k].descente(s, h.abs()) + t.montee.dot(pt(&coupes[k].amont)) * y
     };
-    let sol = |p: V2| match coupes.iter().enumerate().find_map(|(k, c)| Some((k, c.abscisse(p)?))) {
+    // Rampe d'accès : de la voie au niveau, en prenant peu à peu sa pente en travers.
+    let montant = trace.as_ref().map(|r| { let h = t.montant(&bases, r, niveau(coupes, r.bout())); (h, Profil::new(r.portee(), h.abs(), h < 0.0)) });
+    let sur_acces = |r: &Trace, s: f64, p: V2| {
+        let (h, profil) = montant.unwrap();
+        let (i, k) = ((s / r.pas).floor().min(r.axe.len() as f64 - 2.0) as usize, (s / r.pas).fract());
+        let k = if s >= r.acces.l { 1.0 } else { k };
+        let (axe, parcouru) = (r.axe[i] + (r.axe[i + 1] - r.axe[i]) * k, r.interieur[i] + (r.interieur[i + 1] - r.interieur[i]) * k);
+        t.acces[0].1 + h.signum() * profil.a(parcouru) + t.montee.dot(p - axe) * s / r.acces.l
+    };
+    let sol_niveaux = |p: V2| match coupes.iter().enumerate().find_map(|(k, c)| Some((k, c.abscisse(p)?))) {
         Some((k, s)) => sur_rampe(k, s, coupes[k].local(p).1),
         None => plan(niveau(coupes, p), p),
+    };
+    let sol = |p: V2| match trace.as_ref().and_then(|r| Some((r, r.abscisse(p)?))) {
+        Some((r, s)) => sur_acces(r, s, p),
+        None => sol_niveaux(p),
     };
 
     let places: Vec<Quad> = lay.stalls.iter().map(|s| Quad(s.q.map(|p| pt(&p)))).collect();
@@ -360,6 +421,23 @@ pub fn calculer(site: &Site, lay: &Layout) -> Option<PlateformeOut> {
     } else {
         (0..=coupes.len()).map(|k| NiveauOut { cote: cotes[k], repere: xy(reperes[k]).map(r3), places: places.iter().filter(|q| niveau(coupes, q.center()) == k).count() }).collect()
     };
+    let acces = trace.as_ref().zip(montant).map(|(r, (_, profil))| {
+        let murs: Vec<Vec<[f64; 4]>> = r
+            .murs()
+            .iter()
+            .map(|m| m.iter().map(|&(p, s)| { let (a, b) = (sur_acces(r, s, p), sol_niveaux(p)); [r3(p.x), r3(p.y), r3(a.max(b)), r3(a.min(b))] }).collect())
+            .collect();
+        AccesOut {
+            acces: r.acces,
+            axe: r.axe.iter().enumerate().map(|(i, p)| [r3(p.x), r3(p.y), r3(sur_acces(r, r.pas * i as f64, *p))]).collect(),
+            dir: r.dir.iter().map(|d| [d.x, d.y].map(|x| (x * 1e5).round() / 1e5)).collect(),
+            demi: r.demi.iter().map(|d| d.map(r3)).collect(),
+            sol: r.sol.iter().map(|d| d.map(r3)).collect(),
+            hauteur: r3(murs.iter().flatten().map(|m| m[2] - m[3]).fold(0.0, f64::max)),
+            murs,
+            pente: (profil.pente * 1e4).round() / 1e4,
+        }
+    });
     let altitudes = || t.parcelle.iter().map(|p| plan(niveau(coupes, *p), *p)).chain(liaisons.iter().flat_map(|l| l.murs.iter().flatten().flat_map(|m| [m[2], m[3]])));
 
     Some(PlateformeOut {
@@ -376,5 +454,6 @@ pub fn calculer(site: &Site, lay: &Layout) -> Option<PlateformeOut> {
         entrees: entrees.collect(),
         niveaux,
         liaisons,
+        acces,
     })
 }

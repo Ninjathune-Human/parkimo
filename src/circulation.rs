@@ -144,7 +144,7 @@ impl Grid {
     }
 }
 
-fn build_grid(rings: &[Vec<V2>], quads: &[Quad]) -> Option<Grid> {
+fn build_grid(rings: &[Vec<V2>], quads: &[Quad], murs: &[[V2; 2]]) -> Option<Grid> {
     let mut lo = v2(f64::MAX, f64::MAX);
     let mut hi = v2(f64::MIN, f64::MIN);
     for p in rings
@@ -206,7 +206,9 @@ fn build_grid(rings: &[Vec<V2>], quads: &[Quad]) -> Option<Grid> {
             }
         }
     }
-    for q in quads {
+    // Un mur coupe la chaussée : plus épais ici qu'une maille, pour qu'aucun axe ne le traverse.
+    let murs: Vec<Quad> = murs.iter().map(|&[a, b]| { let n = (b - a).norm().left() * (0.8 * RES); Quad([a - n, b - n, b + n, a + n]) }).collect();
+    for (q, route) in quads.iter().map(|q| (q, true)).chain(murs.iter().map(|q| (q, false))) {
         let (a, b) = q.bbox();
         let i0 = ((a.x - lo.x) / RES).floor().max(0.0) as usize;
         let i1 = (((b.x - lo.x) / RES).ceil() as usize).min(nx - 1);
@@ -216,7 +218,7 @@ fn build_grid(rings: &[Vec<V2>], quads: &[Quad]) -> Option<Grid> {
             for i in i0..=i1 {
                 let c = v2(lo.x + (i as f64 + 0.5) * RES, lo.y + (j as f64 + 0.5) * RES);
                 if q.contains(c) {
-                    m[j * nx + i] = true;
+                    m[j * nx + i] = route;
                 }
             }
         }
@@ -850,12 +852,13 @@ fn strongly_connected(
 // ---------------------------------------------------------------------------
 
 /// `rings` : chaussée (anneaux pair-impair) ; `quads` : allées transversales et accès ;
-/// `entries` : accès depuis la rue ; `aisle`, `aisle_one` : largeurs d'allée et de voie à sens
+/// `entries` : accès depuis la rue ; `murs` : axes de ceux qui séparent deux chaussées ; `aisle`, `aisle_one` : largeurs d'allée et de voie à sens
 /// unique retenues par le plan ; `rules` : typologies imposées.
 pub fn analyse(
     rings: &[Vec<V2>],
     quads: &[Quad],
     entries: &[Quad],
+    murs: &[[V2; 2]],
     aisle: f64,
     aisle_one: f64,
     user_rules: &[LaneRule],
@@ -867,7 +870,7 @@ pub fn analyse(
     let all: Vec<LaneRule> = hints.iter().chain(user_rules.iter()).copied().collect();
     let rules = &all[..];
     let mut out = Circulation::default();
-    let Some(g) = build_grid(rings, quads) else {
+    let Some(g) = build_grid(rings, quads, murs) else {
         return out;
     };
     let sk = skeleton(&g);
@@ -1318,7 +1321,7 @@ mod tests {
 
     #[test]
     fn distance_map_measures_lane_width() {
-        let g = build_grid(&[rect(0.0, 0.0, 40.0, 6.0)], &[]).unwrap();
+        let g = build_grid(&[rect(0.0, 0.0, 40.0, 6.0)], &[], &[]).unwrap();
         let w = lane_width(g.dist(v2(20.0, 3.0)));
         assert!((w - 6.0).abs() < 0.4, "largeur {w}");
     }
@@ -1327,7 +1330,7 @@ mod tests {
     fn wide_corridor_is_two_way_with_paired_arrows_on_the_right() {
         // Allée de 50 × 6 m, accès à l'ouest.
         let e = entry(v2(-8.0, 6.0), v2(-8.0, 0.0), v2(1.0, 0.0), 8.5);
-        let c = analyse(&[rect(0.0, 0.0, 50.0, 6.0)], &[e], &[e], 6.0, 5.0, &[], &[]);
+        let c = analyse(&[rect(0.0, 0.0, 50.0, 6.0)], &[e], &[e], &[], 6.0, 5.0, &[], &[]);
         assert!(
             !c.axes.is_empty() && c.axes.iter().all(|a| a.sens == 2),
             "{:?}",
@@ -1358,7 +1361,7 @@ mod tests {
         let mut inner = rect(4.0, 4.0, 56.0, 36.0);
         inner.reverse();
         let e = entry(v2(28.0, -10.0), v2(32.0, -10.0), v2(0.0, 1.0), 10.5);
-        let c = analyse(&[outer, inner], &[e], &[e], 4.0, 5.0, &[], &[]);
+        let c = analyse(&[outer, inner], &[e], &[e], &[], 4.0, 5.0, &[], &[]);
         let one_way: Vec<&Axis> = c.axes.iter().filter(|a| a.sens == 1).collect();
         assert!(!one_way.is_empty(), "{:?}", c.axes);
         assert_eq!(c.narrow_two_way, 1, "l'accès unique reste à double sens");
@@ -1380,6 +1383,7 @@ mod tests {
             &[rect(0.0, 0.0, 50.0, 4.0)],
             &[w, east],
             &[w, east],
+            &[],
             4.0,
             5.0,
             &[],
@@ -1399,7 +1403,7 @@ mod tests {
         let mut inner = rect(w, w, 60.0 - w, 40.0 - w);
         inner.reverse();
         let e = entry(v2(28.0, -10.0), v2(32.0, -10.0), v2(0.0, 1.0), 10.5);
-        analyse(&[outer, inner], &[e], &[e], w, 5.0, rules, &[])
+        analyse(&[outer, inner], &[e], &[e], &[], w, 5.0, rules, &[])
     }
 
     fn rule(x: f64, y: f64, sens: u8) -> LaneRule {

@@ -1,7 +1,7 @@
 // ============================================================================
 // Données : sites d'exemple (mètres, repère local, y vers le haut).
 // ============================================================================
-const DEFAULT_PARAMS = { stall_w: 2.5, stall_d: 5, noue_w: 0, basin_h: 1.5, basin_margin: 2, aisle: 6, aisle_one: 5, entry_w: 6, building_margin: 2, door_w: 3, planter_every: 8, cap: 1.5, pmr_ratio: 2, irve_ratio: 20, irve_equip_ratio: 5, angle: null, slant: 90, programme: "public", canopy: 8, ombrieres: false, pf_calage: "equilibree", pf_niveaux: 1, pf_cote: 0, pf_cote2: null, pf_cote3: null, pf_rampe: 18, pf_pente: null, pf_sens: "terrain",
+const DEFAULT_PARAMS = { stall_w: 2.5, stall_d: 5, noue_w: 0, basin_h: 1.5, basin_margin: 2, aisle: 6, aisle_one: 5, entry_w: 6, building_margin: 2, door_w: 3, planter_every: 8, cap: 1.5, pmr_ratio: 2, irve_ratio: 20, irve_equip_ratio: 5, angle: null, slant: 90, programme: "public", canopy: 8, ombrieres: false, pf_calage: "equilibree", pf_niveaux: 1, pf_cote: 0, pf_cote2: null, pf_cote3: null, pf_acces: true, pf_rampe: 18, pf_pente: null, pf_sens: "terrain",
   silo: false, silo_enterre: false, silo_terre: 0.3, silo_paroi: 0.6, silo_sprinkleurs: false, silo_acces: "auto", silo_pente_acces: 15, silo_etage: 2.9, silo_niveaux: 1, silo_pente: 18, silo_largeur: 3.25, silo_helice: 4, silo_inverse: false, silo_volee: 0.9, silo_systeme: "coule", silo_poutres: "auto", silo_voiles: "aucun", silo_parement: "ouverte", silo_vide: 60, silo_pietons: 0, silo_pu: 0.3, silo_pv: 0.6, silo_travee: 3, silo_facade: 0.2, silo_rives: true, silo_densite: "longue", silo_retrait: 0.65, silo_rampes: "auto", silo_ventile: true, silo_asc: "deux", silo_ascenseurs: 1, silo_controle: false, silo_voies: 3,
   pente: false, pente_parti: "auto", pente_places: 0, pente_hauteur: 0, pente_recul: 0, pente_route: 6, pente_max: 18, pente_trottoir: 0.9, pente_etage: 0, pente_portee: 16, pente_travee: 2, pente_poteau: 0.4, pente_batis: true };
 
@@ -80,13 +80,13 @@ function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q =
 
 // `tenir` : garde les murs et les rampes du plan affiché au lieu de les chercher à nouveau.
 function engineInput(quick, turns = false, tenir = true) {
-  const p = params, L = (tenir && plateforme() && plateforme().liaisons) || [];
+  const p = params, P = (tenir && plateforme()) || null, L = (P && P.liaisons) || [], garde = !!P && L.length + 1 === p.pf_niveaux, A = garde && P.acces;
   return {
     ...flatSite(), exclusions: site.exclusions.map(polyOutline),
     buildings: site.buildings.map((b) => { const d = doorGeom(b); return { poly: rectPoly(b), entrance: [d.p[0] + d.n[0] * params.building_margin, d.p[1] + d.n[1] * params.building_margin], door: { p: d.p, n: d.n, w: Math.min(params.door_w, d.L) } }; }),
     landscapes: site.landscapes.map(polyOutline), basins: (site.basins || []).map(polyOutline), lanes: site.lanes || [], noue_off: site.noue_off || [], traverses: site.traverses || [], relief: parcelRelief(p.pente ? 45 : 8),
-    coupes: L.length + 1 === p.pf_niveaux ? L : [],
-    plateforme: { calage: p.pf_calage, cote: p.pf_cote, cotes: [p.pf_cote2, p.pf_cote3], niveaux: p.pf_niveaux, rampe: p.pf_rampe / 100, pente: p.pf_pente === null ? null : p.pf_pente / 100, sens: p.pf_sens },
+    coupes: garde ? L : [], acces: A ? { l1: A.l1, sens: A.sens, l: A.l, cote: A.cote, voie: A.voie } : null, tenir: garde,
+    plateforme: { calage: p.pf_calage, cote: p.pf_cote, cotes: [p.pf_cote2, p.pf_cote3], niveaux: p.pf_niveaux, rampe: p.pf_rampe / 100, acces: !!p.pf_acces, pente: p.pf_pente === null ? null : p.pf_pente / 100, sens: p.pf_sens },
     params: {
       slant: p.slant, stall_w: p.stall_w, stall_d: p.stall_d, noue_w: p.noue_w, basin_h: p.basin_h, basin_margin: p.basin_margin, aisle: p.aisle, aisle_one: p.aisle_one, entry_w: p.entry_w, building_margin: p.building_margin,
       planter_every: Math.max(0, Math.round(p.planter_every)), cap: p.cap,

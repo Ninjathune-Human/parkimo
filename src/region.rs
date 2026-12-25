@@ -186,6 +186,10 @@ pub fn build(site: &Site) -> Option<Zones> {
         }
     }
     obstacles.extend(site.coupes.iter().flat_map(|c| c.emprises()).map(|q| MultiPolygon::new(vec![to_poly(&q.0)])));
+    let acces = site.acces.and_then(|a| crate::acces::Trace::new(site, a));
+    if let Some(t) = &acces {
+        obstacles.push(crate::mp_of_quads(&t.emprise(crate::terrasses::MUR)));
+    }
     let b = if obstacles.is_empty() {
         setback.clone()
     } else {
@@ -194,9 +198,9 @@ pub fn build(site: &Site) -> Option<Zones> {
     let b = drop_small(b, 15.0);
 
     let d = if p.perimeter { p.row_d() } else { 0.0 };
-    let band = drop_small(if site.coupes.is_empty() { erode(&b, d) } else { crate::terrasses::bande(&b, &site.coupes, d) }, 1.0);
+    let band = drop_small(if site.coupes.is_empty() && acces.is_none() { erode(&b, d) } else { crate::terrasses::bande(&b, &site.coupes, acces.as_ref(), d) }, 1.0);
     // Les rangées s'arrêtent aux paliers d'une rampe.
-    let paliers: Vec<Quad> = site.coupes.iter().flat_map(|c| c.paliers(p)).collect();
+    let paliers: Vec<Quad> = site.coupes.iter().flat_map(|c| c.paliers(p)).chain(acces.map(|t| t.palier(p))).collect();
     let core = erode(&band, p.row_aisle());
     let core = drop_small(if paliers.is_empty() { core } else { core.difference(&crate::mp_of_quads(&paliers)) }, 1.0);
 
