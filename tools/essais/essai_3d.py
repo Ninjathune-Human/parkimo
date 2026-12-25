@@ -70,7 +70,7 @@ with sync_playwright() as p:
         # Plate-forme : toucher le sol autour du parc l'ouvre ; la cote saisie déplace le parc ; le calage la rend.
         verifier(pg.evaluate("vue3.pose === layout.ouvrage.plateforme.cote"), "le silo est à la cote de sa plate-forme")
         verifier(pg.evaluate("() => { const r = layout.ouvrage.plateforme.repere, q = new vue3.T.Vector3(...r, vue3.pose); vue3.placer(); vue3.cam.updateMatrixWorld(); q.project(vue3.cam); const L = vue3.sous((q.x + 1) / 2 * vue3.w, (1 - q.y) / 2 * vue3.h); return L.includes('terrain') && partieDe('terrain') === 'plateforme'; }"), "la plate-forme se touche en 3D")
-        pg.evaluate("ouvrirPartie('plateforme')"); libre = pg.evaluate("vue3.pose"); pg.fill("#p-silo_cote", "181,25"); pg.wait_for_timeout(400); pg.wait_for_function(POSEE)
+        pg.evaluate("ouvrirPartie('plateforme')"); libre = pg.evaluate("vue3.pose"); pg.fill("#p-silo_cote", "181,25"); pg.wait_for_function("layout.ouvrage.cote === 181.25 && " + POSEE)
         verifier(pg.evaluate("vue3.pose === 181.25 && params.silo_calage === 'imposee'"), "la cote saisie déplace le parc")
         pg.click('#cal-seg [data-c="entree"]'); pg.wait_for_timeout(300); pg.wait_for_function(POSEE); verifier(pg.evaluate("Math.abs(vue3.pose - layout.ouvrage.plateforme.entrees[0].voie) < 0.01"), "calée sur la voie à l'entrée")
         pg.click('#cal-seg [data-c="equilibree"]'); pg.wait_for_timeout(300); pg.wait_for_function(POSEE); verifier(pg.evaluate("vue3.pose") == libre and pg.evaluate("Math.abs(layout.ouvrage.plateforme.deblai - layout.ouvrage.plateforme.remblai) < 0.02 * layout.ouvrage.plateforme.deblai"), "équilibrée : autant de déblai que de remblai")
