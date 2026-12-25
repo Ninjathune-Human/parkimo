@@ -60,6 +60,7 @@ function updateConf() {
 }
 $("#b-conf").addEventListener("click", () => (PARTIE === "conformite" ? fermerPartie() : ouvrirPartie("conformite")));
 
+const penteRampes = (ov) => fmt1(100 * Math.max(...ov.rampes.map((r) => r.pente))).replace(/,0$/, "");
 function updateStats(quick) {
   const m = layout && layout.metrics;
   if (!quick || !m) { constats = (m && layout.constats) || []; updateRelief(); }
@@ -79,11 +80,11 @@ function updateStats(quick) {
   $("#r-controle").hidden = !(ov && ov.controle);
   if (ov && ov.controle) { const c = ov.controle; $("#s-controle").textContent = `${c.voies.length} voie${c.voies.length > 1 ? "s" : ""}${c.local ? `, accueil de ${fmt1(c.local.surface)} m²` : ""}, ${c.places_prises} places en moins`; }
   $("#r-rampes").hidden = !ov || ov.niveaux < 2;
-  if (ov && ov.niveaux > 1) { const k = ov.girations.filter((g) => g.conflits.length).length; $("#s-rampes").innerHTML = ov.rampes.length ? `${IMPLANTATION[ov.implantation]}${k ? `<span class="chip bad">${k > 1 ? k + " girations gênées" : "giration gênée"}</span>` : ""}` : `aucune<span class="chip bad">impossible</span>`; }
+  if (ov && ov.niveaux > 1) { const k = ov.girations.filter((g) => g.conflits.length).length; $("#s-rampes").innerHTML = ov.rampes.length ? `${penteRampes(ov)} %, ${fmtInt(Math.max(...ov.rampes.map((r) => r.longueur)))} m${k ? `<span class="chip bad">${k > 1 ? k + " girations gênées" : "giration gênée"}</span>` : ""}` : `aucune<span class="chip bad">impossible</span>`; }
   const ev = ov && ov.evacuation;
   $("#r-noyaux").hidden = !ev;
   $("#asc-field").hidden = !(ev && ov.demi_niveaux); $("#ascn-field").hidden = !!(ov && ov.demi_niveaux);
-  $("#large-field").hidden = !!(ov && !["rangee", "pignon"].includes(ov.implantation));
+  $("#large-field").hidden = $("#rpente-field").hidden = !!(ov && !["rangee", "pignon"].includes(ov.implantation)); // ailleurs, la pente découle du tracé $("#helice-field").hidden = !(ov && ov.implantation.startsWith("helice"));
   for (const k of ["escalier", "ascenseur"]) $(`[data-add="${k}"]`).hidden = !ev;
   $('[data-add="liaison"]').hidden = !(ev && ov.demi_niveaux);
   if (ev) {

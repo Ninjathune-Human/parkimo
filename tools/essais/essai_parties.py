@@ -48,6 +48,13 @@ with sync_playwright() as p:
         avant = pg.evaluate("layout.metrics.stalls"); pg.evaluate("ouvrirPartie('escaliers')"); pg.click('#ascn-seg [data-n="2"]'); pg.wait_for_timeout(300)
         verifie(name, "second ascenseur", pg.evaluate("layout.ouvrage.evacuation.ascenseurs") == 2)
         pg.evaluate("ouvrirPartie('rampes')"); pg.fill("#p-silo_largeur", "4"); pg.wait_for_function("Math.abs(Math.min(...[0, 1].map((k) => { const q = layout.ouvrage.rampes[0].q; return Math.hypot(q[k + 1][0] - q[k][0], q[k + 1][1] - q[k][1]); })) - 4) < 0.02", timeout=8000)
+        # Volées de deux unités de passage : chaque cage prend deux places ; hélice : sa largeur, sans pente à régler ; bouts échangés.
+        pg.evaluate("ouvrirPartie('escaliers')"); n = pg.evaluate("layout.metrics.stalls"); pg.fill("#p-silo_volee", "1,4"); pg.wait_for_function(f"layout.metrics.stalls < {n}", timeout=8000)
+        verifie(name, "volées larges", pg.evaluate("layout.ouvrage.noyaux.filter((n) => !n.ascenseur).some((n) => Math.hypot(n.q[1][0] - n.q[0][0], n.q[1][1] - n.q[0][1]) > 4.9)")); pg.fill("#p-silo_volee", "0,9")
+        pg.evaluate("ouvrirPartie('rampes')"); pg.select_option("#ra-sel", "helice"); pg.wait_for_function("layout.ouvrage.implantation === 'helice'", timeout=8000)
+        vus = pg.evaluate("['p-silo_pente', 'p-silo_largeur', 'p-silo_helice'].filter((i) => document.getElementById(i).offsetHeight)"); verifie(name, "réglages d'une hélice", vus == ["p-silo_helice"], str(vus))
+        M = "qCentre(layout.ouvrage.rampes.find((r) => r.montee).q)"; a = pg.evaluate(M); pg.click("#p-silo_inverse"); pg.wait_for_timeout(400); c = pg.evaluate(M); verifie(name, "bouts échangés", abs(a[0] - c[0]) > 20, f"{a} {c}")
+        pg.click("#p-silo_inverse"); pg.select_option("#ra-sel", "auto"); pg.wait_for_function("layout.ouvrage.implantation === 'rangee'", timeout=8000)
         # Toucher une place sur le plan ouvre ses réglages ; le lien relie le panneau à la partie (pas sur téléphone).
         pg.evaluate("() => { fermerPartie(); setSel(null); fit(); }"); pg.wait_for_timeout(200)
         x, y = pg.evaluate("() => { const L = nivStalls(), q = L[Math.floor(L.length / 2)].q, c = toS([0, 1].map((k) => (q[0][k] + q[2][k]) / 2)), r = canvas.getBoundingClientRect(); return [c[0] + r.left, c[1] + r.top]; }")

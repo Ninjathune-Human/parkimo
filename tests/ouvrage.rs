@@ -680,3 +680,95 @@ fn les_places_adaptees_sont_les_memes_a_chaque_niveau() {
         assert!(o.poteaux.iter().all(|p| !lay.stalls.iter().filter(|s| matches!(s.k, 1 | 3)).any(|s| quad(&s.q).shrink(0.25).overlaps(&quad(p)))), "{nom} {imp:?} : poteau dans une place adaptée");
     }
 }
+
+const TOURS: [Implantation; 6] = [Implantation::Helice, Implantation::HeliceExt, Implantation::HeliceDouble, Implantation::HeliceCentre, Implantation::HeliceAnneau, Implantation::HeliceFacade];
+
+/// Aire signée du virage de l'axe d'une rampe : négative quand elle tourne à droite.
+fn virage(axe: &[[f64; 2]]) -> f64 {
+    axe.windows(3).map(|p| (p[1][0] - p[0][0]) * (p[2][1] - p[1][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[1][0])).sum()
+}
+
+#[test]
+fn on_roule_a_droite_quelle_que_soit_l_orientation() {
+    // La voie intérieure d'une rampe à double sens monte en tournant à droite.
+    for imp in [Implantation::DemiNiveaux, Implantation::HeliceDouble, Implantation::HeliceCentre] {
+        for (angle, inverse) in [0.0, 30.0, 60.0, 90.0, 135.0].into_iter().flat_map(|a| [(a, false), (a, true)]) {
+            let mut s = site("rect");
+            *s.ouvrage.as_mut().unwrap() = Ouvrage { actif: true, niveaux: 3, implantation: imp, angle: Some(angle), inverse, ..Default::default() };
+            let lay = parkimo::solve(&s);
+            let o = lay.ouvrage.as_ref().unwrap();
+            let Some(montee) = o.rampes.iter().find(|r| r.montee) else {
+                assert!(imp == Implantation::HeliceCentre, "{imp:?} {angle}° : {:?}", lay.warnings); // plateau trop court
+                continue;
+            };
+            assert!(virage(&montee.axe) < 0.0, "{imp:?} à {angle}°, inversé {inverse}");
+        }
+    }
+}
+
+#[test]
+fn inverser_les_bouts_echange_la_montee_et_la_descente() {
+    for (nom, imp) in ["rect", "ruisseau"].into_iter().flat_map(|n| [Implantation::Rangee, Implantation::Pignon, Implantation::Helice, Implantation::HeliceDouble].map(|i| (n, i))) {
+        let plan = |inverse: bool| {
+            let mut s = site(nom);
+            *s.ouvrage.as_mut().unwrap() = Ouvrage { actif: true, niveaux: 3, implantation: imp, inverse, ..Default::default() };
+            parkimo::solve(&s)
+        };
+        let (a, b) = (plan(false), plan(true));
+        let (oa, ob) = (a.ouvrage.as_ref().unwrap(), b.ouvrage.as_ref().unwrap());
+        assert!(a.metrics.stalls.abs_diff(b.metrics.stalls) <= 6, "{nom} {imp:?} : {} et {}", a.metrics.stalls, b.metrics.stalls);
+        let c = milieu(&oa.dalle);
+        let montee = |o: &parkimo::ouvrage::OuvrageOut| milieu(&o.rampes.iter().find(|r| r.montee).unwrap().q);
+        let (ma, mb) = (montee(oa), montee(ob));
+        // Symétrique par rapport au centre de la dalle.
+        assert!((ma[0] + mb[0] - 2.0 * c[0]).hypot(ma[1] + mb[1] - 2.0 * c[1]) < 0.05, "{nom} {imp:?} : {ma:?} {mb:?} {c:?}");
+    }
+}
+
+#[test]
+fn une_voie_d_helice_plus_large_agrandit_la_tour() {
+    for imp in TOURS {
+        let plan = |voie: f64| {
+            let mut s = site("courbe");
+            *s.ouvrage.as_mut().unwrap() = Ouvrage { actif: true, niveaux: 3, implantation: imp, voie_helice: voie, ..Default::default() };
+            parkimo::solve(&s)
+        };
+        let diametre = |l: &parkimo::model::Layout| {
+            let r = l.ouvrage.as_ref().unwrap().rampes.iter().find(|r| r.montee).unwrap_or_else(|| panic!("{imp:?} : {:?}", l.warnings));
+            let x: Vec<f64> = r.contour.iter().map(|p| p[0]).collect();
+            x.iter().cloned().fold(f64::MIN, f64::max) - x.iter().cloned().fold(f64::MAX, f64::min)
+        };
+        let (a, b) = (plan(4.0), plan(4.5));
+        let plus = diametre(&b) - diametre(&a);
+        assert!((0.95..1.05).contains(&plus), "{imp:?} : {plus}");
+        assert!(b.ouvrage.as_ref().unwrap().girations.iter().all(|g| g.conflits.is_empty()), "{imp:?}");
+        let mut h = QuadHash::new(6.0);
+        for (i, st) in b.stalls.iter().enumerate() {
+            let q = quad(&st.q).shrink(0.03);
+            assert!(!h.hits(&q), "{imp:?} : place {i}");
+            h.insert(q);
+        }
+    }
+}
+
+#[test]
+fn des_volees_larges_prennent_deux_places() {
+    for nom in ["rect", "courbe", "ruisseau"] {
+        let plan = |volee: f64| {
+            let mut s = site(nom);
+            *s.ouvrage.as_mut().unwrap() = Ouvrage { actif: true, niveaux: 3, volee, ..Default::default() };
+            parkimo::solve(&s)
+        };
+        let (a, b) = (plan(0.9), plan(1.4));
+        let (oa, ob) = (a.ouvrage.as_ref().unwrap(), b.ouvrage.as_ref().unwrap());
+        let largeurs = |o: &parkimo::ouvrage::OuvrageOut| o.noyaux.iter().filter(|n| !n.ascenseur).map(|n| (n.q[1][0] - n.q[0][0]).hypot(n.q[1][1] - n.q[0][1])).collect::<Vec<_>>();
+        assert!(largeurs(oa).iter().all(|l| (l - 2.5).abs() < 0.01), "{nom}");
+        let doubles = largeurs(ob).iter().filter(|l| (**l - 5.0).abs() < 0.01).count();
+        assert!(doubles > 0 && (doubles == largeurs(ob).len() || b.warnings.iter().any(|w| w.contains("dans une seule place"))), "{nom} : {:?} {:?}", largeurs(ob), b.warnings);
+        assert!(a.metrics.stalls >= b.metrics.stalls + 3 * doubles, "{nom}");
+        assert!(ob.evacuation.as_ref().unwrap().hors == 0 && b.metrics.pmr >= b.metrics.pmr_required, "{nom}");
+        for n in &ob.noyaux {
+            assert!(!b.stalls.iter().any(|s| quad(&s.q).shrink(0.05).overlaps(&quad(&n.q))), "{nom} : place dans une cage");
+        }
+    }
+}
