@@ -5,7 +5,7 @@ use crate::layout::adaptee;
 use crate::model::{Layout, Programme, Site, P2};
 use crate::normes::{accessibilite, irve, nf, ps, urbanisme, Val};
 use crate::ouvrage::plateau::Densite;
-use crate::ouvrage::{Ouvrage, OuvrageOut};
+use crate::ouvrage::{fr2, EnterreOut, Ouvrage, OuvrageOut};
 use crate::pente::{evacuation, Pente, PenteOut, ECART_MAX};
 use serde::{Deserialize, Serialize};
 
@@ -100,6 +100,7 @@ pub fn controler(site: &Site, lay: &Layout) -> Vec<Constat> {
         terrain(&mut out, lay);
         if let Some((o, reglages)) = ouvrage {
             structure(&mut out, site, o, reglages);
+            raccord(&mut out, o);
         }
         if let Some((o, _)) = pente {
             plateaux(&mut out, site, o);
@@ -119,6 +120,23 @@ pub fn controler(site: &Site, lay: &Layout) -> Vec<Constat> {
         _ => parc_exterieur(&mut out, lay),
     }
     out
+}
+
+/// Plate-forme et voie : l'écart d'altitude à l'entrée la plus défavorable, que l'accès rattrape avant l'ouvrage.
+fn raccord(out: &mut Vec<Constat>, o: &OuvrageOut) {
+    let entrees = o.plateforme.iter().flat_map(|x| &x.entrees);
+    if let Some(e) = entrees.max_by(|a, b| a.depassement().total_cmp(&b.depassement())) {
+        let mut c = chiffre("nf.acces.raccord", "Écart avec la voie à l'entrée", metres(nf::PENTE_DEBOUCHE_MAX.source), e.ecart.abs(), e.rattrapable.max(0.05), false);
+        if c.statut == Statut::Ecart {
+            c.statut = Statut::Info;
+            c.detail = format!(
+                "Plate-forme {} de la voie : l'accès n'en rattrape que {} m avant l'ouvrage (5 % sur 4 m, puis 18 %)",
+                if e.ecart > 0.0 { "au-dessus" } else { "au-dessous" },
+                fr2(e.rattrapable)
+            );
+        }
+        out.push(c);
+    }
 }
 
 const POUR_CENT: &str = "%";
@@ -463,6 +481,9 @@ fn structure(out: &mut Vec<Constat>, site: &Site, o: &OuvrageOut, reglages: &Ouv
         }
         out.push(c);
     }
+    if let Some(e) = &o.enterre {
+        return sous_sol(out, o, e);
+    }
     let seuil = ps::COMPARTIMENT;
     let mut c = chiffre("ps.compartiment", "Surface d'un niveau", seuil, o.surface, seuil.v, false);
     if c.statut == Statut::Ecart {
@@ -470,4 +491,56 @@ fn structure(out: &mut Vec<Constat>, site: &Site, o: &OuvrageOut, reglages: &Ouv
         c.detail = "Niveau de plus de 3 000 m² : recoupement en compartiments à prévoir".into();
     }
     out.push(c);
+}
+
+/// Parc enterré : rampe d'accès, sas, compartiments, sprinkleurs, désenfumage, tenue au feu, sol.
+fn sous_sol(out: &mut Vec<Constat>, o: &OuvrageOut, e: &EnterreOut) {
+    let max = nf::PENTE_RAMPE_MAX;
+    out.push(if e.acces.pente > 0.0 {
+        chiffre("nf.rampe.pente", "Pente de la rampe d'accès", Val { unite: POUR_CENT, ..max }, 100.0 * e.acces.pente, 100.0 * max.v, false)
+    } else {
+        Constat { statut: Statut::Ecart, ..info("nf.rampe.pente", "Rampe d'accès", max.source, "Aucune rampe ne relie R-1 au sol") }
+    });
+    let mut c = info("ps.sas", "Sas des escaliers et des ascenseurs", ps::SAS.source, "Un sas de 3 m² au moins à chaque niveau, portes E 30-C");
+    c.statut = if e.sans_sas > 0 { Statut::Ecart } else { Statut::Conforme };
+    if e.sans_sas > 0 {
+        c.detail = format!("{} cage{} sans sas, faute de place voisine libre", e.sans_sas, if e.sans_sas > 1 { "s" } else { "" });
+    }
+    out.push(c);
+    let seuil = if e.sprinkleurs { ps::COMPARTIMENT_SPRINKLE } else if e.compartiments > 1 { ps::COMPARTIMENT } else { ps::COMPARTIMENT_NIVEAU };
+    let mut c = chiffre("ps.compartiment", "Surface d'un compartiment", seuil, o.surface / e.compartiments.max(1) as f64, seuil.v, false);
+    let recoupe = e.compartiments < 2 || !e.portes.is_empty();
+    if !recoupe {
+        c.statut = Statut::Ecart;
+        c.mesure = Some(r3(o.surface));
+        c.detail = "Aucune file ne reçoit le mur de recoupement sans couper une rampe".into();
+    } else if e.compartiments > 1 {
+        c.detail = format!("{} compartiments par niveau en moyenne, murs EI 60 et portes E 60-C", e.compartiments);
+    }
+    out.push(c);
+    let n = ps::NIVEAUX_SANS_SPRINKLEURS;
+    let mut c = info("ps.sprinkleurs", "Sprinkleurs", n.source, "");
+    c.statut = Statut::Conforme;
+    c.detail = if e.sprinkleurs_exiges { "Exigés à tous les niveaux au-delà de deux, et retenus" } else if e.sprinkleurs { "Retenus, sans être exigés jusqu'à deux niveaux" } else { "Non exigés jusqu'à deux niveaux" }.into();
+    out.push(c);
+    let q = ps::DESENFUMAGE[usize::from(e.sprinkleurs)];
+    let mut c = info(
+        "ps.desenfumage",
+        "Désenfumage mécanique",
+        q.source,
+        &format!("Extraction de {:.0} m³/h par véhicule, amenée d'air de {:.0} m³/h ; gaines à 8 m/s, à confirmer", q.v, e.amenee),
+    );
+    (c.mesure, c.unite) = (Some(r3(e.extraction)), q.unite.into());
+    if !e.manque.is_empty() {
+        c.statut = Statut::Ecart;
+        c.detail = format!("Aucune place pour {}", e.manque.join(", "));
+    }
+    out.push(c);
+    let feu = ps::FEU[usize::from(e.sprinkleurs)];
+    out.push(Constat { mesure: Some(feu.v), unite: feu.unite.into(), ..info("ps.feu", "Tenue au feu", feu.source, "Porteurs et planchers, à vérifier par le bureau d'études") });
+    out.push(Constat {
+        mesure: Some(e.profondeur_totale),
+        unite: "m".into(),
+        ..info("sol.fouille", "Profondeur sous le terrain", "Étude géotechnique", &format!("Paroi de {} m et nappe à confirmer par une étude de sol", format!("{:.2}", e.paroi).replace('.', ",")))
+    });
 }

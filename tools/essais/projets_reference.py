@@ -14,6 +14,7 @@ CAS = {
     site.entries.push({ edge: 1, t: 0.4 });""",
   "silo": """site = normSite(EXAMPLES.ruisseau()); params = { ...DEFAULT_PARAMS, silo: true, silo_niveaux: 3, silo_rampes: "helice", angle: 12, silo_densite: "courte", silo_ventile: false, silo_controle: true, silo_voies: 2 };
     site.slab = { cx: 80, cy: 25, w: 90, h: 32, rot: 12, fixe: [1, 0] }; site.rampes = [[70, 20], null];""",
+  "enterre": """site = normSite(EXAMPLES.rectangle()); params = { ...DEFAULT_PARAMS, silo: true, silo_enterre: true, silo_niveaux: 2, silo_terre: 0.8, silo_paroi: 0.5, silo_sprinkleurs: true, silo_acces: "dedans", silo_pente_acces: 12, silo_etage: 3 };""",
   "pente": """site = normSite(EXAMPLES.ruisseau()); params = { ...DEFAULT_PARAMS, silo: true, pente: true, pente_parti: "balcon", pente_places: 46.4, pente_hauteur: 7, pente_recul: 3, pente_travee: 9 };""",
   "sans_batiment": "site = normSite({ parcel: [[0, 0], [60, 0], [60, 40], [0, 40]], setbacks: [3], exclusions: [], buildings: [], landscapes: [], entries: [{ edge: 2, t: 0.25 }] }); params = { ...DEFAULT_PARAMS, programme: 'privatif' };",
 }

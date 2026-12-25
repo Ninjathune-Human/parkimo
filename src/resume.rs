@@ -142,6 +142,18 @@ pub fn resume(projet: &Projet, plan: &PlanVu) -> Value {
             "dalle": { "longueur": o["longueur"], "largeur": o["largeur"], "surface_m2": o["surface"], "direction_des_allees": o["angle"] },
             "rampes": o["implantation"],
             "hauteur_etage": o["hauteur_etage"],
+            "enterre": o.get("enterre").filter(|e| e.is_object()).map(|e| json!({
+                "profondeur": e["profondeur_totale"],
+                "sprinkleurs": e["sprinkleurs"],
+                "compartiments_par_niveau": e["compartiments"],
+                "rampe_d_acces": { "dehors": e["acces"]["dehors"], "pente": e["acces"]["pente"], "longueur": e["acces"]["longueur"] },
+            })),
+            "plateforme": o.get("plateforme").filter(|x| x.is_object()).map(|x| json!({
+                "altitude_ngf": x["cote"],
+                "terre_m3": { "deblai": x["deblai"], "remblai": x["remblai"] },
+                "terre_a_retenir_en_limite": { "amont": x["amont"], "aval": x["aval"] },
+                "hauteur_au_dessus_de_la_voie_aux_entrees": liste(x, "entrees").iter().map(|e| e["ecart"].clone()).collect::<Vec<_>>(),
+            })),
             "distance_max_a_un_escalier": ev.get("distance_max").cloned().unwrap_or(Value::Null),
             "places_trop_loin_d_un_escalier": ev.get("hors").cloned().unwrap_or(Value::Null),
         });

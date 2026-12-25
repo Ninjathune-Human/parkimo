@@ -11,7 +11,7 @@ let EN3D = false, vue3 = null, nivPlan = NIV;
 const PLATRE = "#F4F3F0", GRAPHITE = "#41474B";
 const MATIERES = {
   terrain: "#D3D6D2", terre: "#C4C1B8", enrobe: GRAPHITE, place: "#50575C", plante: "#C5CDBE", noue: "#B7C3B2", bassin: "#B2C1BD", trottoir: "#E3E2DE",
-  batiment: PLATRE, acrotere: PLATRE, porte: GRAPHITE, auvent: PLATRE, dalle: PLATRE, poteau: PLATRE, poutre: PLATRE, mur: "#E8E6E0", voile: PLATRE, ventelle: "#8D959A", noyau: PLATRE, garde_corps: PLATRE,
+  batiment: PLATRE, acrotere: PLATRE, porte: GRAPHITE, auvent: PLATRE, dalle: PLATRE, poteau: PLATRE, poutre: PLATRE, mur: "#E8E6E0", voile: PLATRE, ventelle: "#8D959A", noyau: PLATRE, garde_corps: PLATRE, gaine: "#C9CCC8",
   garde: "#4E555A", pieton: "#8E979B", ombriere: "#59636B", rampe: GRAPHITE, marque: "#F2F2EF", voisin: "#E6E7E4", borne: "#3E9B6E", carrosserie: "#FAFAF8", vitrage: "#A3ABB0", tronc: "#BDB8AC", feuillage: "#CDD4C7",
   pmr: "#2E77D8", irve: "#3E9B6E", pmr_irve: "#2A8C9E",
 };
@@ -25,11 +25,12 @@ let RENDU = "maquette"; try { RENDU = RENDUS[localStorage.getItem("parkimo.rendu
 
 const PEINTS = { enrobe: 1, rampe: 1, pieton: 2, place: 2, noue: 2, pmr: 3, irve: 3, pmr_irve: 3, marque: 4 }; // posés sur un sol : avancés d'autant de crans
 // Plume de chaque pièce : contours forts pour l'ouvrage, moyens pour ses parties, fins pour le détail.
-const PLUMES = { batiment: "fort", dalle: "fort", mur: "fort", voile: "fort", ventelle: "fin", noyau: "moyen", acrotere: "moyen", garde_corps: "moyen", poteau: "moyen", poutre: "moyen", ombriere: "moyen", rampe: "moyen", voisin: "moyen", trottoir: "fin", plante: "fin", noue: "fin", bassin: "fin", enrobe: "fin", porte: "fin", auvent: "fin", borne: "fin" };
+const PLUMES = { batiment: "fort", dalle: "fort", mur: "fort", voile: "fort", ventelle: "fin", noyau: "moyen", gaine: "moyen", acrotere: "moyen", garde_corps: "moyen", poteau: "moyen", poutre: "moyen", ombriere: "moyen", rampe: "moyen", voisin: "moyen", trottoir: "fin", plante: "fin", noue: "fin", bassin: "fin", enrobe: "fin", porte: "fin", auvent: "fin", borne: "fin" };
 const SUR_PLACE = new Set(["batiment", "acrotere", "porte", "auvent", "poteau"]); // d'aplomb, même sur un sol en pente
 const HAUTEUR_VOISIN = 6; // m, faute de la connaître
 const MAILLE = 2; // m : maille des triangles couchés sur le relief
 const PENCHE = 0.54; // hauteur de la première vue : 31° au-dessus de l'horizon
+const PLONGE = 0.92; // et dans une fouille : 53°, pour voir le sol derrière la paroi
 
 class Vue3D {
   constructor(T, cv) {
@@ -147,9 +148,11 @@ class Vue3D {
   // ---------------------------------------------------------------- l'étude
   construire(S) {
     this.vider(this.parc); this.S = S;
-    // En pente, l'ouvrage est donné en altitudes ; un parc de surface suit le relief ; un silo est posé à plat, à l'altitude moyenne de son terrain.
+    // En pente, l'ouvrage est donné en altitudes ; un parc de surface suit le relief ; un ouvrage est posé sur sa plate-forme.
     const dalle = layout.ouvrage && layout.ouvrage.dalle, trait = RENDU === "trait", lots = new Map(), plis = new Map();
-    this.pose = S.ngf || !this.relief ? 0 : dalle ? dalle.reduce((s, p) => s + this.sol(p[0], p[1]), 0) / dalle.length : "relief";
+    this.pose = S.ngf || !this.relief ? 0 : dalle ? (plateforme() ? layout.ouvrage.cote : this.sol(...dalle[0])) : "relief";
+    // Parc enterré : la surface est au-dessus de tous les niveaux, et le sol, avec ce qu'il porte, au rang suivant.
+    const n = enterre() ? layout.ouvrage.niveaux : null; this.rang = { surface: n, sol: n === null ? 0 : n + 1 };
     const range = (M) => (niveau, nom, pose = this.pose) => { const k = niveau + "|" + nom + "|" + pose; if (!M.has(k)) M.set(k, { niveau, nom, pose, t: [] }); return M.get(k).t; }, lot = range(lots), pli = range(plis);
     const local = (p) => (this.pose === "relief" ? this.drape(p[0], p[1]) : this.pose), centre = (P) => P.reduce((c, p) => [c[0] + p[0] / P.length, c[1] + p[1] / P.length], [0, 0]);
     for (const v of S.volumes) {
@@ -157,7 +160,7 @@ class Vue3D {
       const pose = this.pose === "relief" && SUR_PLACE.has(v.matiere) ? local(centre(v.anneaux[0])) : this.pose, z0 = v.matiere === "terrain" ? null : v.z0 - (v.matiere === "batiment" ? 3 : 0);
       this.prisme(lot(v.niveau, v.matiere, pose), v.anneaux, z0, v.z1);
       if (PLUMES[v.matiere]) this.aretes(pli(v.niveau, PLUMES[v.matiere], pose), v.anneaux, v.matiere === "batiment" ? v.z0 : z0, v.z1);
-      if (dalle && v.matiere === "dalle") this.prisme(lot(v.niveau, "enrobe", pose), v.anneaux, null, v.z1 + 0.003); // tout le plateau roule
+      if (dalle && v.matiere === "dalle" && v.niveau !== this.rang.surface) this.prisme(lot(v.niveau, "enrobe", pose), v.anneaux, null, v.z1 + 0.003); // tout le plateau roule
     }
     // Pièces inclinées : une arête commune à deux pièces de même matière n'est pas un pli.
     const communes = new Map(), cle = (p) => p.map((x) => Math.round(x * 200)).join();
@@ -180,15 +183,15 @@ class Vue3D {
     for (const g of S.gardes) if (trait) this.gardeTrait(pli(g.niveau, "fin"), g.axe); else this.gardeCorps(lot(g.niveau, "garde"), g.axe);
     if (VIS.rampes) for (const r of S.rampes) this.ruban(lot(r.niveau, "rampe"), pli(r.niveau, "moyen"), r);
     if (VIS.places) this.places(S, lot, pli);
-    for (const f of S.fleches) this.fleche(lot(0, "marque"), pli(0, "marque"), f);
-    if (VIS.arbres) this.arbres(S.arbres.map((a) => ({ ...a, z: a.z + local(a.p) })), trait && pli(0, "fin", 0));
+    for (const f of S.fleches) this.fleche(lot(this.rang.sol, "marque"), pli(this.rang.sol, "marque"), f);
+    if (VIS.arbres) this.arbres(S.arbres.map((a) => ({ ...a, z: a.z + local(a.p) })), trait && pli(this.rang.sol, "fin", 0));
     this.niveaux = new Map();
     const groupe = (n) => { if (!this.niveaux.has(n)) { const g = new this.T.Group(); this.niveaux.set(n, g); this.parc.add(g); } return this.niveaux.get(n); };
     if (VIS.vehicules) for (const n of new Set(S.places.map((p) => p.niveau))) this.voitures(S.places.map((p, i) => [p, i]).filter(([p]) => p.niveau === n), local, groupe(n), trait && pli(n, "fin", 0));
     for (const { niveau, nom, pose, t } of lots.values()) if (t.length) groupe(niveau).add(this.maille(nom, this.poser(t, pose), pose));
     for (const { niveau, nom, pose, t } of plis.values()) if (t.length) groupe(niveau).add(this.traits(nom, this.poserTraits(t, pose)));
     for (const n of lisses) groupe(n.niveau).add(this.nappe(n));
-    if (this.feuilles) for (const o of this.feuilles) groupe(0).add(o); this.feuilles = null;
+    if (this.feuilles) for (const o of this.feuilles) groupe(this.rang.sol).add(o); this.feuilles = null;
   }
   // Fonds, marquages, hachures et bornes.
   places(S, lot, pli) {
@@ -259,7 +262,7 @@ class Vue3D {
     const g = new T.PlaneGeometry(w, h, nx, ny), P = g.attributes.position, boites = S.vides.map((v) => [0, 1].map((i) => Math.min(...v.map((q) => q[i]))).concat([0, 1].map((i) => Math.max(...v.map((q) => q[i]))))), creux = (x, y) => S.vides.some((v, i) => x > boites[i][0] && x < boites[i][2] && y > boites[i][1] && y < boites[i][3] && pointInPoly([x, y], v)); let bas = Infinity; const dedans = [];
     for (let i = 0; i < P.count; i++) { const x = P.getX(i) + x0 + w / 2, y = P.getY(i) + y0 + h / 2, z = this.sol(x, y); bas = Math.min(bas, z); P.setXYZ(i, x, y, z); dedans.push(creux(x, y)); }
     const I = g.index.array, garde = []; for (let i = 0; i < I.length; i += 3) if (!(dedans[I[i]] && dedans[I[i + 1]] && dedans[I[i + 2]])) garde.push(I[i], I[i + 1], I[i + 2]); // le terrain n'existe pas sous l'étude ; la texture en découpe le bord
-    g.setIndex(garde); g.computeVertexNormals(); this.pied = bas - (this.relief ? 5 : 1.5);
+    g.setIndex(garde); g.computeVertexNormals(); this.pied = Math.min(bas - (this.relief ? 5 : 1.5), S.fond ? this.pose - S.fond : Infinity);
     const tx = new T.CanvasTexture(this.peindre(S, B)); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
     const m = new T.Mesh(g, new T.MeshLambertMaterial({ map: tx, alphaTest: 0.5, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 40 })); m.userData.texture = true; m.receiveShadow = m.castShadow = true; this.decor.add(m);
     // Tranche de la maquette, et raccord entre le terrain et une étude calculée à plat.
@@ -320,15 +323,17 @@ class Vue3D {
   }
   // Niveau affiché : ceux du dessus s'effacent, et avec eux les poutres qui les portent.
   montrer() {
-    const a = nivActif(), haut = !nivListe().length || a === "dernier" || a === "eclate" ? Infinity : a === "rdc" ? 0 : 1;
-    for (const [n, g] of this.niveaux) { g.visible = n <= haut; if (layout.ouvrage) for (const o of g.children) if (o.name === "poutre") o.visible = n < haut; }
+    const a = nivActif(), { sol, surface } = this.rang, x = layout.ouvrage && a !== "eclate" ? etage() : null, haut = !nivListe().length || a === "eclate" || a === "surface" || (a === "dernier" && surface === null) ? Infinity : x ? x.de : a === "rdc" ? 0 : 1;
+    // Parc enterré : un niveau profond se montre à la place de R-1, au fond de la fouille ; éclaté, sans le sol.
+    this.leve = surface !== null && haut < surface ? this.S.niveaux[surface - 1].z - this.S.niveaux[haut].z : 0;
+    for (const [n, g] of this.niveaux) { g.visible = surface !== null && n === sol ? a !== "eclate" : n <= haut; if (layout.ouvrage) for (const o of g.children) if (o.name === "poutre") o.visible = n < haut; }
     const dep = a === "eclate" ? 1 : 0; if (dep !== this.dep) { this.dep = dep; this.cadrer(true); }
     this.r.shadowMap.needsUpdate = true;
   }
   // Éclaté : chaque niveau monte à la verticale jusqu'à découvrir en entier celui du dessous, l'un après l'autre.
   eclater(D) {
     const N = this.S.niveaux, K = N.length - 1, r = K > 0 ? Math.min(0.14, 0.45 / K) : 0;
-    for (const [n, g] of this.niveaux) { const k = lisse(Math.min(1, Math.max(0, (D - (K - n) * r) / (1 - K * r)))); g.position.z = N[n] ? (n * this.ecart - N[n].z + N[0].z) * k : 0; }
+    for (const [n, g] of this.niveaux) { const k = lisse(Math.min(1, Math.max(0, (D - (K - n) * r) / (1 - K * r)))); g.position.z = N[n] ? (n * this.ecart - N[n].z + N[0].z) * k + (this.leve || 0) * (1 - k) : 0; }
     this.decor.visible = D < 0.02; this.soleil.shadow.intensity = (RENDUS[RENDU](this.nuit).ombre || 0) * (1 - D); // un niveau écarté ne fait pas d'ombre à celui du dessous
   }
   eclairer(B) {
@@ -379,19 +384,20 @@ class Vue3D {
     const S = this.S; if (!S) return; this.bouge = false; // l'étude reste cadrée tant que la vue n'est pas déplacée à la main
     const p = layout.pente, z = (q) => (S.ngf ? q[2] : this.pose === "relief" ? this.drape(q[0], q[1]) : this.pose), dep = +(nivActif() === "eclate"), D = (n) => (p ? p.niveaux[n].dalle : layout.ouvrage.dalle), coins = [[S.min[0], S.min[1]], [S.max[0], S.min[1]], [S.max[0], S.max[1]], [S.min[0], S.max[1]]], P = [];
     if (p) { for (const n of p.niveaux) n.dalle.forEach((c, i) => P.push([...c, n.altitudes[i] + 1.5])); for (const c of p.poteaux) P.push([...c.p, c.bas]); if (p.rampe) for (const c of p.rampe.contour) P.push([...c, p.rampe.altitudes[0]]); }
+    else if (!dep && enterre()) for (const c of D(0)) P.push([...c, z(c) - enterre().profondeur], [...c, z(c) + 2]);
     else if (!dep) for (const c of layout.ouvrage ? D(0) : [...outline(), ...coins.filter((c) => pointInPoly(c, outline()))]) P.push([...c, z(c)], [...c, z(c) + S.haut]); // un silo remplit l'écran, un parc de surface montre sa parcelle
     let az = -0.62; // en pente, l'aval est en q[3] − q[0] ; éclaté, le grand côté est presque à l'horizontale
     if (p) { const [o, , , f] = p.niveaux[0].dalle; az = Math.atan2(f[0] - o[0], -(f[1] - o[1])) + 0.42; }
     else if (dep) { const [a, b] = D(0).map((q, i, F) => [q, F[(i + 1) % F.length]]).sort(([a, b], [c, d]) => Math.hypot(d[0] - c[0], d[1] - c[1]) - Math.hypot(b[0] - a[0], b[1] - a[1]))[0], u = Math.atan2(b[1] - a[1], b[0] - a[0]) - 0.42; az = u - Math.round((u - az) / Math.PI) * Math.PI; }
     az += Math.round((this.vue.az - az) / (2 * Math.PI)) * 2 * Math.PI;
-    const a = freeArea(4, 3, 14), avant = this.vue; this.vue = { ...avant, az, el: PENCHE }; const { d, h } = this.axes(); this.vue = avant;
+    const a = freeArea(4, 3, 14), avant = this.vue, el = enterre() ? PLONGE : PENCHE; this.vue = { ...avant, az, el }; const { d, h } = this.axes(); this.vue = avant;
     if (dep) { // écart : la plus grande hauteur d'un plateau à l'écran
       const N = S.niveaux, plat = (q) => [q[0] * d[0] + q[1] * d[1], q[0] * h[0] + q[1] * h[1]]; let e = 0;
       for (const n of N.keys()) { const F = D(n).map(plat), x = F.map((q) => q[0]), [u, v] = [Math.min(...x), Math.max(...x)]; for (let i = 1; i < 40; i++) { const c = u + (v - u) * i / 40, Y = F.flatMap((q, k) => { const s = F[(k + 1) % F.length]; return (q[0] > c) === (s[0] > c) ? [] : [q[1] + (s[1] - q[1]) * (c - q[0]) / (s[0] - q[0])]; }); e = Math.max(e, Math.max(...Y) - Math.min(...Y)); } }
-      this.ecart = (e + 4) / h[2]; for (const n of N.keys()) for (const c of D(n)) P.push([...c, (S.ngf ? N[0].z : z(c)) + n * this.ecart + 1.5]);
+      this.ecart = (e + 4) / h[2]; for (const n of N.keys()) for (const c of D(n)) P.push([...c, (S.ngf ? 0 : z(c)) + N[0].z + n * this.ecart + 1.5]);
     }
     const sc = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2], X = P.map((q) => sc(q, d)), Y = P.map((q) => sc(q, h)), [ax, bx, ay, by] = [Math.min(...X), Math.max(...X), Math.min(...Y), Math.max(...Y)], c0 = P[0], c = c0.map((v, i) => v + d[i] * ((ax + bx) / 2 - X[0]) + h[i] * ((ay + by) / 2 - Y[0]));
-    this.aller({ x: c[0], y: c[1], z: c[2], s: 0.94 * Math.min((a.x1 - a.x0) / (bx - ax), (a.y1 - a.y0) / (by - ay)), az, el: PENCHE, mx: this.w / 2 - (a.x0 + a.x1) / 2, my: this.h / 2 - (a.y0 + a.y1) / 2, dep }, anime ? 900 : 0);
+    this.aller({ x: c[0], y: c[1], z: c[2], s: 0.94 * Math.min((a.x1 - a.x0) / (bx - ax), (a.y1 - a.y0) / (by - ay)), az, el, mx: this.w / 2 - (a.x0 + a.x1) / 2, my: this.h / 2 - (a.y0 + a.y1) / 2, dep }, anime ? 900 : 0);
   }
 
   // Point visible d'une matière qui rend `loin` le plus petit, à l'écran ; à défaut, un point caché.

@@ -1,9 +1,13 @@
 // ============================================================================
 // Paramètres.
 // ============================================================================
-const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_cote", "silo_pente", "silo_largeur", "silo_helice", "silo_volee", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_vide", "silo_pietons", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
+const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_terre", "silo_paroi", "silo_cote", "silo_pente_acces", "silo_pente", "silo_largeur", "silo_helice", "silo_volee", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_vide", "silo_pietons", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
 // Champs laissés vides quand le réglage est à zéro : pas de limite.
 const LIBRES = ["pente_places", "pente_hauteur", "pente_etage", "silo_pietons"];
+// Champs propres à un parc enterré, et champs sans objet pour lui.
+const ENTERRE = ["silo_terre", "silo_paroi", "silo_pente_acces"], HORS_SOL = ["silo_facade", "silo_vide", "silo_voies"];
+// Rampes qu'un parc enterré n'admet pas : demi-niveaux, plateaux inclinés, tours hors de la dalle.
+const RAMPES_HORS_SOL = ["demi", "inclines", "helice_ext", "helice_facade"];
 // Densité de la trame du silo : libellés du bilan et du tableur.
 const DENSITE = { longue: "Longue", moyenne: "Moyenne", courte: "Courte" };
 const IMPLANTATION = { rangee: "En rangée", pignon: "En pignon", demi: "Demi-niveaux", helice: "Hélice", helice_ext: "Hélices hors dalle", helice_double: "Hélice à double sens", helice_centre: "Double sens au centre", helice_anneau: "Double sens en anneau", helice_facade: "Double sens en façade", inclines: "Plateaux inclinés" };
@@ -38,12 +42,14 @@ $("#c-bar").addEventListener("input", (ev) => {
 });
 $("#c-reset").addEventListener("click", () => { BAREME = JSON.parse(JSON.stringify(BAREME_0)); saveBareme(); buildBareme(); updateCost(); toast("Barème d'origine rétabli"); });
 buildBareme();
+// Ce que le barème ne chiffre pas, et pourquoi.
+const horsBareme = () => (layout.pente ? "Le barème vaut pour un parc de surface : il ne chiffre pas un parc en pente, sur poteaux et avec un mur de soutènement." : layout.ouvrage && layout.ouvrage.enterre ? "Le barème vaut pour un parc de surface : il ne chiffre ni la fouille, ni la paroi, ni le désenfumage d'un parc enterré." : "");
 function updateCost() {
   const n = layout && layout.metrics ? layout.metrics.stalls : 0, ord = (x) => [Math.min(x[0], x[1]), Math.max(x[0], x[1])], rng = (r) => `${fmtInt(r[0])} – ${fmtInt(r[1])}`;
   if (!n) { for (const id of ["#c-mid", "#c-tr", "#c-tt", "#c-er", "#c-et"]) $(id).textContent = "–"; $("#c-midlabel").textContent = ""; $("#c-note").textContent = "Aucun plan calculé."; return; }
   // Tranche : la plus basse qui contient n (à 50 places exactement, la tranche 20-50) ; hors barème, tranche extrême.
   let i = BAREME.findIndex((r) => n <= r.b); if (i < 0) i = BAREME.length - 1;
-  if (layout.pente) { for (const id of ["#c-mid", "#c-tr", "#c-tt", "#c-er", "#c-et"]) $(id).textContent = "–"; $("#c-midlabel").textContent = ""; $("#c-note").textContent = "Le barème vaut pour un parc de surface : il ne chiffre pas un parc en pente, sur poteaux et avec un mur de soutènement."; return; }
+  const hors = horsBareme(); if (hors) { for (const id of ["#c-mid", "#c-tr", "#c-tt", "#c-er", "#c-et"]) $(id).textContent = "–"; $("#c-midlabel").textContent = ""; $("#c-note").textContent = hors; return; }
   const r = BAREME[i], T = ord(r.t), E = ord(r.e), tot = (x) => [n * x[0], n * x[1]];
   $("#c-bar").querySelectorAll("tr[data-i]").forEach((tr) => tr.classList.toggle("cur", +tr.dataset.i === i));
   const tt = tot(T), et = tot(E);
@@ -71,7 +77,10 @@ function syncParamsUI() {
   for (const b of $("#ascn-seg").children) b.setAttribute("aria-pressed", String(+b.dataset.n === params.silo_ascenseurs));
   $("#vo-sel").value = params.silo_voiles; $("#fa-sel").value = params.silo_parement; $("#vide-field").hidden = params.silo_parement === "ouverte";
   $("#ra-sel").value = params.silo_rampes; $("#asc-sel").value = params.silo_asc || "deux"; $("#p-silo_ventile").checked = params.silo_ventile !== false;
-  $("#ra-field").hidden = $("#pslv-field").hidden = Math.round(params.silo_niveaux) < 2;
+  for (const b of $("#pos-seg").children) b.setAttribute("aria-pressed", String((b.dataset.e === "1") === !!params.silo_enterre));
+  $("#terre-field").hidden = !params.silo_enterre;
+  $("#ac-sel").value = params.silo_acces; for (const o of $("#ra-sel").options) o.disabled = o.hidden = !!params.silo_enterre && RAMPES_HORS_SOL.includes(o.value);
+  champsNiveaux();
   for (const b of $("#sl-seg").children) b.setAttribute("aria-pressed", String(+b.dataset.sl === params.slant));
   updateSlantNote();
   const auto = params.angle === null;
@@ -79,11 +88,16 @@ function syncParamsUI() {
   $("#o-range").hidden = auto; if (!auto) $("#o-range").value = Math.round(params.angle);
   updateParties(); majVues();
 }
+// Ce que le nombre de niveaux décide : largement ventilé, sprinkleurs d'office au-delà de deux sous-sols.
+function champsNiveaux() {
+  const n = Math.round(params.silo_niveaux), exiges = n > 2;
+  $("#pslv-field").hidden = n < 2; $("#p-silo_sprinkleurs").checked = !!params.silo_sprinkleurs; $("#psp-field").hidden = exiges; $("#r-sprinkleurs").hidden = !exiges;
+}
 function choisirType(t) { COUPE = COUPE && t === "pente"; params.silo = t === "silo"; params.pente = t === "pente"; if (params.pente) NIV = "dernier"; setSel(null); }
 let paramTimer = null;
 for (const k of PKEYS) $("#p-" + k).addEventListener("input", (ev) => {
   const v = LIBRES.includes(k) && !ev.target.value.trim() ? 0 : parseFloat(ev.target.value.replace(",", ".")); if (!isFinite(v)) return;
-  params[k] = v; if (k === "silo_niveaux") $("#ra-field").hidden = $("#pslv-field").hidden = Math.round(v) < 2; clearTimeout(paramTimer); paramTimer = setTimeout(() => { lastAngle = null; solve(false); commit(); }, 120);
+  params[k] = v; if (k === "silo_niveaux") champsNiveaux(); if (k === "silo_cote") params.silo_calage = "imposee"; clearTimeout(paramTimer); paramTimer = setTimeout(() => { lastAngle = null; solve(false); commit(); }, 120);
 });
 $("#prog-seg").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-g]"); if (!b || b.dataset.g === params.programme) return;
@@ -93,6 +107,17 @@ $("#t-seg").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-t]"); if (!b || b.dataset.t === typeEtude()) return;
   choisirType(b.dataset.t); syncParamsUI(); lastAngle = null; solve(false); commit();
 });
+$("#pos-seg").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-e]"); if (!b || (b.dataset.e === "1") === !!params.silo_enterre) return;
+  params.silo_enterre = b.dataset.e === "1"; NIV = EN3D ? "dernier" : ""; if (params.silo_enterre && RAMPES_HORS_SOL.includes(params.silo_rampes)) params.silo_rampes = "auto";
+  setSel(null); syncParamsUI(); lastAngle = null; solve(false); commit();
+});
+$("#cal-seg").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-c]"); if (!b || b.dataset.c === params.silo_calage) return;
+  if (b.dataset.c === "imposee") params.silo_cote = plateforme().cote; params.silo_calage = b.dataset.c; syncParamsUI(); solve(false); commit();
+});
+$("#p-silo_sprinkleurs").addEventListener("change", (ev) => { params.silo_sprinkleurs = ev.target.checked; solve(false); commit(); });
+$("#ac-sel").addEventListener("change", (ev) => { params.silo_acces = ev.target.value; solve(false); commit(); });
 $("#p-ombrieres").addEventListener("change", (ev) => { params.ombrieres = ev.target.checked; solve(false); commit(); });
 $("#p-silo_rives").addEventListener("change", (ev) => { params.silo_rives = ev.target.checked; lastAngle = null; solve(false); commit(); });
 $("#p-silo_inverse").addEventListener("change", (ev) => {

@@ -187,6 +187,16 @@ function syncExample() {
   $("#new-mine").hidden = exampleName !== "mine" && !mineSite;
   $("#projet-nom").textContent = exampleName === "mine" ? "Mon projet" : "Exemple";
   document.querySelectorAll("[data-ex]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ex === exampleName)));
+  accueil();
+}
+// Ce qu'il reste à faire avant d'étudier : définir la zone sur l'exemple, puis toucher la parcelle. Un seul bouton plein à la fois.
+const PARCELLE_EXEMPLE = JSON.stringify(EXAMPLES.ruisseau().parcel);
+function accueil() {
+  // Un exemple retouché reste un exemple tant que sa parcelle est la même.
+  const mien = exampleName === "mine" && (!!basemap || JSON.stringify(site.parcel) !== PARCELLE_EXEMPLE), vide = !site.parcel.length, choisir = vide && baseShown() && mode !== "draw", h = $("#hint");
+  $("#b-zone").hidden = mien; $("#n-map").hidden = !mien; $("#b-export").classList.toggle("primary", mien); $("#n-blank").hidden = !mien && !mineSite && !basemap;
+  document.body.classList.toggle("vide", vide); h.classList.toggle("etape", choisir);
+  h.textContent = mode === "draw" ? "Touchez pour placer les sommets, puis le premier pour fermer. Échap annule." : choisir ? "Touchez la parcelle de votre projet" : "Glissez sommets, reculs, accès et bâtiments. Touchez un bord pour ajouter un sommet ou l'arrondir.";
 }
 // Un exemple modifié devient « Mon site », sauf si un site calé sur un fond de carte est déjà mis de côté.
 function markMine() { if (exampleName !== "mine" && !basemap) { exampleName = "mine"; mineSite = null; syncExample(); } }

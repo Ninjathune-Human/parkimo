@@ -57,7 +57,7 @@ impl Relief {
     }
 
     /// Nœuds renseignés à l'intérieur d'un contour : position et altitude.
-    fn dans(&self, contour: &[P2]) -> Vec<(P2, f64)> {
+    pub(crate) fn dans(&self, contour: &[P2]) -> Vec<(P2, f64)> {
         let zone = Region::new(vec![contour.iter().map(|p| v2(p[0], p[1])).collect()]);
         let noeuds = (0..self.ny()).flat_map(|j| (0..self.nx).map(move |i| (i, j)));
         noeuds

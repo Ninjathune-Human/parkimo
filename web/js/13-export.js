@@ -3,7 +3,7 @@
 // ============================================================================
 // Calque de l'interface → calques AutoCAD correspondants.
 const DXF_LAYERS = {
-  places: ["PRJ_PLACES", "PRJ_PLACES_PMR", "PRJ_PLACES_IRVE", "PRJ_PLACES_IRVE_EQ", "PRJ_PLACES_BAS", "PRJ_PLACES_IRVE_BAS", "PRJ_PLACES_IRVE_EQ_BAS"], pvoirie: ["PRJ_VOIRIE", "PRJ_VOIRIE_BAS", "PRJ_RAMPES"], girations: ["PRJ_GIRATIONS"], noyaux: ["PRJ_NOYAUX"], facades: ["STR_FACADES"], pietons: ["PRJ_PIETONS"], structure: ["STR_DALLE", "STR_DALLE_BAS", "STR_MUR", "STR_POUTRES", "STR_POTEAUX", "STR_AXES", "STR_REPERES"], sens: ["PRJ_SIGNALISATION"], ilots: ["PRJ_ILOTS", "PRJ_NOUES"],
+  places: ["PRJ_PLACES", "PRJ_PLACES_PMR", "PRJ_PLACES_IRVE", "PRJ_PLACES_IRVE_EQ", "PRJ_PLACES_BAS", "PRJ_PLACES_IRVE_BAS", "PRJ_PLACES_IRVE_EQ_BAS"], pvoirie: ["PRJ_VOIRIE", "PRJ_VOIRIE_BAS", "PRJ_RAMPES", "PRJ_SURFACE", "PRJ_PLATEFORME"], incendie: ["PRJ_VENTILATION"], girations: ["PRJ_GIRATIONS"], noyaux: ["PRJ_NOYAUX"], facades: ["STR_FACADES"], pietons: ["PRJ_PIETONS"], structure: ["STR_DALLE", "STR_DALLE_BAS", "STR_MUR", "STR_POUTRES", "STR_POTEAUX", "STR_AXES", "STR_REPERES"], sens: ["PRJ_SIGNALISATION"], ilots: ["PRJ_ILOTS", "PRJ_NOUES"],
   vehicules: ["HAB_VEHICULES"], arbres: ["HAB_ARBRES"],
   pbati: ["PRJ_BATIMENTS", "PRJ_ESPACES_VERTS", "PRJ_BASSIN_TALUS_HAUT", "PRJ_BASSIN_TALUS_BAS"], servitudes: ["PRJ_SERVITUDES"], recul: ["PRJ_RECUL"],
   courbes: ["TER_COURBES", "TER_COURBES_MAITRESSES", "TER_ALTITUDES"],
@@ -137,17 +137,33 @@ function buildXls() {
   }
   row("Parcelle par place", n ? m.m2_parcel_per_stall : "", "m² / place", "N1"); row("Densité", n && pa ? n / (pa / 10000) : "", "places / ha", "N1");
   if (pe) penteRows(pe, sec, row);
+  const pf = plateforme();
+  if (pf) {
+    sec("Plate-forme");
+    row("Cote", pf.cote, `m NGF, ${{ equilibree: "déblai et remblai équilibrés", entree: "au niveau de la voie à l'entrée", imposee: "imposée" }[params.silo_calage]}`, "N2");
+    pf.entrees.forEach((e, i) => row(pf.entrees.length > 1 ? `Au-dessus de la voie, entrée ${i + 1}` : "Au-dessus de la voie, à l'entrée", e.ecart, "m", "N2"));
+    row("Déblai", pf.deblai, "m³ en place" + (enterre() ? ", hors fouille du parc" : "")); row("Remblai", pf.remblai, "m³ en place");
+    row("Terre retenue en amont", pf.amont, "m, en limite de parcelle", "N1"); row("Terre retenue en aval", pf.aval, "m, en limite de parcelle", "N1");
+  }
   sec("Hypothèses de calcul");
   // Réglages du type d'étude en cours : ceux que la page montre.
   const propre = (k) => $("#p-" + k).closest("[data-ou]").dataset.ou.split(" ").some((x) => x.startsWith(typeEtude() + ":"));
-  for (const k of PKEYS.filter(propre)) { const lab = $(`label[for="p-${k}"]`), u = $("#p-" + k).parentElement.textContent.trim(); if (lab) row(lab.textContent, LIBRES.includes(k) && !params[k] ? $("#p-" + k).placeholder.toLowerCase() : params[k], u, "N2"); }
+  const sansObjet = layout.ouvrage ? (layout.ouvrage.enterre ? HORS_SOL : ENTERRE) : [];
+  for (const k of PKEYS.filter((k) => propre(k) && !sansObjet.includes(k))) { const lab = $(`label[for="p-${k}"]`), u = $("#p-" + k).parentElement.textContent.trim(); if (lab) row(lab.textContent, LIBRES.includes(k) && !params[k] ? $("#p-" + k).placeholder.toLowerCase() : params[k], u, "N2"); }
   if (layout.ouvrage) {
     const pl = layout.ouvrage.plancher;
     const ov = layout.ouvrage;
-    if (ov.niveaux > 1) {
-      row("Niveaux", ov.niveaux, ov.demi_niveaux ? `niveaux (${2 * ov.niveaux} demi-niveaux)` : "niveaux"); row("Places au rez", ov.places_rdc, "places"); if (ov.niveaux > 2) row("Places par niveau courant", ov.places_niveau, "places"); row("Places au dernier niveau", ov.places_dernier, "places");
+    const en = ov.enterre, m2 = (x) => x.toFixed(2).replace(".", ",");
+    if (en) {
+      row("Position", "Enterré", "sous une dalle plantée"); for (const x of ov.etages.slice(1)) row(`Places ${x.de < x.a ? "de" : "à"} ${x.nom}`, x.places, x.de < x.a ? "places par niveau" : "places");
+      row("Profondeur sous le terrain", en.profondeur_totale, "m, au sol du dernier niveau", "N2"); row("Paroi périphérique", en.paroi, "m, à confirmer par une étude de sol", "N2"); row("Dalle de couverture", en.couverture, `m${en.couverture_retombee ? `, retombée de ${m2(en.couverture_retombee)} m` : ""}, à confirmer`, "N2");
+      row("Rampe d'accès", en.acces.pente ? (en.acces.dehors ? "dehors, à double sens" : "dans le parc, au-dessus des rampes entre niveaux") : "aucune"); if (en.acces.pente) { row("Pente de l'accès", en.acces.pente, "%", "P"); row("Longueur de l'accès", en.acces.longueur, "m, raccords R 10 et R 15 compris, sans le palier", "N2"); }
+      row("Sprinkleurs", en.sprinkleurs ? "oui" : "non", en.sprinkleurs_exiges ? "exigés au-delà de deux niveaux (PS 29)" : "non exigés jusqu'à deux niveaux (PS 29)"); row("Compartiments par niveau", en.compartiments, "PS 12"); row("Extraction par compartiment", en.extraction, "m³/h au plus (PS 18)"); row("Amenée d'air par compartiment", en.amenee, "m³/h (PS 18)"); row("Tenue au feu", en.feu, "min (PS 6)");
+    }
+    if (ov.niveaux > 1 || en) {
+      if (!en) { row("Niveaux", ov.niveaux, ov.demi_niveaux ? `niveaux (${2 * ov.niveaux} demi-niveaux)` : "niveaux"); row("Places au rez", ov.places_rdc, "places"); if (ov.niveaux > 2) row("Places par niveau courant", ov.places_niveau, "places"); row("Places au dernier niveau", ov.places_dernier, "places"); }
       row("Implantation des rampes", ov.rampes.length ? IMPLANTATION[ov.implantation] : "aucune");
-      const pc = (r) => `${(r.pente * 100).toFixed(1).replace(".", ",")} %`, m2 = (x) => x.toFixed(2).replace(".", ",");
+      const pc = (r) => `${(r.pente * 100).toFixed(1).replace(".", ",")} %`;
       for (const r of ov.rampes) {
         if (r.forme === "u") row("Demi-rampe en U à double sens", `${pc(r)}, ${m2(r.longueur)} m dans l'axe de la voie intérieure, un demi-étage`);
         else if (r.forme === "helice") row(r.montee ? "Tour hélicoïdale de montée" : "Tour hélicoïdale de descente", `${pc(r)}, ${m2(r.longueur)} m par tour dans l'axe de la voie, un tour par niveau`);
@@ -158,9 +174,9 @@ function buildXls() {
       for (const g of ov.girations) row(`Giration : ${g.libelle.toLowerCase()}`, g.conflits.length ? `gênée par ${g.conflits.join(", ")}` : "conforme (voie de 4,00 m, rayon extérieur 8,50 m, NF P 91-100 § 3.3)");
       const ev = ov.evacuation;
       if (ev) {
-        row("Escaliers", ev.escaliers, "cages, dans l'emprise d'une place"); row("Ascenseurs", ev.ascenseurs, ov.demi_niveaux && ev.ascenseurs > 1 ? "gaines, une par demi-plateau" : "gaines, contre le premier escalier");
+        row("Escaliers", ev.escaliers, en ? "cages, dans l'emprise de deux places avec leur sas" : "cages, dans l'emprise d'une place"); row("Ascenseurs", ev.ascenseurs, ov.demi_niveaux && ev.ascenseurs > 1 ? "gaines, une par demi-plateau" : "gaines, contre le premier escalier");
         if (ev.liaisons) row("Escaliers de liaison", ev.liaisons, "entre les deux demi-plateaux, places PMR du côté de l'ascenseur");
-        row("Parc largement ventilé (PS 3)", ev.largement_ventile ? "oui" : "non");
+        if (!en) row("Parc largement ventilé (PS 3)", ev.largement_ventile ? "oui" : "non");
         row("Distance admise à un escalier", `${ev.limite_deux} m entre deux escaliers opposés, ${ev.limite_un} m sinon (PS 13, dans l'axe des circulations)`);
         row("Plus grande distance à un escalier", ev.distance_max, "m", "N1"); row("Places au-delà", ev.hors, "places");
       }
@@ -170,7 +186,7 @@ function buildXls() {
     if (env) { row("Façades", $("#fa-sel").selectedOptions[0].textContent + (env.parement === "ouverte" ? "" : `, ${fmtInt(100 * env.vide)} % de vide`)); if (env.ouvert !== null) row("Ouvertures de deux façades opposées", 100 * env.ouvert, "% (50 au moins pour un parc largement ventilé, PS 3)", "N1"); row("Voiles de contreventement", env.voiles.length, "par niveau"); }
     row("Plancher", pl.libelle); if (pl.ossature) row(pl.ossature.solive ? "Solives" : "Poutres", `${pl.ossature.profil.replace("_", " ")} : ${layout.ouvrage.poutres.length}`); row("Épaisseur du plancher", pl.epaisseur, "m", "N2"); row("Retombée", pl.retombee, "m", "N2"); row("Hauteur d'étage minimale", pl.hauteur_min, "m (NF P 91-100, § 3.2)", "N2"); row("Source du plancher", pl.source);
   }
-  if (!pe) {
+  if (!horsBareme()) {
     sec("Estimation financière (€ HT, métropole niçoise)");
     row("Tranche du barème", `${br.a} à ${br.b} places`);
     row("Travaux seuls : ratio mini", T[0], "€ / place"); row("Travaux seuls : ratio maxi", T[1], "€ / place");
@@ -191,7 +207,7 @@ function buildXls() {
   return `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles>${styles}</Styles>
 <Worksheet ss:Name="Synthèse"><Table>${cols([290, 170, 220])}${body}</Table></Worksheet>
-${pe ? "" : `<Worksheet ss:Name="Barème"><Table>${cols([90, 140, 140, 170, 170, 120])}${bar}</Table></Worksheet>`}</Workbook>`;
+${horsBareme() ? "" : `<Worksheet ss:Name="Barème"><Table>${cols([90, 140, 140, 170, 170, 120])}${bar}</Table></Worksheet>`}</Workbook>`;
 }
 async function exportXls() {
   if (!layout || !layout.metrics) { toast("Aucun plan calculé à exporter"); return; }

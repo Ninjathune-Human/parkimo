@@ -72,7 +72,7 @@ function updateStats(quick) {
     for (const id of ["#s-pmr", "#s-irve", "#s-irve-eq", "#s-split", "#s-trees", "#s-eff", "#s-parcel", "#s-green", "#s-angle"]) $(id).textContent = "–";
     updateParties(); return;
   }
-  $("#s-total").textContent = fmtInt(m.stalls); updateCost(); updatePente();
+  $("#s-total").textContent = fmtInt(m.stalls); updateCost(); updatePente(); updatePlateforme();
   const ov = layout.ouvrage;
   $("#r-dalle").hidden = !ov; $("#k-eff").textContent = ov ? "Dalle par place" : layout.pente ? "Plancher par place" : "Enrobé par place";
   // Tours hors de la dalle : longueur de la dalle seule (l'emprise les comprend).
@@ -82,15 +82,23 @@ function updateStats(quick) {
   const env = ov && ov.enveloppe; $("#vo-field").hidden = $("#r-ouvert").hidden = !env;
   if (env) $("#s-ouvert").innerHTML = env.ouvert === null ? "façades à 75 m ou plus" : `${fmtInt(100 * env.ouvert)} %${ventileKo(ov) ? '<span class="chip bad">50 % exigés</span>' : ""}`;
   $("#r-trame").hidden = !ov; if (ov) $("#s-trame").textContent = `Portée de ${fmt1(ov.portee)} m`;
-  $("#r-niveaux").hidden = !ov || ov.niveaux < 2; if (ov && ov.niveaux > 1) $("#s-niveaux").textContent = ov.demi_niveaux ? `${fmtInt(ov.places_niveau)} par niveau, en deux demi-niveaux` : ov.plateaux_inclines ? `${fmtInt(ov.places_niveau)} par niveau, plateaux inclinés` : `${fmtInt(ov.places_rdc)} au rez, ${ov.niveaux > 2 ? fmtInt(ov.places_niveau) + " par étage, " : ""}${fmtInt(ov.places_dernier)} au dernier`;
+  const en = ov && ov.enterre, monte = !!ov && (ov.niveaux > 1 || !!(en && !en.acces.dehors)); // des rampes entre niveaux, ou jusqu'au sol
+  $("#r-niveaux").hidden = !ov || ov.niveaux < 2; if (ov && ov.niveaux > 1) $("#s-niveaux").textContent = ov.demi_niveaux ? `${fmtInt(ov.places_niveau)} par niveau, en deux demi-niveaux` : ov.plateaux_inclines ? `${fmtInt(ov.places_niveau)} par niveau, plateaux inclinés` : en ? ov.etages.slice(1).map((x) => `${fmtInt(x.places)} ${x.de < x.a ? "de" : "à"} ${x.nom}`).join(", ") : `${fmtInt(ov.places_rdc)} au rez, ${ov.niveaux > 2 ? fmtInt(ov.places_niveau) + " par étage, " : ""}${fmtInt(ov.places_dernier)} au dernier`;
   $("#r-controle").hidden = !(ov && ov.controle);
   if (ov && ov.controle) { const c = ov.controle; $("#s-controle").textContent = `${c.voies.length} voie${c.voies.length > 1 ? "s" : ""}${c.local ? `, accueil de ${fmt1(c.local.surface)} m²` : ""}, ${c.places_prises} places en moins`; }
-  $("#r-rampes").hidden = !ov || ov.niveaux < 2;
-  if (ov && ov.niveaux > 1) { const k = ov.girations.filter((g) => g.conflits.length).length; $("#s-rampes").innerHTML = ov.rampes.length ? `${penteRampes(ov)} %, ${fmtInt(Math.max(...ov.rampes.map((r) => r.longueur)))} m${k ? `<span class="chip bad">${k > 1 ? k + " girations gênées" : "giration gênée"}</span>` : ""}` : `aucune<span class="chip bad">impossible</span>`; }
+  $("#r-rampes").hidden = !monte; for (const id of ["#ra-field", "#inverse-field", "#gir-field"]) $(id).hidden = !monte;
+  $("#ac-field").hidden = $("#r-acces").hidden = $("#r-fouille").hidden = !en; $("#pacces-field").hidden = !(en && en.acces.dehors);
+  if (en) {
+    $("#s-acces").innerHTML = en.acces.pente ? `${en.acces.dehors ? "Dehors" : "Dans le parc"}, ${fmt1(100 * en.acces.pente).replace(/,0$/, "")} % sur ${fmt1(en.acces.longueur)} m` : 'aucune<span class="chip bad">impossible</span>';
+    $("#s-fouille").textContent = `${fmt1(en.profondeur_totale)} m sous le sol`; $("#s-couverture").textContent = `${fmtInt(100 * en.couverture)} cm${en.couverture_retombee ? `, poutres de ${fmtInt(100 * (en.couverture + en.couverture_retombee))} cm` : ""}`;
+    $("#s-air").textContent = `${fmtInt(en.extraction)} m³/h`; $("#s-feu").textContent = `${en.feu / 60} h`.replace(".", ",").replace("1,5 h", "1 h 30"); $("#s-compartiments").textContent = `${en.compartiments} par niveau`;
+  }
+  if (monte) { const k = ov.girations.filter((g) => g.conflits.length).length; $("#s-rampes").innerHTML = ov.rampes.length ? `${penteRampes(ov)} %, ${fmtInt(Math.max(...ov.rampes.map((r) => r.longueur)))} m${k ? `<span class="chip bad">${k > 1 ? k + " girations gênées" : "giration gênée"}</span>` : ""}` : `aucune<span class="chip bad">impossible</span>`; }
   const ev = ov && ov.evacuation;
   $("#r-noyaux").hidden = !ev;
   $("#asc-field").hidden = !(ev && ov.demi_niveaux); $("#ascn-field").hidden = !!(ov && ov.demi_niveaux);
-  $("#large-field").hidden = $("#rpente-field").hidden = !!(ov && !["rangee", "pignon"].includes(ov.implantation)); // ailleurs, la pente découle du tracé $("#helice-field").hidden = !(ov && ov.implantation.startsWith("helice"));
+  $("#large-field").hidden = $("#rpente-field").hidden = !!(ov && (!monte || !["rangee", "pignon"].includes(ov.implantation))); // ailleurs, la pente découle du tracé
+  $("#helice-field").hidden = !(ov && ov.implantation.startsWith("helice"));
   for (const k of ["escalier", "ascenseur"]) $(`[data-add="${k}"]`).hidden = !ev;
   $('[data-add="liaison"]').hidden = !(ev && ov.demi_niveaux);
   if (ev) {

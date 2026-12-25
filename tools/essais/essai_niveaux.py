@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 page_path = pathlib.Path(sys.argv[1]).resolve()
 out = pathlib.Path(sys.argv[2]); out.mkdir(exist_ok=True)
 errs = []
-ETAT = "({cache: document.querySelector('#niv').hidden, niveaux: [...document.querySelectorAll('#niv button')].map(b => [b.textContent, b.getAttribute('aria-checked'), b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44]), actif: nivActif(), enPlus: layout.ouvrage ? nivPlaces().length : null, epures: layout.ouvrage ? nivGirations().length : null})"
+ETAT = "({cache: document.querySelector('#niv').hidden, niveaux: [...document.querySelectorAll('#niv button')].map(b => [b.textContent, b.getAttribute('aria-checked'), b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44]), actif: nivActif(), enPlus: layout.ouvrage ? etage().seules.length : null, epures: layout.ouvrage ? nivGirations().length : null})"
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
     for name, vp in [("pc", {"width": 1440, "height": 900}), ("iphone", {"width": 390, "height": 844})]:
@@ -32,6 +32,13 @@ with sync_playwright() as p:
         r["silo2"] = pg.evaluate(ETAT)
         pg.evaluate("(params.silo_niveaux = 1, solve(false), 0)"); pg.wait_for_timeout(700)
         r["silo1"] = pg.evaluate(ETAT)
+        # Parc enterré de 3 niveaux : un bouton par disposition, et la somme des niveaux fait le total.
+        pg.evaluate("(params.silo_niveaux = 3, params.silo_enterre = true, syncParamsUI(), solve(false), 0)"); pg.wait_for_timeout(900)
+        r["enterre3"] = pg.evaluate(ETAT)
+        somme = pg.evaluate("[layout.ouvrage.etages.reduce((n, x) => n + x.places * (x.a - x.de + 1), 0), layout.metrics.stalls, ...layout.ouvrage.etages.map((x) => [x.nom, x.places, x.de, x.a])]")
+        r["enterre3_somme"] = somme
+        if somme[0] != somme[1]: errs.append(f"[{name}] total enterré : {somme}")
+        pg.evaluate("(params.silo_enterre = false, params.silo_niveaux = 1, 0)")
         pg.evaluate("(params.silo = false, syncParamsUI(), solve(false), 0)"); pg.wait_for_timeout(700)
         r["retour_surface"] = pg.evaluate("document.querySelector('#niv').hidden")
         print(json.dumps(r, ensure_ascii=False))

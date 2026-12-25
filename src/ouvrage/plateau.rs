@@ -154,6 +154,8 @@ pub struct Gabarit {
     pub ancres: [Option<V2>; 2],
     /// Hauteur d'étage (plancher à plancher).
     pub hauteur: f64,
+    /// Parc enterré : des plateaux plans seulement, sous une même dalle.
+    pub enterre: bool,
 }
 
 impl Gabarit {
@@ -538,6 +540,11 @@ pub struct Plan {
     pub poteaux: Vec<PoteauLoc>,
     /// Escaliers et ascenseur (voir `noyaux::placer`, appelé après la construction).
     pub noyaux: Vec<super::noyaux::Noyau>,
+    /// Recoupements d'un parc enterré : murs en travers des allées (positions u) ou le long (positions v).
+    pub recoupements: (bool, Vec<f64>),
+    /// Rampes d'un parc enterré qui montent jusqu'au sol : demi-tour à garder libre en surface devant leur
+    /// tête, en contour ; ni cage ni gaine dessous.
+    pub degagements: Vec<Vec<V2>>,
     /// Files transversales (positions u), numérotées 1, 2, 3…
     pub axes_u: Vec<f64>,
     /// Files longitudinales (positions v), lettrées A, B, C…
@@ -1308,6 +1315,9 @@ pub fn construire(g: &Gabarit, larg: f64, l: f64) -> Option<Plan> {
             Implantation::HeliceCentre,
             Implantation::HeliceAnneau,
         ] {
+            if g.enterre && matches!(implantation, Implantation::DemiNiveaux | Implantation::Inclines) {
+                continue;
+            }
             let Some(p) = construire(&Gabarit { implantation, ..*g }, larg, l) else { continue };
             refus.extend(p.refus.iter().cloned());
             let cle = |p: &Plan| (!p.rampes.is_empty(), p.places.len());
@@ -1730,6 +1740,8 @@ pub fn construire(g: &Gabarit, larg: f64, l: f64) -> Option<Plan> {
         refus,
         poteaux,
         noyaux: Vec::new(),
+        recoupements: (true, Vec::new()),
+        degagements: Vec::new(),
         axes_u,
         axes_v,
         retrait: if g.exterieur() { arriere - g.pu / 2.0 - g.facade } else { 0.0 },
@@ -1930,6 +1942,7 @@ mod tests {
             implantation: Implantation::Auto,
             ancres: [None; 2],
             hauteur: 2.9,
+            enterre: false,
         }
     }
 

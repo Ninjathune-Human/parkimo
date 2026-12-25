@@ -413,7 +413,7 @@ fn lane_width(d: f64) -> f64 {
 }
 
 /// Distance d'un point à une polyligne.
-fn dist_to_poly(p: V2, poly: &[V2]) -> f64 {
+pub(crate) fn dist_to_poly(p: V2, poly: &[V2]) -> f64 {
     poly.windows(2)
         .map(|s| {
             let (a, b) = (s[0], s[1]);

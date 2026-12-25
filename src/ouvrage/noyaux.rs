@@ -13,6 +13,9 @@
 //! distance des autres cas. Les escaliers sont ajoutés un à un là où ils laissent le moins de places
 //! hors de portée, puis les inutiles sont retirés, deux sont remplacés par un quand c'est possible,
 //! et chacun est ramené en façade et au plus près des places sans perte de desserte.
+//!
+//! Parc enterré : l'accès à un escalier passe par un sas de 3 m² au moins (PS 13). La cage prend une
+//! seconde place et le sas la première, avec la porte sur l'allée ; l'ascenseur se met contre le sas.
 
 use super::normes::ps;
 use super::plateau::{Forme, Gabarit, Plan, PlaceLoc};
@@ -28,6 +31,8 @@ pub struct Noyau {
     /// Escalier de liaison entre les deux demi-plateaux d'un niveau (demi-niveaux) : deux places
     /// dos à dos et le joint qui les sépare, une porte sur chaque allée.
     pub liaison: bool,
+    /// Sas d'un escalier enterré : la moitié de l'emprise du côté de la porte.
+    pub sas: Option<[V2; 4]>,
     pub cle: String,
 }
 
@@ -56,6 +61,8 @@ pub struct Evacuation {
     pub portes_genees: Vec<String>,
     /// Escaliers restés dans une seule place, faute de voisine libre pour des volées larges.
     pub etroites: usize,
+    /// Parc enterré : escaliers sans sas, et ascenseurs qui ne sont pas contre un sas.
+    pub sans_sas: usize,
 }
 
 /// Nature d'un noyau saisi à la main.
@@ -228,9 +235,15 @@ fn seuil(q: &[V2; 4]) -> [V2; 3] {
     [m + n, m + n + t * 0.45, m + n - t * 0.45]
 }
 
-/// Porte d'une cage hors des épures de giration des rampes.
+/// Porte d'une cage hors des épures de giration des rampes, et cage hors des demi-tours de surface.
 fn porte_libre(plan: &Plan, q: &[V2; 4]) -> bool {
-    !seuil(q).iter().any(|&p| plan.girations.iter().any(|gi| dans(&gi.contour, p)))
+    !encombre(plan, q) && !seuil(q).iter().any(|&p| plan.girations.iter().any(|gi| dans(&gi.contour, p)))
+}
+
+/// Emprise sous un demi-tour de surface d'un parc enterré.
+pub fn encombre(plan: &Plan, q: &[V2; 4]) -> bool {
+    let (lo, hi) = bornes(q);
+    plan.degagements.iter().any(|z| super::giration::touche(z, lo, hi))
 }
 
 /// Voiles d'une cage d'escalier, un de chaque côté (m).
@@ -263,6 +276,19 @@ fn double(plan: &Plan, i: usize, prises: &[usize], pres: V2) -> Option<(usize, [
         })
         .min_by(|x, y| x.2 .0.cmp(&y.2 .0).then(x.2 .1.total_cmp(&y.2 .1)))
         .map(|(j, q, _)| (j, q))
+}
+
+/// Deux emprises accolées : un côté commun.
+fn accolees(a: &[V2; 4], b: &[V2; 4]) -> bool {
+    a.iter().filter(|p| b.iter().any(|q| (**p - *q).len() < 1e-6)).count() == 2
+}
+
+/// Escaliers sans sas et ascenseurs hors d'un sas.
+fn sans_sas(noyaux: &[Noyau]) -> usize {
+    noyaux
+        .iter()
+        .filter(|n| if n.ascenseur { !noyaux.iter().any(|e| e.sas.is_some_and(|s| accolees(&s, &n.q))) } else { !n.liaison && n.sas.is_none() })
+        .count()
 }
 
 fn bornes(q: &[V2; 4]) -> (V2, V2) {
@@ -548,13 +574,26 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
     let mut noyaux: Vec<Noyau> = set
         .iter()
         .enumerate()
-        .map(|(i, &c)| Noyau { q: plan.places[cands[c].0].q, porte: point(&r, cands[c].1.pos), ascenseur: false, liaison: false, cle: format!("NY/E{}", i + 1) })
+        .map(|(i, &c)| Noyau { q: plan.places[cands[c].0].q, porte: point(&r, cands[c].1.pos), ascenseur: false, liaison: false, sas: None, cle: format!("NY/E{}", i + 1) })
         .collect();
+    // Parc enterré : chaque cage double d'abord, sa première place devient le sas.
+    let centre = |q: &[V2; 4]| (q[0] + q[2]) * 0.5;
+    if g.enterre {
+        for (k, &c) in set.iter().enumerate() {
+            let i = cands[c].0;
+            if let Some((j, q)) = double(plan, i, &retirees, centre(&plan.places[i].q)) {
+                (noyaux[k].q, noyaux[k].sas) = (q, Some(plan.places[i].q));
+                retirees.push(j);
+            }
+        }
+    }
     // Ascenseur dans une place voisine d'un escalier (côté commun), présente à tous les niveaux :
     // à côté du premier escalier qui en a une, porte sur la même allée, sinon dos à dos ; à défaut,
     // la place libre la plus proche du premier escalier.
     let moitie = |i: usize| devant(&r, &plan.places[i], g.allee).map(|p| p.seg);
-    let centre = |q: &[V2; 4]| (q[0] + q[2]) * 0.5;
+    let contre_le_sas = |c: usize| {
+        (0..plan.places.len()).find(|&i| !retirees.contains(&i) && accolees(&plan.places[i].q, &plan.places[cands[c].0].q) && moitie(i) == Some(cands[c].1.pos.seg) && libre(&plan.places[i])).map(|a| (c, a))
+    };
     let voisine_de = |c: usize| {
         let q0 = plan.places[cands[c].0].q;
         let communs = |q: &[V2; 4]| q.iter().filter(|a| q0.iter().any(|b| (**a - *b).len() < 1e-6)).count();
@@ -563,7 +602,8 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
             .collect();
         v.iter().copied().find(|&i| moitie(i) == Some(cands[c].1.pos.seg)).or(v.first().copied())
     };
-    let choix = set.iter().find_map(|&c| voisine_de(c).map(|a| (c, a))).or_else(|| {
+    let sasse = if g.enterre { set.iter().enumerate().filter(|(k, _)| noyaux[*k].sas.is_some()).find_map(|(_, &c)| contre_le_sas(c)) } else { None };
+    let choix = sasse.or_else(|| set.iter().find_map(|&c| voisine_de(c).map(|a| (c, a)))).or_else(|| {
         let &c = set.first()?;
         let c0 = centre(&plan.places[cands[c].0].q);
         (0..plan.places.len())
@@ -573,7 +613,7 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
     });
     if let Some((_, a)) = choix {
         let porte = devant(&r, &plan.places[a], g.allee).map_or(noyaux[0].porte, |p| point(&r, p));
-        noyaux.push(Noyau { q: plan.places[a].q, porte, ascenseur: true, liaison: false, cle: "NY/A1".into() });
+        noyaux.push(Noyau { q: plan.places[a].q, porte, ascenseur: true, liaison: false, sas: None, cle: "NY/A1".into() });
         retirees.push(a);
         // Demi-niveaux : les deux demi-plateaux d'un niveau sont décalés d'une demi-hauteur.
         let en_demi = plan.rampes.iter().any(|rp| matches!(rp.forme, Forme::DemiU));
@@ -593,7 +633,7 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
                 .find_map(|&c| (0..plan.places.len()).find(|&i| autre(i) && contre(c, i)));
             if let Some(b) = pres_escalier.or_else(|| (0..plan.places.len()).filter(|&i| autre(i)).min_by(|&i, &j| pres(i, j))) {
                 let porte = devant(&r, &plan.places[b], g.allee).map_or(noyaux[0].porte, |p| point(&r, p));
-                noyaux.push(Noyau { q: plan.places[b].q, porte, ascenseur: true, liaison: false, cle: "NY/A2".into() });
+                noyaux.push(Noyau { q: plan.places[b].q, porte, ascenseur: true, liaison: false, sas: None, cle: "NY/A2".into() });
                 retirees.push(b);
             }
         } else if en_demi {
@@ -611,7 +651,7 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
                 let (x0, x1) = (lo(i).x, hi(i).x);
                 let porte = devant(&r, &plan.places[i], g.allee).map_or(noyaux[0].porte, |p| point(&r, p));
                 let q = [v2(x0, yi), v2(x1, yi), v2(x1, yj), v2(x0, yj)];
-                noyaux.push(Noyau { q, porte, ascenseur: false, liaison: true, cle: "NY/L1".into() });
+                noyaux.push(Noyau { q, porte, ascenseur: false, liaison: true, sas: None, cle: "NY/L1".into() });
                 retirees.extend([i, j]);
             }
         } else if ascenseurs > 1 {
@@ -619,17 +659,18 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
             // à défaut, au plus près.
             let contre = |i: usize, j: usize| plan.places[i].q.iter().filter(|x| plan.places[j].q.iter().any(|y| (**x - *y).len() < 1e-6)).count() == 2;
             let libres: Vec<usize> = (0..plan.places.len()).filter(|&i| !retirees.contains(&i) && libre(&plan.places[i]) && moitie(i).is_some()).collect();
-            let choisi = libres.iter().copied().find(|&i| moitie(i) == ma && contre(i, a)).or_else(|| set.iter().find_map(|&c| libres.iter().copied().find(|&i| contre(i, cands[c].0))));
+            // Enterré : contre le sas d'un autre escalier.
+            let choisi = libres.iter().copied().find(|&i| !g.enterre && moitie(i) == ma && contre(i, a)).or_else(|| set.iter().find_map(|&c| libres.iter().copied().find(|&i| contre(i, cands[c].0))));
             if let Some(b) = choisi.or(libres.iter().copied().min_by(|&i, &j| pres(i, j))) {
                 let porte = devant(&r, &plan.places[b], g.allee).map_or(noyaux[0].porte, |p| point(&r, p));
-                noyaux.push(Noyau { q: plan.places[b].q, porte, ascenseur: true, liaison: false, cle: "NY/A2".into() });
+                noyaux.push(Noyau { q: plan.places[b].q, porte, ascenseur: true, liaison: false, sas: None, cle: "NY/A2".into() });
                 retirees.push(b);
             }
         }
     }
     // Volées larges : chaque cage prend une seconde place, une fois les ascenseurs posés.
     let mut etroites = 0;
-    if large(g, volee) {
+    if !g.enterre && large(g, volee) {
         for (k, &c) in set.iter().enumerate() {
             match double(plan, cands[c].0, &retirees, centre(&plan.places[cands[c].0].q)) {
                 Some((j, q)) => {
@@ -646,8 +687,9 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
         i += 1;
         !retirees.contains(&(i - 1))
     });
+    let sans_sas = if g.enterre { sans_sas(&noyaux) } else { 0 };
     plan.noyaux = noyaux;
-    Evacuation { limites: lim, distance_max: dmax, hors, manuel: false, portes_genees: Vec::new(), etroites }
+    Evacuation { limites: lim, distance_max: dmax, hors, manuel: false, portes_genees: Vec::new(), etroites, sans_sas }
 }
 
 /// Noyaux placés à la main : chaque point (repère du plateau) est recalé sur la place présente à
@@ -661,8 +703,8 @@ pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(N
     let moitie = |i: usize| devant(&r, &plan.places[i], g.allee).map(|p| p.seg);
     let en_demi = plan.rampes.iter().any(|rp| matches!(rp.forme, Forme::DemiU));
     let mut retirees: Vec<usize> = Vec::new();
-    // (nature, cadre, porte sur le réseau, place)
-    let mut pris: Vec<(Nature, [V2; 4], Option<Pos>)> = Vec::new();
+    // (nature, cadre, porte sur le réseau, sas)
+    let mut pris: Vec<(Nature, [V2; 4], Option<Pos>, Option<[V2; 4]>)> = Vec::new();
     let mut simples: Vec<(usize, usize, V2)> = Vec::new();
     for &(nature, p) in saisis {
         let loin = |i: usize| (centre(&plan.places[i].q) - p).len();
@@ -687,19 +729,19 @@ pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(N
                 .min_by(|a, b| (loin(a.0) + loin(a.1)).total_cmp(&(loin(b.0) + loin(b.1))));
             if let Some((i, j)) = paire {
                 let (yi, yj, x0, x1) = (plan.places[i].q[3].y, plan.places[j].q[3].y, lo(i).x, hi(i).x);
-                pris.push((nature, [v2(x0, yi), v2(x1, yi), v2(x1, yj), v2(x0, yj)], devant(&r, &plan.places[i], g.allee)));
+                pris.push((nature, [v2(x0, yi), v2(x1, yi), v2(x1, yj), v2(x0, yj)], devant(&r, &plan.places[i], g.allee), None));
                 retirees.extend([i, j]);
             }
             continue;
         }
         if let Some(i) = (0..plan.places.len()).filter(|i| !retirees.contains(i)).min_by(|&a, &b| loin(a).total_cmp(&loin(b))) {
-            pris.push((nature, plan.places[i].q, devant(&r, &plan.places[i], g.allee)));
+            pris.push((nature, plan.places[i].q, devant(&r, &plan.places[i], g.allee), None));
             retirees.push(i);
             simples.push((pris.len() - 1, i, p));
         }
     }
     let mut etroites = 0;
-    if large(g, volee) {
+    if g.enterre || large(g, volee) {
         for (k, i, p) in simples {
             if pris[k].0 != Nature::Escalier {
                 continue;
@@ -708,13 +750,19 @@ pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(N
                 Some((j, q)) => {
                     pris[k].1 = q;
                     retirees.push(j);
+                    if g.enterre {
+                        // Le sas est la moitié qui touche un ascenseur, s'il y en a un.
+                        let contre = |i: usize| pris.iter().any(|e| e.0 == Nature::Ascenseur && accolees(&e.1, &plan.places[i].q));
+                        let s = if contre(j) && !contre(i) { j } else { i };
+                        (pris[k].2, pris[k].3) = (devant(&r, &plan.places[s], g.allee), Some(plan.places[s].q));
+                    }
                 }
-                None => etroites += 1,
+                None => etroites += usize::from(!g.enterre),
             }
         }
     }
     // Numérotation le long du plateau, par nature.
-    let x = |e: &(Nature, [V2; 4], Option<Pos>)| e.2.map_or(centre(&e.1), |p| point(&r, p));
+    let x = |e: &(Nature, [V2; 4], Option<Pos>, Option<[V2; 4]>)| e.2.map_or(centre(&e.1), |p| point(&r, p));
     pris.sort_by(|a, b| (x(a).x, x(a).y).partial_cmp(&(x(b).x, x(b).y)).unwrap_or(std::cmp::Ordering::Equal));
     let mut n = [0usize; 3];
     let mut noyaux = Vec::new();
@@ -727,7 +775,7 @@ pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(N
         if !porte_ok {
             genees.push(cle.clone());
         }
-        noyaux.push(Noyau { q: e.1, porte: x(e), ascenseur: e.0 == Nature::Ascenseur, liaison: e.0 == Nature::Liaison, cle });
+        noyaux.push(Noyau { q: e.1, porte: x(e), ascenseur: e.0 == Nature::Ascenseur, liaison: e.0 == Nature::Liaison, sas: e.3, cle });
     }
     // Bilan avec les escaliers retenus.
     let cibles: Vec<Cible> = pris.iter().filter(|e| e.0 == Nature::Escalier).filter_map(|e| e.2).map(|p| r.cible(p)).collect();
@@ -749,8 +797,9 @@ pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(N
         i += 1;
         !retirees.contains(&(i - 1))
     });
+    let sans_sas = if g.enterre { sans_sas(&noyaux) } else { 0 };
     plan.noyaux = noyaux;
-    Evacuation { limites: lim, distance_max: dmax, hors, manuel: true, portes_genees: genees, etroites }
+    Evacuation { limites: lim, distance_max: dmax, hors, manuel: true, portes_genees: genees, etroites, sans_sas }
 }
 
 #[cfg(test)]
@@ -776,6 +825,7 @@ mod tests {
             implantation: Implantation::Rangee,
             ancres: [None; 2],
             hauteur: 2.9,
+            enterre: false,
         }
     }
 

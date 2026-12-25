@@ -64,6 +64,25 @@ function updateRelief() {
   $("#r-pente").title = `Terrain naturel de ${fmt1(p.min)} à ${fmt1(p.max)} m NGF (${r.source} de l'IGN)` + (coarse ? `. Un point tous les ${fmtInt(r.pas[1])} m : pas assez pour juger chaque place.` : "");
 }
 
+// Plate-forme d'un parc en structure : calage, cote, terre à déplacer et à retenir, écart avec la voie.
+function updatePlateforme() {
+  const p = plateforme(), m = (x) => `${m2c(x)} m`; $("#cal-field").hidden = !p; for (const r of document.querySelectorAll(".row.pf")) r.hidden = !p; if (!p) return;
+  for (const b of $("#cal-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.c === params.silo_calage)); b.disabled = b.dataset.c === "entree" && !p.entrees.length; }
+  if (params.silo_calage !== "imposee") $("#p-silo_cote").value = m2c(p.cote);
+  const e = [...p.entrees].sort((a, b) => Math.abs(b.ecart) - b.rattrapable - Math.abs(a.ecart) + a.rattrapable)[0];
+  $("#s-voie").parentElement.hidden = !e; if (e) $("#s-voie").textContent = Math.abs(e.ecart) < 0.005 ? "Au même niveau" : `${m(Math.abs(e.ecart))} plus ${e.ecart > 0 ? "bas" : "haut"}`;
+  $("#s-deblai").textContent = `${fmtInt(p.deblai)} m³`; $("#s-remblai").textContent = `${fmtInt(p.remblai)} m³`;
+  $("#s-retenue").textContent = `${fmt1(p.amont)} m en amont, ${fmt1(p.aval)} m en aval`;
+}
+// Sa cote sur le plan, à l'écart du parc.
+function drawPlateforme() {
+  const p = plateforme(); if (!p || view.s < 2) return; const [x, y] = toS(p.repere);
+  ctx.save(); ctx.lineCap = "round"; ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.moveTo(x, y - 8); ctx.lineTo(x, y + 8);
+  ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 3.5; ctx.stroke(); ctx.strokeStyle = C.label; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.font = `600 11px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = C["cad-halo"]; ctx.fillStyle = C.label;
+  ctx.strokeText(m2c(p.cote), x, y - 12); ctx.fillText(m2c(p.cote), x, y - 12); ctx.restore();
+}
+
 // Places trop en pente : liseré intérieur et teinte légère, la couleur de la place reste lisible.
 function drawSteep() {
   if (!layout.pentes || !layout.pentes.hors.length) return;

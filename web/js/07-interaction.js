@@ -268,8 +268,10 @@ function endPointer(ev) {
     if (h.kind === "evertex" && site[POLY[h.type]][h.i].length > 3) { removePolyVertex(h.type, h.i, h.k); return; }
     if (h.kind === "move" && POLY[h.type]) { const P = site[POLY[h.type]][h.i], nb = nearRing(P, (i) => vk(P[i]), toW(sp[0], sp[1])); if (nb && nb.d < HIT()) { insertPolyVertex(h.type, h.i, nb.i, nb.t); return; } }
   }
-  if (h && h.kind === "cadastre") { setSel({ type: "cadastre", i: h.i }); return; }
-  const w = toW(sp[0], sp[1]), sous = !h || W >= 760 || h.kind === "slab" ? partieSous(w) : null;
+  const w = toW(sp[0], sp[1]);
+  // Dans l'étude, une partie passe avant la parcelle cadastrale qui la porte.
+  if (h && h.kind === "cadastre") { const id = pointInPoly(w, outline()) && partieSous(w); setSel(id ? null : { type: "cadastre", i: h.i }); if (id) ouvrirPartie(id); return; }
+  const sous = !h || W >= 760 || h.kind === "slab" ? partieSous(w) : null;
   if (h && h.kind === "slab") { setSel({ type: "slab" }); if (sous) ouvrirPartie(sous); return; }
   { const nb = nearAnyEdge(toW(sp[0], sp[1])); setHoverEdge(nb && nb.d * view.s < 12 && edgeRef(nb.ref).L * view.s >= 100 ? nb.ref : null); }
   if ((!h || h.kind === "pedge" || h.kind === "setback") && places.res && VIS.girplaces) { const k = stallAt(toW(sp[0], sp[1])); if (k >= 0) { openPlace(k); return; } }
@@ -357,7 +359,6 @@ function setMode(m) {
   gstroke = null;
   updateUndo();
   $("#b-draw").setAttribute("aria-pressed", String(m === "draw")); $("#b-draw").classList.toggle("on", m === "draw");
-  $("#hint").textContent = m === "draw" ? "Touchez pour placer les sommets, puis le premier pour fermer. Échap annule." : "Glissez sommets, reculs, accès et bâtiments. Touchez un bord pour ajouter un sommet ou l'arrondir.";
-  setSel(null); redraw();
+  setSel(null); accueil(); redraw();
 }
 
