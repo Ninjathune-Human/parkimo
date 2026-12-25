@@ -149,6 +149,10 @@ function buildXls() {
     row("Déblai", pf.deblai, "m³ en place" + (enterre() ? ", hors fouille du parc" : "")); row("Remblai", pf.remblai, "m³ en place");
     row("Terre retenue en amont", pf.amont, "m, en limite de parcelle", "N1"); row("Terre retenue en aval", pf.aval, "m, en limite de parcelle", "N1");
   }
+  if (COMP && !COMP.gele && COMP.lignes.every((l) => l.fait)) {
+    sec("Comparatif des types de parc");
+    for (const l of COMP.lignes.filter((x) => x.b && x.b.tient)) { const [, terre, mur, h] = COLONNES.map((f) => f(l.b)); row(nomVariante(l), l.b.places, ["places", terre === "–" ? "" : `${terre} m³ de terre`, mur === "–" ? "" : `mur de ${mur} m`, h === "–" ? "" : `hauteur de ${h} m`, reserve(l)].filter(Boolean).join(", ")); }
+  }
   sec("Hypothèses de calcul");
   // Réglages du type d'étude en cours : ceux que la page montre.
   const propre = (k) => $("#p-" + k).closest("[data-ou]").dataset.ou.split(" ").some((x) => x.startsWith(typeEtude() + ":"));

@@ -106,6 +106,18 @@ Partie **Plate-forme**, « Niveaux » (`src/terrasses.rs`). Il faut le relief.
 - **Limites du calcul** : murs verticaux et droits, sans talus ; l'escalier et le garde-corps sont signalés, pas dimensionnés.
 - **Exports** : AutoCAD, murs et hauteurs dans `STR_MUR`, rampe et altitudes de ses bouts dans `PRJ_RAMPES`, une cote par niveau dans `PRJ_PLATEFORME` ; tableur, cote et places de chaque niveau, mur, rampe.
 
+## Comparer les types de parc
+
+Première ligne de la liste, **Comparer** (`src/comparatif.rs`, `web/js/21-comparatif.js`). Sur la même parcelle et avec les réglages du projet : Surface sur un, deux et trois niveaux, Structure hors sol et enterrée, Pente. Toucher une ligne fait du projet ce parc-là ; le choix s'annule comme un geste.
+
+- **Places** : celles du plan complet, contrôle des virages compris.
+- **Terre** : déblai et remblai de la plate-forme, plus la fouille d'un parc enterré (emprise, parois comprises, sur toute sa profondeur). Sans relief, elle n'est pas donnée.
+- **Mur** : terre retenue par le plus haut des murs, en limite, entre niveaux, le long d'une rampe d'accès ou autour d'un sous-sol, comme si aucun talus ne l'adoucissait.
+- **Hauteur** : du plus haut plancher au sol fini ; elle n'a pas d'objet pour un parc de surface ou enterré.
+- **En rouge, ce qui reste à résoudre** : une voie que rien ne rejoint, la surface prise aux parcelles voisines, les écarts de conformité. Un parc qui n'entre pas dans la parcelle est montré comme tel.
+- Structure et Enterré prennent le nombre de niveaux réglé, deux au moins. Pas de coût : le barème ne vaut que pour un parc de surface.
+- Le tableur reprend le comparatif une fois calculé.
+
 ## Rampe d'accès
 
 Partie **Rampes** (`src/acces.rs`). Quand la voie est trop haute ou trop basse pour que la première entrée rattrape l'écart avant l'allée, une rampe la relie à la plate-forme, à l'intérieur de la parcelle. Elle est proposée d'office ; l'interrupteur la retire, et l'écart redevient signalé.
@@ -317,6 +329,7 @@ src/occupation.rs occupation du sol : voirie, bâti, végétation
 src/relief.rs     relief : altitudes, courbes de niveau, pente du terrain et des places
 src/plateforme.rs sol nivelé du projet : cotes, pente, terre à déplacer et à retenir, écart avec la voie
 src/terrasses.rs parc de surface en niveaux : murs, rampes, recherche de leur implantation et de celle de la rampe d'accès
+src/comparatif.rs bilan d'un parc, pour comparer les types d'étude
 src/acces.rs      rampe d'accès d'un parc de surface : tracé, largeurs, profil en long, murs
 src/roulage.rs    places qu'une voiture atteint depuis les entrées, murs compris
 src/proj.rs       projections Lambert-93 et CC (RGF93, GRS80)
@@ -353,6 +366,7 @@ tools/check_ifc.py validation d'un fichier IFC (ifcopenshell)
 tests/conformite.rs constats de conformité, surface et ouvrage
 tests/relief.rs   altitudes, courbes sur des terrains connus (versant, butte, col), limites de pente
 tests/plateforme.rs calage, pente, volumes et hauteurs connus sur un versant régulier, anciens projets
+tests/comparatif.rs bilans comparés d'un type de parc à l'autre
 tests/acces.rs    rampe d'accès : profil, tracé, cotes, scène, exports, girations depuis la voie jusqu'aux allées
 tests/roulage.rs  places derrière un mur ou un passage étroit, entrée dans une pointe
 tests/terrasses.rs parcelles et pentes variées en deux et trois niveaux, cotes, places adaptées, girations sur la rampe

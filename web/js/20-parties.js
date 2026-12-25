@@ -7,6 +7,7 @@ const lay = () => (layout && !layout.error ? layout : null), ouv = () => lay() &
 // Chaque partie : `pour` types d'étude, `si` elle existe, `res` résumé (ou { t, mal } s'il signale un défaut), `calques` que
 // l'œil commande, `mats` matières de la 3D (src/scene.rs), `geo` contours sur le plan, du plus petit objet au plus grand.
 const PARTIES = [
+  { id: "comparatif", nom: "Comparer", pour: "surface silo pente", si: () => site.parcel.length > 2, res: () => "les types de parc" },
   { id: "programme", nom: "Programme", pour: "surface silo pente", res: () => (params.programme === "public" ? "Public" : "Privatif") },
   { id: "niveaux", nom: "Niveaux", pour: "silo", res: () => (params.silo_enterre ? (ouv() && ouv().niveaux > 1 ? `R-1 à R-${ouv().niveaux}` : `R-1, étage de ${m2c(params.silo_etage)} m`) : `${ouv() ? ouv().niveaux : params.silo_niveaux}, étage de ${m2c(params.silo_etage)} m`), mats: ["dalle"], geo: () => [ouv().dalle] },
   { id: "plateforme", nom: "Plate-forme", pour: "surface silo", si: () => params.silo || plateforme(), res: () => { const p = plateforme(), c = p ? p.cote : params.pf_cote; if (p && !ouv() && params.pf_niveaux > 1) return p.niveaux ? `${p.niveaux.length} niveaux, ${p.pente ? pour100(p.pente) + " %" : "plats"}` : { t: "Un seul niveau tient", mal: true }; return p && !ouv() ? `${m2c(c)} m, ${p.pente ? pour100(p.pente) + " %" : "plate"}` : p || c ? `${m2c(c)} m NGF` : ""; }, mats: ["terrain", "mur"], geo: () => [outline()], point: () => plateforme() && plateforme().repere },
@@ -84,6 +85,7 @@ function garnir() {
   $("#rg-titre").textContent = PARTIE === "conformite" ? "Conformité" : p.nom;
   for (const b of $("#rg-corps").children) b.classList.toggle("ici", b.dataset.ou.split(" ").includes(cle));
   o.hidden = !(p && p.calques); if (p && p.calques) { o.setAttribute("aria-pressed", String(visible(p))); o.setAttribute("aria-label", visible(p) ? "Masquer" : "Montrer"); o.innerHTML = OEIL(visible(p)); }
+  if (PARTIE === "comparatif") comparer();
   if (neuf) { $("#rg-corps").scrollTop = 0; syncDressUI(); placerReglages(); }
 }
 // À droite, à la hauteur de la partie ; sur téléphone, une feuille au-dessus de la barre.
