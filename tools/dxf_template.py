@@ -24,6 +24,7 @@ LAYERS = [
     ("PRJ_PARCELLE", 7, "Continuous", 50, "Projet : parcelle d'etude"),
     ("PRJ_RECUL", 40, "DASHED", 18, "Projet : limites de recul"),
     ("PRJ_VOIRIE", 8, "Continuous", 35, "Projet : limite des surfaces enrobees"),
+    ("PRJ_PIETONS", 7, "Continuous", 18, "Projet : bandes et passages pietons"),
     ("PRJ_PLACES", 7, "Continuous", 18, "Projet : places standard"),
     ("PRJ_PLACES_PMR", 150, "Continuous", 18, "Projet : places PMR"),
     ("PRJ_PLACES_IRVE", 3, "Continuous", 18, "Projet : places pre-equipees IRVE"),

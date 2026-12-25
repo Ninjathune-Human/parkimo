@@ -12,7 +12,7 @@ const PLATRE = "#F4F3F0", GRAPHITE = "#41474B";
 const MATIERES = {
   terrain: "#D3D6D2", terre: "#C4C1B8", enrobe: GRAPHITE, place: "#50575C", plante: "#C5CDBE", noue: "#B7C3B2", bassin: "#B2C1BD", trottoir: "#E3E2DE",
   batiment: PLATRE, acrotere: PLATRE, porte: GRAPHITE, auvent: PLATRE, dalle: PLATRE, poteau: PLATRE, poutre: PLATRE, mur: "#E8E6E0", voile: PLATRE, ventelle: "#8D959A", noyau: PLATRE, garde_corps: PLATRE,
-  garde: "#4E555A", ombriere: "#59636B", rampe: GRAPHITE, marque: "#F2F2EF", voisin: "#E6E7E4", borne: "#3E9B6E", carrosserie: "#FAFAF8", vitrage: "#A3ABB0", tronc: "#BDB8AC", feuillage: "#CDD4C7",
+  garde: "#4E555A", pieton: "#8E979B", ombriere: "#59636B", rampe: GRAPHITE, marque: "#F2F2EF", voisin: "#E6E7E4", borne: "#3E9B6E", carrosserie: "#FAFAF8", vitrage: "#A3ABB0", tronc: "#BDB8AC", feuillage: "#CDD4C7",
   pmr: "#2E77D8", irve: "#3E9B6E", pmr_irve: "#2A8C9E",
 };
 const AU_TRAIT = [{ pmr: "#D9E6F8", irve: "#DCEFE4", pmr_irve: "#D6ECF0", ombriere: "#F1F3F4" }, { pmr: "#213A5C", irve: "#1F4030", pmr_irve: "#1D4148", ombriere: "#22282B" }]; // le reste a la couleur du papier
@@ -23,7 +23,7 @@ const RENDUS = {
 };
 let RENDU = "maquette"; try { RENDU = RENDUS[localStorage.getItem("parkimo.rendu")] ? localStorage.getItem("parkimo.rendu") : RENDU; } catch (e) { /* stockage indisponible */ }
 
-const PEINTS = { enrobe: 1, rampe: 1, place: 2, noue: 2, pmr: 3, irve: 3, pmr_irve: 3, marque: 4 }; // posés sur un sol : avancés d'autant de crans
+const PEINTS = { enrobe: 1, rampe: 1, pieton: 2, place: 2, noue: 2, pmr: 3, irve: 3, pmr_irve: 3, marque: 4 }; // posés sur un sol : avancés d'autant de crans
 // Plume de chaque pièce : contours forts pour l'ouvrage, moyens pour ses parties, fins pour le détail.
 const PLUMES = { batiment: "fort", dalle: "fort", mur: "fort", voile: "fort", ventelle: "fin", noyau: "moyen", acrotere: "moyen", garde_corps: "moyen", poteau: "moyen", poutre: "moyen", ombriere: "moyen", rampe: "moyen", voisin: "moyen", trottoir: "fin", plante: "fin", noue: "fin", bassin: "fin", enrobe: "fin", porte: "fin", auvent: "fin", borne: "fin" };
 const SUR_PLACE = new Set(["batiment", "acrotere", "porte", "auvent", "poteau"]); // d'aplomb, même sur un sol en pente

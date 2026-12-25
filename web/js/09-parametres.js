@@ -1,9 +1,9 @@
 // ============================================================================
 // Paramètres.
 // ============================================================================
-const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_cote", "silo_pente", "silo_largeur", "silo_helice", "silo_volee", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_vide", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
+const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_cote", "silo_pente", "silo_largeur", "silo_helice", "silo_volee", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_vide", "silo_pietons", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
 // Champs laissés vides quand le réglage est à zéro : pas de limite.
-const LIBRES = ["pente_places", "pente_hauteur", "pente_etage"];
+const LIBRES = ["pente_places", "pente_hauteur", "pente_etage", "silo_pietons"];
 // Densité de la trame du silo : libellés du bilan et du tableur.
 const DENSITE = { longue: "Longue", moyenne: "Moyenne", courte: "Courte" };
 const IMPLANTATION = { rangee: "En rangée", pignon: "En pignon", demi: "Demi-niveaux", helice: "Hélice", helice_ext: "Hélices hors dalle", helice_double: "Hélice à double sens", helice_centre: "Double sens au centre", helice_anneau: "Double sens en anneau", helice_facade: "Double sens en façade", inclines: "Plateaux inclinés" };

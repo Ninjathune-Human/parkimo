@@ -57,6 +57,8 @@ pub enum Matiere {
     Rampe,
     Voile,
     Ventelle,
+    Pieton,
+    Marque,
 }
 
 /// Prisme droit : emprise (contour extérieur, puis vides) entre deux cotes.
@@ -416,6 +418,15 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
         }
         // Au rez, sans les places prises par le contrôle d'accès.
         s.places.extend(lay.stalls.iter().enumerate().filter(|(i, _)| k > 0 || !o.places_rdc_retirees.contains(i)).map(|(_, st)| Place { q: st.q, z: [cote(k); 4], k: st.k, borne: st.e, niveau: k }));
+        // Circulation des piétons, peinte au sol.
+        if let Some(x) = &o.pietons {
+            for q in &x.bandes {
+                s.prisme(q, Matiere::Pieton, cote(k), r3(cote(k) + 0.004), k, "");
+            }
+            for q in x.passages.iter().flat_map(crate::ouvrage::pietons::rayures) {
+                s.prisme(&q.map(|p| [r3(p[0]), r3(p[1])]), Matiere::Marque, cote(k), r3(cote(k) + 0.006), k, "");
+            }
+        }
         // Places propres au rez et au dernier niveau.
         {
             let seules = if k == 0 { &o.places_rdc_seul[..] } else if k + 1 == niv { &o.places_dernier_seul[..] } else { &[] };

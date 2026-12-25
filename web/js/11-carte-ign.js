@@ -14,7 +14,7 @@ const CADR = { layer: "CADASTRALPARCELS.PARCELLAIRE_EXPRESS", style: "PCI vecteu
 const CAD_TYPES = { parcelles: "parcelle", bati: "batiment", feuilles: "feuille", communes: "commune" };
 // Calques : ce que l'on affiche ou masque. Chacun devient un calque AutoCAD à l'export.
 const LAYER_DEFAULTS = {
-  places: true, pvoirie: true, girations: true, noyaux: true, structure: true, facades: true, sens: true, ilots: true, rampes: true, pbati: true, servitudes: true, recul: true, vehicules: true, arbres: true,
+  places: true, pvoirie: true, girations: true, noyaux: true, structure: true, facades: true, pietons: true, sens: true, ilots: true, rampes: true, pbati: true, servitudes: true, recul: true, vehicules: true, arbres: true,
   courbes: true, pentes: true,
   ovoirie: true, bati: true, vegetation: true,
   photo: true, parcelles: true, numeros: true, feuilles: false, communes: true,

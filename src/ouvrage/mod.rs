@@ -13,6 +13,7 @@ pub mod giration;
 pub mod ifc;
 pub mod noyaux;
 pub use crate::normes;
+pub mod pietons;
 pub mod plateau;
 pub mod systemes;
 
@@ -54,6 +55,8 @@ pub struct Ouvrage {
     /// Nature des façades, et part de vide des ventelles ou du mur (70 % au plus).
     pub parement: enveloppe::Parement,
     pub vide: f64,
+    /// Largeur des bandes piétonnes prises dans les allées (m) ; 0 = aucune.
+    pub pietons: f64,
     /// Direction imposée des allées (degrés) ; absente = optimisée.
     pub angle: Option<f64>,
     /// Emprise dessinée à la main ; absente = plus grand plateau de la zone constructible.
@@ -110,6 +113,7 @@ impl Default for Ouvrage {
             voiles: enveloppe::Voiles::Aucun,
             parement: enveloppe::Parement::Ouverte,
             vide: 0.60,
+            pietons: 0.0,
             angle: None,
             emprise: None,
             hauteur_etage: 2.90,
@@ -330,6 +334,14 @@ pub struct EnveloppeOut {
     pub surface: f64,
 }
 
+/// Circulation des piétons : bandes dans les allées et passages (`q[0]` à `q[1]` dans le sens de la marche).
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct PietonsOut {
+    pub largeur: f64,
+    pub bandes: Vec<[P2; 4]>,
+    pub passages: Vec<[P2; 4]>,
+}
+
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct OssatureOut {
     /// Poutres en travers des allées (sinon le long).
@@ -397,6 +409,7 @@ pub struct OuvrageOut {
     pub evacuation: Option<EvacuationOut>,
     /// Voiles et façades (plusieurs niveaux).
     pub enveloppe: Option<EnveloppeOut>,
+    pub pietons: Option<PietonsOut>,
     pub surface: f64,
     pub m2_place: f64,
     pub hauteur_etage: f64,
@@ -924,6 +937,10 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
                 ouvert: x.ouvert.map(r3),
                 surface: r3(x.surface),
             }
+        }),
+        pietons: (o.pietons > 0.0).then(|| {
+            let x = pietons::placer(plan, o.pietons);
+            PietonsOut { largeur: r3(x.largeur), bandes: x.bandes.iter().map(quad).collect(), passages: x.passages.iter().map(quad).collect() }
         }),
         surface: r3(surface),
         m2_place: if n > 0 { r3(surface * niv as f64 / n as f64) } else { 0.0 },

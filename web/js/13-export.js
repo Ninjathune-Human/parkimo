@@ -3,7 +3,7 @@
 // ============================================================================
 // Calque de l'interface → calques AutoCAD correspondants.
 const DXF_LAYERS = {
-  places: ["PRJ_PLACES", "PRJ_PLACES_PMR", "PRJ_PLACES_IRVE", "PRJ_PLACES_IRVE_EQ", "PRJ_PLACES_BAS", "PRJ_PLACES_IRVE_BAS", "PRJ_PLACES_IRVE_EQ_BAS"], pvoirie: ["PRJ_VOIRIE", "PRJ_VOIRIE_BAS", "PRJ_RAMPES"], girations: ["PRJ_GIRATIONS"], noyaux: ["PRJ_NOYAUX"], facades: ["STR_FACADES"], structure: ["STR_DALLE", "STR_DALLE_BAS", "STR_MUR", "STR_POUTRES", "STR_POTEAUX", "STR_AXES", "STR_REPERES"], sens: ["PRJ_SIGNALISATION"], ilots: ["PRJ_ILOTS", "PRJ_NOUES"],
+  places: ["PRJ_PLACES", "PRJ_PLACES_PMR", "PRJ_PLACES_IRVE", "PRJ_PLACES_IRVE_EQ", "PRJ_PLACES_BAS", "PRJ_PLACES_IRVE_BAS", "PRJ_PLACES_IRVE_EQ_BAS"], pvoirie: ["PRJ_VOIRIE", "PRJ_VOIRIE_BAS", "PRJ_RAMPES"], girations: ["PRJ_GIRATIONS"], noyaux: ["PRJ_NOYAUX"], facades: ["STR_FACADES"], pietons: ["PRJ_PIETONS"], structure: ["STR_DALLE", "STR_DALLE_BAS", "STR_MUR", "STR_POUTRES", "STR_POTEAUX", "STR_AXES", "STR_REPERES"], sens: ["PRJ_SIGNALISATION"], ilots: ["PRJ_ILOTS", "PRJ_NOUES"],
   vehicules: ["HAB_VEHICULES"], arbres: ["HAB_ARBRES"],
   pbati: ["PRJ_BATIMENTS", "PRJ_ESPACES_VERTS", "PRJ_BASSIN_TALUS_HAUT", "PRJ_BASSIN_TALUS_BAS"], servitudes: ["PRJ_SERVITUDES"], recul: ["PRJ_RECUL"],
   courbes: ["TER_COURBES", "TER_COURBES_MAITRESSES", "TER_ALTITUDES"],
