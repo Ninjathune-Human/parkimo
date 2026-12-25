@@ -63,8 +63,18 @@ function updateRelief() {
 
 // Plate-forme : calage, cote, pente, terre à déplacer et à retenir, écart avec la voie.
 const pour100 = (x) => fmt1(100 * x).replace(/,0$/, "");
+const nivPlateforme = (p) => p.niveaux || [p]; // du plus haut au plus bas
+const NOMS_NIVEAUX = [["Cote"], ["Niveau haut", "Niveau bas"], ["Niveau haut", "Niveau milieu", "Niveau bas"]];
+const enListe = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} et ${l[l.length - 1]}` : l[0]);
 function updatePlateforme() {
-  const p = plateforme(), m = (x) => `${m2c(x)} m`; $("#cal-field").hidden = !p; for (const r of document.querySelectorAll(".row.pf")) r.hidden = !p; if (!p) return;
+  const p = plateforme(), m = (x) => `${m2c(x)} m`; $("#pn-field").hidden = $("#cal-field").hidden = !p; for (const r of document.querySelectorAll(".row.pf")) r.hidden = !p;
+  const N = p ? nivPlateforme(p) : [{}], L = (p && p.liaisons) || [];
+  ["pf_cote", "pf_cote2", "pf_cote3"].forEach((k, i) => { const c = $("#p-" + k), f = c.closest(".field"); f.hidden = i >= N.length; if (i >= N.length) return; f.querySelector("label").textContent = NOMS_NIVEAUX[N.length - 1][i]; if (p && params.pf_calage !== "imposee") c.value = m2c(N[i].cote); else if (p) c.placeholder = `Auto, ${m2c(N[i].cote)}`; });
+  if (!p) return;
+  $("#r-tient").hidden = ouv() || params.pf_niveaux === N.length; $("#r-entre").hidden = !L.length;
+  if (L.length) { $("#s-entre").textContent = enListe(L.map((l) => m(l.hauteur))); $("#s-parniveau").textContent = enListe(N.map((n) => fmtInt(n.places))); }
+  $("#s-parniveau").parentElement.hidden = !L.length;
+  const R = L.filter((l) => l.rampe).map((l) => l.rampe); $("#s-rampesurface").textContent = R.length ? enListe(R.map((r) => `${pour100(r.pente)} % sur ${fmt1(r.longueur).replace(/,0$/, "")} m`)) : "Aucune, chaque niveau a son entrée";
   for (const b of $("#cal-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.c === params.pf_calage)); b.disabled = b.dataset.c === "entree" && !p.entrees.length; }
   if (params.pf_calage !== "imposee") $("#p-pf_cote").value = m2c(p.cote);
   $("#p-pf_pente").placeholder = `Auto, ${pour100(p.pente)}`; $("#s-altitudes").parentElement.hidden = !p.pente; $("#s-altitudes").textContent = `${m2c(p.bas)} à ${m2c(p.haut)} m`;
@@ -76,9 +86,11 @@ function updatePlateforme() {
 }
 // Sur le plan : sa cote, et sa pente vers le bas.
 function drawPlateforme() {
-  const p = plateforme(); if (!p || view.s < 2) return; const [x, y] = toS(p.repere), font = getComputedStyle(document.body).fontFamily;
+  const p = plateforme(); if (!p || view.s < 2) return; const font = getComputedStyle(document.body).fontFamily;
   const tracer = (f) => { ctx.beginPath(); f(); ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = C.label; ctx.lineWidth = 1.4; ctx.stroke(); };
   const ecrire = (t, a, b) => { ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 3; ctx.strokeText(t, a, b); ctx.fillStyle = C.label; ctx.fillText(t, a, b); };
+  for (const n of nivPlateforme(p)) {
+  const [x, y] = toS(n.repere);
   ctx.save(); ctx.lineCap = ctx.lineJoin = "round"; ctx.font = `600 11px ${font}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
   tracer(() => { ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.moveTo(x, y - 8); ctx.lineTo(x, y + 8); });
   if (p.pente) {
@@ -86,7 +98,26 @@ function drawPlateforme() {
     tracer(() => { ctx.moveTo(14, 0); ctx.lineTo(58, 0); ctx.moveTo(51, -5); ctx.lineTo(58, 0); ctx.lineTo(51, 5); });
     ctx.translate(36, 0); ctx.rotate(lisible(a) - a); ecrire(`${pour100(p.pente)} %`, 0, -6); ctx.restore();
   }
-  ecrire(m2c(p.cote), x, y + (p.montee[1] < 0 ? 20 : -12)); ctx.restore(); // du côté opposé à la flèche
+  ecrire(m2c(n.cote), x, y + (p.montee[1] < 0 ? 20 : -12)); ctx.restore(); // du côté opposé à la flèche
+  }
+}
+// Entre deux niveaux : la rampe, puis les murs, à leur épaisseur.
+const rampesSurface = () => ((plateforme() && plateforme().liaisons) || []).filter((l) => l.rampe).map((l) => ({ contour: l.rampe.q, axe: l.rampe.axe, forme: "droite", pente: l.rampe.pente }));
+function drawMurs() {
+  const p = plateforme(); if (!p || !p.liaisons) return;
+  ctx.save(); ctx.beginPath(); for (const l of p.liaisons) for (const M of l.murs) { ctx.moveTo(...toS(M[0])); ctx.lineTo(...toS(M[M.length - 1])); }
+  ctx.lineCap = "butt"; ctx.strokeStyle = C.building; ctx.lineWidth = Math.max(2.5, 0.3 * view.s); ctx.stroke(); ctx.restore();
+}
+// Hauteur du sol fini en un point : celle de son niveau, ou de la rampe. `m` : un point du même niveau, quand le premier est sur une limite.
+function solFini(p, x, y, m) {
+  const plan = (n) => n.cote + (x - n.repere[0]) * p.montee[0] + (y - n.repere[1]) * p.montee[1]; if (!p.liaisons) return plan(p);
+  const vers = (d, l, [a, b]) => (a - l.o[0]) * d[0] + (b - l.o[1]) * d[1]; let k = 0;
+  for (const l of p.liaisons) {
+    const q = m || [x, y], s = vers(l.sens, l, q), h = vers(l.amont, l, q);
+    if (l.rampe && Math.abs(h) < l.ecart - 0.14 && Math.abs(s) < l.l / 2 + 0.01) { const A = l.rampe.axe, u = Math.max(0, Math.min(1, vers(l.sens, l, [x, y]) / l.l + 0.5)) * (A.length - 1), i = Math.min(A.length - 2, Math.floor(u)); return A[i][2] + (A[i + 1][2] - A[i][2]) * (u - i) + (p.montee[0] * l.amont[0] + p.montee[1] * l.amont[1]) * vers(l.amont, l, [x, y]); }
+    if (h <= (s < 0 ? -l.ecart : l.ecart)) k++;
+  }
+  return plan(p.niveaux[k]);
 }
 
 // Places trop en pente : liseré intérieur et teinte légère, la couleur de la place reste lisible.

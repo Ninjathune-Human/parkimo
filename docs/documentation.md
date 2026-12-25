@@ -84,13 +84,27 @@ Bouton **3D**, sous l'assistant, pour les trois types d'étude. C'est une vue du
 - **Rendus** : *Maquette* (plâtre pour ce qui est construit, graphite pour ce qui roule, seules les places adaptées et de recharge en couleur), *Trait* (dessin de CAO à lignes cachées, sans ombre, trois épaisseurs) et *Photo* (la maquette posée sur la photo aérienne, quand il y en a une). Le choix est gardé.
 - **Projection** : axonométrie, sans point de fuite ; les parallèles le restent et les longueurs se comparent.
 - **Terrain** : relief de l'IGN jusqu'à 45 m autour de l'étude, avec les routes ; les calques Courbes de niveau, Bâti, Parcelles, Véhicules et Arbres y agissent.
-- **Surface** : posée sur sa plate-forme, à la cote et à la pente réglées ; bâtiments et ombrières restent d'aplomb.
+- **Surface** : posée sur sa plate-forme, à la cote et à la pente réglées, avec les murs, garde-corps et rampes entre ses niveaux ; bâtiments et ombrières restent d'aplomb.
 - **Silo** : posé sur sa plate-forme, à la cote réglée, avec la fouille et le remblai que cela suppose. Demi-niveaux et plateaux inclinés sont montrés en niveaux plans.
 - **Pente** : aux altitudes calculées, avec dalles inclinées, poutres, poteaux et semelles, mur sous la route, route élargie, rampe et sol creusé.
 - **Niveaux** : les boutons du plan effacent ce qui est au-dessus du niveau choisi ; *Éclaté* écarte les niveaux à la verticale jusqu'à les montrer tous en entier.
 - **Gestes** : un doigt ou la souris tourne, deux doigts ou le clic droit déplacent, pincement ou molette pour zoomer, flèches et + / − au clavier.
 
 Représentation seulement : hauteur des bâtiments du projet (7 m), des bâtiments existants quand la BD TOPO ne la donne pas (6 m), des arbres et des ombrières. three.js 0.187.0 est chargé par jsDelivr à la première ouverture ; le reste de l'application n'en dépend pas.
+
+## Surface en niveaux
+
+Partie **Plate-forme**, « Niveaux » (`src/terrasses.rs`). Il faut le relief.
+
+- **Murs** : droits, le long des courbes de niveau (perpendiculaires à la pente moyenne du terrain).
+- **Rampe** : droite, à double sens, 5,50 m entre murs (NF P 91-100, § 3.3), logée dans un décroché du mur : sa tête s'ouvre de plain-pied sur le niveau haut, son pied sur le niveau bas. Pente la plus forte réglable dans la partie **Rampes**, 18 % au plus, raccords de 10 m en sommet et 15 m en pied (§ 3.4). Si chaque niveau a déjà son entrée, le mur est continu et il n'y a pas de rampe.
+- **Paliers** : à chaque bout, sans place et larges d'au moins 13 m, pour qu'une voiture y fasse demi-tour. Un test fait prendre la rampe à la Peugeot 3008, sans reprise, depuis les voies et vers elles.
+- **Implantation** : cherchée en comptant les places de chaque plan. Se choisissent la position du mur (à 4 m près autour d'un partage égal de la pente), le sens de la descente, la place de la rampe et, de chaque côté du mur, des places ou une voie. Une rampe qui se présente face à l'entrée vaut deux places de plus ; un niveau sans place est refusé.
+- **Cotes** : *Équilibré* donne à chaque niveau sa cote moyenne, puis rapproche deux niveaux trop écartés pour leur rampe, la terre restant équilibrée sur l'ensemble. *Entrée* cale le niveau de l'entrée sur la voie. *Imposé* prend les cotes saisies ; un champ vidé s'équilibre. Une rampe devenue trop raide est un écart de conformité.
+- **Places adaptées** : au niveau de l'entrée ou du bâtiment, jamais de l'autre côté d'une rampe.
+- **Pendant un glisser**, murs et rampes restent en place ; ils sont cherchés à nouveau au relâchement.
+- **Limites du calcul** : murs verticaux et droits, sans talus ; l'escalier et le garde-corps sont signalés, pas dimensionnés ; l'écart entre la voie et la plate-forme à l'entrée est signalé, sans rampe d'accès.
+- **Exports** : AutoCAD, murs et hauteurs dans `STR_MUR`, rampe et altitudes de ses bouts dans `PRJ_RAMPES`, une cote par niveau dans `PRJ_PLATEFORME` ; tableur, cote et places de chaque niveau, mur, rampe.
 
 ## Relief et pente des places
 
@@ -189,6 +203,7 @@ Type d'étude **Structure**. Le lot 1 dessine le plateau dans la zone constructi
 - **Bande piétonne** (Voies, `src/ouvrage/pietons.rs`) : de 0,80 à 1,60 m, prise dans chaque allée au ras des places, sans perdre de place. Elle va du côté des portes d'escalier, à défaut côté façade ; des passages rayés d'équerre relient les allées par la transversale des ascenseurs ou des escaliers et mènent aux portes d'en face, avec le moins de traversées possible. Le réseau est d'un seul tenant, sauf en demi-niveaux et plateaux inclinés, où chaque demi-plateau a le sien. La conformité vérifie qu'il reste 5,00 m d'allée (NF P 91-100, tab. 2). À la porte d'une tour hélicoïdale, un passage rayé remplace la bande. Les bandes croisent les épures de giration aux bouts des allées. Calque DXF `PRJ_PIETONS`.
 - **Plate-forme** (Surface et Structure ; partie du même nom, ou toucher le sol autour du parc ; `src/plateforme.rs`) : le sol nivelé du projet, sur toute la parcelle. Sa cote pilote la 3D, les volumes et l'altitude de la maquette IFC ; elle s'inscrit sur le plan et dans le DXF (calque `PRJ_PLATEFORME`).
   - **Calage** : *Équilibré*, altitude moyenne du terrain, autant de déblai que de remblai ; *Entrée*, altitude de la voie devant la première entrée (médiane entre 1 et 4 m hors de la parcelle) ; *Imposé*, la cote saisie. La cote vaut au repère dessiné sur le plan, au milieu de la parcelle pour un parc de surface. Sans relief, seule la cote saisie compte.
+  - **Niveaux** (Surface) : un, deux ou trois, reliés par des rampes. Sur un versant, plusieurs niveaux abaissent les murs en limite et réduisent la terre à déplacer, contre des places. Voir « Surface en niveaux ».
   - **Pente** (Surface) : de 0 à 10 % ; vide, celle du terrain, 2 % au plus pour que les places adaptées soient admises partout. Elle descend avec le terrain, dans sa direction, le long des rangées ou en travers. Sous un ouvrage, la plate-forme est horizontale.
   - **Bilan** : déblai et remblai en place, sans foisonnement ni la fouille d'un parc enterré ; terre à retenir en limite de parcelle, au plus haut, comme si aucun talus ne l'adoucissait.
   - **Voie à l'entrée** : l'écart d'altitude avec la plate-forme. Au-delà de ce que l'accès rattrape avant la dalle ou les premières places (5 % sur 4 m puis 18 %, NF P 91-100 § 3.4), il est à justifier.
@@ -283,7 +298,8 @@ src/circulation.rs réseau des voies, sens de circulation (typologies imposées 
 src/planted.rs    espaces plantés, arrondis en bordure de chaussée
 src/occupation.rs occupation du sol : voirie, bâti, végétation
 src/relief.rs     relief : altitudes, courbes de niveau, pente du terrain et des places
-src/plateforme.rs sol nivelé du projet : cote, pente, terre à déplacer et à retenir, écart avec la voie
+src/plateforme.rs sol nivelé du projet : cotes, pente, terre à déplacer et à retenir, écart avec la voie
+src/terrasses.rs parc de surface en niveaux : murs, rampes, recherche de leur implantation
 src/proj.rs       projections Lambert-93 et CC (RGF93, GRS80)
 src/dxf.rs        export DXF AutoCAD 2010 géoréférencé ; dxf/pente.rs : plan par niveau et coupes du parc en pente
 src/giration/     simulateur de giration : véhicule (vehicle.rs), cinématique (kinematics.rs), bordures, murs et
@@ -318,6 +334,7 @@ tools/check_ifc.py validation d'un fichier IFC (ifcopenshell)
 tests/conformite.rs constats de conformité, surface et ouvrage
 tests/relief.rs   altitudes, courbes sur des terrains connus (versant, butte, col), limites de pente
 tests/plateforme.rs calage, pente, volumes et hauteurs connus sur un versant régulier, anciens projets
+tests/terrasses.rs parcelles et pentes variées en deux et trois niveaux, cotes, places adaptées, girations sur la rampe
 tests/pente.rs    parc en pente sur un versant connu : partis, rampe, terre vérifiée à la main, hauteur, recul, bande
                   cadastrée, coupes, export AutoCAD, scène 3D
 tests/scene.rs    scène 3D : places, niveaux, ombrières et bassins du plan retrouvés en volumes

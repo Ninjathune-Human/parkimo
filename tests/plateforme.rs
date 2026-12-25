@@ -124,8 +124,10 @@ fn pente_d_un_parc_de_surface() {
 fn anciens_projets() {
     let entree = |params: serde_json::Value| Projet::lire(json!({ "site": { "parcel": [[0, 0], [60, 0], [60, 40], [0, 40]] }, "params": params })).unwrap().entree_moteur()["plateforme"].clone();
     let calage = |params| entree(params)["calage"].clone();
-    assert_eq!(entree(json!({ "silo": true, "silo_cote": 42 })), json!({ "calage": "imposee", "cote": 42.0, "pente": null, "sens": "terrain" }));
+    assert_eq!(entree(json!({ "silo": true, "silo_cote": 42 })), json!({ "calage": "imposee", "cote": 42.0, "cotes": [null, null], "niveaux": 1, "rampe": 0.18, "pente": null, "sens": "terrain" }));
     assert_eq!(calage(json!({ "silo": true, "silo_cote": 0 })), "equilibree");
     assert_eq!(calage(json!({ "silo": true, "silo_cote": 42, "silo_calage": "entree" })), "entree");
     assert_eq!(entree(json!({ "pf_pente": 1.5 }))["pente"], 0.015);
+    let e = entree(json!({ "pf_niveaux": 2, "pf_cote2": 38.5, "pf_rampe": 15 }));
+    assert_eq!((&e["niveaux"], &e["cotes"], &e["rampe"]), (&json!(2), &json!([38.5, null]), &json!(0.15)));
 }

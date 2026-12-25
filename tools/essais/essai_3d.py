@@ -63,6 +63,14 @@ with sync_playwright() as p:
             verifier(e["places"] > 10 and e["scene"] >= e["places"] and e["triangles"] > 1000 and {"pente": {"dalle", "place"}, "surface": {"terrain", "enrobe", "place", "plante"}, "silo": {"dalle", "enrobe", "place"}}[t] <= set(e["matieres"]), f"{t} : l'étude est montrée")
             verifier(e["dehors"] == 0, f"{t} : toutes les places sont dans la partie libre de l'écran")
             verifier({"pente": e["pose"] is None, "surface": e["pose"] and 170 < e["pose"][0] < 200 and e["pose"][1] == 0.02, "silo": e["pose"] and 170 < e["pose"][0] < 200 and e["pose"][1] == 0}[t], f"{t} : posée sur sa plate-forme")
+            if t == "surface":  # deux niveaux : murs, garde-corps et rampe ; aucun morceau de sol à cheval sur deux
+                pg.evaluate("() => { params.pf_niveaux = 2; solve(false); }"); pg.wait_for_function("vue3.fini.liaisons && " + POSEE, timeout=30000); pg.wait_for_timeout(200); pg.screenshot(path=str(out / f"3d-{nom}-deux-niveaux.png"))
+                n2 = pg.evaluate("""() => {
+                  const M = [...vue3.niveaux.values()].flatMap((g) => g.children).filter((o) => o.isMesh && !o.isInstancedMesh), raide = (nom) => { let pire = 0; for (const o of M) if (o.name === nom) { const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => [P.getX(i + k), P.getY(i + k), P.getZ(i + k)]), d = Math.max(...[[a, b], [b, c], [c, a]].map(([p, q]) => Math.abs(p[2] - q[2]) / Math.max(0.5, Math.hypot(p[0] - q[0], p[1] - q[1])))); pire = Math.max(pire, d); } } return pire; };
+                  return { noms: ['mur', 'rampe', 'garde'].filter((n) => M.some((o) => o.name === n)).length, enrobe: raide('enrobe'), places: raide('place'), n: layout.plateforme.niveaux.map((x) => x.places), tetes: layout.plateforme.liaisons.map((l) => { const A = l.rampe.axe, z = (p, d) => vue3.au(p[0] + l.sens[0] * d, p[1] + l.sens[1] * d); return [Math.abs(z(A[0], -1) - z(A[0], 0.5)), Math.abs(z(A[A.length - 1], 1) - z(A[A.length - 1], -0.5))]; }) };
+                }"""); print("    deux niveaux", n2)
+                verifier(n2["noms"] == 3 and min(n2["n"]) > 0 and n2["enrobe"] < 0.08 and n2["places"] < 0.03 and max(max(x) for x in n2["tetes"]) < 0.12, "surface : deux niveaux d'aplomb, murs et rampe compris")
+                pg.evaluate("() => { params.pf_niveaux = 1; solve(false); }"); pg.wait_for_function("!vue3.fini.liaisons && " + POSEE, timeout=30000)
             if t == "pente":  # la rampe se touche en 3D, et le panneau s'y relie
                 pg.evaluate("ouvrirPartie('rampe')"); pg.wait_for_timeout(300); pg.wait_for_function(POSEE, timeout=30000)
                 a = pg.evaluate("(() => { const a = ancre(), r = vue3.cv.getBoundingClientRect(); return a && [vue3.toucher(a[0] + r.left, a[1] + r.top), !document.querySelector('#lien').hasAttribute('hidden')]; })()")

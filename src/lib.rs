@@ -28,6 +28,7 @@ pub mod relief;
 pub mod resume;
 pub mod rows;
 pub mod scene;
+pub mod terrasses;
 
 use geo::{Area, BooleanOps, MultiPolygon};
 use geom::{signed_area, v2, Quad, Region, V2};
@@ -216,7 +217,12 @@ pub(crate) fn mp_of_quads(qs: &[Quad]) -> MultiPolygon<f64> {
 }
 
 pub fn solve(site: &Site) -> Layout {
+    // Plusieurs niveaux : murs et rampes sont posés d'abord, le plan se calcule autour.
+    let (coupes, avis) = terrasses::chercher(site).map_or_else(|e| (Vec::new(), Some(e)), |c| (c, None));
+    let pose = (coupes != site.coupes).then(|| Site { coupes, ..site.clone() });
+    let site = pose.as_ref().unwrap_or(site);
     let mut lay = solve_plan(site);
+    lay.warnings.extend(avis.map(String::from));
     ombrage::couvrir(site, &mut lay);
     lay.plateforme = plateforme::calculer(site, &lay);
     if let Some(o) = &mut lay.ouvrage {
@@ -298,6 +304,10 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
     // (trottoir + profondeur de place), libre de places et de plantations.
     let walks = door_walks(site);
     keepout.extend(walks.iter().copied());
+    // Entre deux niveaux : une rampe et ses paliers, sans place.
+    let rampes: Vec<Quad> = site.coupes.iter().flat_map(|c| c.rampe().into_iter().chain(c.paliers(p))).collect();
+    keepout.extend(rampes.iter().copied());
+    keepout.extend(site.coupes.iter().flat_map(|c| c.bords()));
 
     let b_rings = region::rings_of(&z.b, 15.0);
     let b_region = Region::new(b_rings.clone());
@@ -350,6 +360,7 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
     acc.removed = removed;
     acc.noue_off = site.noue_off.clone();
     acc.traverses = site.traverses.clone();
+    acc.cross.extend(rampes);
     if p.perimeter {
         let band_region = Region::new(region::rings_of(&z.band, 1.0));
         perimeter::place(&b_region, &band_region, p, &keepout, &mut acc);
@@ -372,8 +383,8 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
     };
     // Pointes : la chaussée plus étroite que l'allée (angles aigus, effilements) est retirée,
     // sauf l'aire de manœuvre devant les places périphériques. Au relâchement seulement : pendant
-    // un glisser, le calcul direct reste léger.
-    let paved = if p.quick {
+    // un glisser, le calcul direct reste léger, sauf en niveaux : un passage trop étroit y coupe la voie.
+    let paved = if p.quick && site.coupes.is_empty() {
         paved
     } else {
         let mut w = if narrowed { one } else { p.aisle };
@@ -425,6 +436,12 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
             .push(format!("{removed} places sans accès retirées"));
     }
 
+    if p.compter {
+        out.stalls = stalls.iter().map(|s| StallOut { q: q4(&s.q), k: s.kind, e: false }).collect();
+        (out.metrics.stalls, out.metrics.removed_unreachable) = (stalls.len(), removed);
+        return out;
+    }
+
     // Cibles PMR : entrées des bâtiments, sinon accès véhicules.
     let centroid = if stalls.is_empty() {
         v2(0.0, 0.0)
@@ -464,7 +481,7 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
     if targets.is_empty() {
         targets.push(centroid);
     }
-    let (pmr_req, irve_req, eq_req) = finish::assign_kinds(&mut stalls, &targets, p);
+    let (pmr_req, irve_req, eq_req) = finish::assign_kinds(&mut stalls, &targets, &site.coupes, p);
 
     // Espaces plantés : le résiduel de la zone stationnable, arrondi côté chaussée ; la chaussée
     // reprend les arrondis.
