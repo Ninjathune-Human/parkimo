@@ -655,6 +655,15 @@ pub fn export(inp: &ExportIn) -> ExportOut {
         }
     }
 
+    // Plate-forme : sa cote, sur un repère de nivellement.
+    if let Some(p) = lay.ouvrage.as_ref().and_then(|o| o.plateforme.as_ref()) {
+        let (x, y) = w.map(&[p.repere])[0];
+        for (a, b) in [((x - 0.6, y), (x + 0.6, y)), ((x, y - 0.6), (x, y + 0.6))] {
+            w.lwpoly("PRJ_PLATEFORME", &[a, b], false);
+        }
+        w.text("PRJ_PLATEFORME", x + 0.9, y - 0.4, 0.8, &format!("{:.2}", p.cote).replace('.', ","), false);
+    }
+
     // Projet.
     if lay.pente.is_none() {
         for p in paved_outline(&lay) {
@@ -776,12 +785,45 @@ pub fn export(inp: &ExportIn) -> ExportOut {
             let pts = w.map(&gi.axe);
             w.lwpoly("PRJ_GIRATIONS", &pts, false);
         }
+        // Parc enterré : nu intérieur de la paroi, recoupements, désenfumage, rampe d'accès et voie de surface.
+        if let Some(e) = &o.enterre {
+            for r in crate::region::rings_of(&crate::region::erode(&geo::MultiPolygon::new(vec![crate::ombrage::poly(&o.dalle)]), e.paroi), 0.5) {
+                w.ring("STR_MUR", &r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>());
+            }
+            for q in &e.murs {
+                let l = vec![w.map(q)];
+                w.hatch("STR_MUR", &l, &Fill::Solid);
+            }
+            for q in &e.portes {
+                w.ring("STR_MUR", q);
+            }
+            for (a, quoi) in e.gaines.iter().map(|a| (a, "Gaine")).chain(e.locaux.iter().map(|a| (a, "Ventilateurs, R-1"))) {
+                w.ring("PRJ_VENTILATION", &a.q);
+                let c = w.map(&[[(a.q[0][0] + a.q[2][0]) / 2.0, (a.q[0][1] + a.q[2][1]) / 2.0]]);
+                w.text("PRJ_VENTILATION", c[0].0, c[0].1, 0.4, &format!("{quoi}, {}", if a.extraction { "extraction" } else { "amenée d'air" }), true);
+            }
+            for q in e.acces.rampe.iter().chain(&e.acces.palier) {
+                w.ring("PRJ_SURFACE", q);
+            }
+            if let Some(q) = &e.acces.rampe {
+                let m = |a: P2, b: P2| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                w.axe_flechi("PRJ_SURFACE", &[m(q[3], q[2]), m(q[0], q[1])], &format!("Accès {} %", (e.acces.pente * 100.0).round()));
+            }
+            for r in &e.voie {
+                w.ring("PRJ_SURFACE", r);
+            }
+        }
         // Escaliers et ascenseurs : cage ; escalier à deux volées (échiffre au milieu, marches de
         // 0,28 m entre deux paliers de 1,00 m) ; ascenseur barré d'une croix ; escalier de liaison
         // des demi-niveaux ; repère au palier du fond.
         for n in &o.noyaux {
-            let q = n.q;
-            w.ring("PRJ_NOYAUX", &q);
+            let q = n.cage();
+            w.ring("PRJ_NOYAUX", &n.q);
+            if let Some(s) = &n.sas {
+                w.ring("PRJ_NOYAUX", s);
+                let c = w.map(&[[(s[0][0] + s[2][0]) / 2.0, (s[0][1] + s[2][1]) / 2.0]]);
+                w.text("PRJ_NOYAUX", c[0].0, c[0].1, 0.4, "Sas", true);
+            }
             let lerp = |a: P2, b: P2, t: f64| -> P2 { [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
             let prof = (q[3][0] - q[0][0]).hypot(q[3][1] - q[0][1]).max(1e-9);
             if n.ascenseur {

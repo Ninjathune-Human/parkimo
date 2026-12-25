@@ -8,6 +8,7 @@
 pub mod adaptees;
 pub mod bim;
 pub mod controle;
+pub mod enterre;
 pub mod enveloppe;
 pub mod giration;
 pub mod ifc;
@@ -15,14 +16,16 @@ pub mod noyaux;
 pub use crate::normes;
 pub mod pietons;
 pub mod plateau;
+pub mod plateforme;
 pub mod systemes;
 
-use crate::geom::{signed_area, v2, Quad, V2};
+use crate::geom::{clean_ring, signed_area, v2, Quad, V2};
 use crate::layout::{KIND_IRVE, KIND_PMR, KIND_PMR_IRVE, KIND_STD};
 use crate::model::{Layout, Metrics, Site, StallOut, P2};
 use crate::region;
 use geo::{BooleanOps, MultiPolygon};
 use normes::{neufert, nf, ps};
+use enterre::Acces;
 use plateau::{Densite, Emprise, Gabarit, Implantation, Plan};
 use systemes::Systeme;
 use serde::{Deserialize, Serialize};
@@ -65,6 +68,16 @@ pub struct Ouvrage {
     pub hauteur_etage: f64,
     /// Nombre de niveaux (rez-de-chaussée compris). Au-delà d'un, rampes droites.
     pub niveaux: u32,
+    /// Parc enterré : tous les niveaux sous une dalle plantée (voir `enterre`).
+    pub enterre: bool,
+    /// Terre sur la dalle de couverture, et paroi périphérique (m).
+    pub terre: f64,
+    pub paroi: f64,
+    /// Sprinkleurs à tous les niveaux ; d'office au-delà de deux (PS 29).
+    pub sprinkleurs: bool,
+    /// Rampe d'accès, et sa pente quand elle est dehors (fraction).
+    pub acces: enterre::Acces,
+    pub pente_acces: f64,
     /// Implantation des rampes : "auto", "rangee" (le long des allées) ou "pignon".
     pub implantation: Implantation,
     /// Pente des rampes (fraction) : 18 % au plus (NF P 91-100, § 3.4).
@@ -93,8 +106,9 @@ pub struct Ouvrage {
     /// Escaliers et ascenseurs placés à la main (coordonnées du site) ; absents = placement
     /// automatique.
     pub noyaux: Option<Vec<NoyauIn>>,
-    /// Altitude NGF du niveau de référence (plancher bas), en mètres.
+    /// Altitude du sol fini (m NGF) : celle de la plate-forme imposée, ou d'un terrain sans relief.
     pub cote: f64,
+    pub calage: plateforme::Calage,
     pub nom: String,
 }
 
@@ -118,6 +132,12 @@ impl Default for Ouvrage {
             emprise: None,
             hauteur_etage: 2.90,
             niveaux: 1,
+            enterre: false,
+            terre: 0.30,
+            paroi: 0.60,
+            sprinkleurs: false,
+            acces: enterre::Acces::Auto,
+            pente_acces: 0.15,
             implantation: Implantation::Auto,
             pente_rampe: 0.18,
             largeur_rampe: neufert::RAMPE_SENS_UNIQUE.v,
@@ -132,6 +152,7 @@ impl Default for Ouvrage {
             volee: 0.9,
             noyaux: None,
             cote: 0.0,
+            calage: Default::default(),
             nom: "Parc de stationnement".into(),
         }
     }
@@ -181,9 +202,18 @@ impl Ouvrage {
     fn pente(&self) -> f64 {
         self.pente_rampe.clamp(0.05, nf::PENTE_RAMPE_MAX.v)
     }
-    /// Longueur horizontale d'une rampe d'un étage, raccords R 10 en sommet et R 15 en pied compris.
+    /// Longueur horizontale d'une rampe d'un étage, raccords R 10 en sommet et R 15 en pied compris. Les
+    /// rampes d'un parc enterré qui montent jusqu'au sol franchissent aussi la terre : celles du dessous,
+    /// à leur aplomb, ont la même longueur et une pente plus douce.
     pub fn longueur_rampe(&self) -> f64 {
-        normes::longueur_rampe(self.hauteur_etage, self.pente(), nf::RAYON_SOMMET_MIN.v, nf::RAYON_PIED_MIN.v)
+        normes::longueur_rampe(if self.monte_au_sol() { self.profondeur() } else { self.hauteur_etage }, self.pente(), nf::RAYON_SOMMET_MIN.v, nf::RAYON_PIED_MIN.v)
+    }
+    /// Du sol de R-1 au terrain.
+    pub fn profondeur(&self) -> f64 {
+        self.hauteur_etage + self.terre
+    }
+    fn monte_au_sol(&self) -> bool {
+        self.enterre && self.acces == Acces::Dedans
     }
 
     pub fn gabarit(&self, site: &Site) -> Gabarit {
@@ -199,12 +229,13 @@ impl Ouvrage {
             rives: self.rives,
             densite: self.densite,
             retrait: self.retrait.max(0.0),
-            rampe: (self.niveaux > 1).then(|| self.longueur_rampe()),
+            rampe: (self.niveaux > 1 || self.monte_au_sol()).then(|| self.longueur_rampe()),
             rampe_largeur: self.largeur_rampe.clamp(nf::VOIE_DROITE_SENS_UNIQUE.v, 5.0),
             voie_helice: self.voie_helice.clamp(nf::VOIE_COURBE_SENS_UNIQUE.v, 6.0),
             implantation: self.implantation,
             ancres: [None; 2],
             hauteur: self.hauteur_etage,
+            enterre: self.enterre,
         }
     }
 }
@@ -276,7 +307,93 @@ pub struct NoyauOut {
     pub porte: P2,
     pub ascenseur: bool,
     pub liaison: bool,
+    /// Sas d'un escalier enterré : la moitié de l'emprise du côté de la porte.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sas: Option<[P2; 4]>,
     pub cle: String,
+}
+
+impl NoyauOut {
+    /// Cage seule : l'emprise, moins le sas.
+    pub fn cage(&self) -> [P2; 4] {
+        let (q, Some(s)) = (self.q, self.sas) else { return self.q };
+        let pres = |a: P2, b: P2| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.01;
+        if pres(s[0], q[0]) { [s[1], q[1], q[2], s[2]] } else { [q[0], s[0], s[3], q[3]] }
+    }
+}
+
+/// Niveau, ou niveaux identiques, du plus haut au plus bas.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct EtageOut {
+    /// "surface" (dessus d'un parc enterré), "dernier" (le plus haut), "courant" ou "rdc" (le plus bas).
+    pub id: &'static str,
+    pub nom: String,
+    /// Premier et dernier niveau du groupe, comptés depuis le plus bas.
+    pub de: u32,
+    pub a: u32,
+    /// Places d'un de ces niveaux.
+    pub places: usize,
+    /// Places propres au niveau, et places de `Layout::stalls` qu'il n'a pas.
+    pub seules: Vec<[P2; 4]>,
+    pub retirees: Vec<usize>,
+    /// Une rampe part vers le haut, une rampe arrive du bas : épures de giration à ses extrémités.
+    pub bas: bool,
+    pub haut: bool,
+}
+
+/// Rampe d'accès d'un parc enterré.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct AccesOut {
+    /// Dehors : une rampe droite à double sens ; sinon les rampes du parc montent jusqu'au sol.
+    pub dehors: bool,
+    pub pente: f64,
+    /// Longueur de la rampe, sans le palier.
+    pub longueur: f64,
+    /// Dehors : rampe (du pied à la tête), palier, tranchée murs compris, ouverture dans la paroi.
+    pub rampe: Option<[P2; 4]>,
+    pub palier: Option<[P2; 4]>,
+    pub tranchee: Option<[P2; 4]>,
+    pub baie: Option<[P2; 4]>,
+}
+
+/// Emprise d'une gaine ou d'un local de désenfumage.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct AirOut {
+    pub q: [P2; 4],
+    pub extraction: bool,
+}
+
+/// Parc enterré (voir `enterre`).
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct EnterreOut {
+    pub terre: f64,
+    pub paroi: f64,
+    /// Du terrain au sol de R-1, puis au sol du dernier sous-sol (m).
+    pub profondeur: f64,
+    pub profondeur_totale: f64,
+    /// Dalle de couverture : épaisseur, et retombée des poutres.
+    pub couverture: f64,
+    pub couverture_retombee: f64,
+    pub sprinkleurs: bool,
+    /// Sprinkleurs exigés par le nombre de niveaux (PS 29).
+    pub sprinkleurs_exiges: bool,
+    /// Stabilité au feu (min).
+    pub feu: f64,
+    pub compartiments: usize,
+    pub murs: Vec<[P2; 4]>,
+    pub portes: Vec<[P2; 4]>,
+    pub gaines: Vec<AirOut>,
+    pub locaux: Vec<AirOut>,
+    /// Extraction et amenée d'air du compartiment le plus chargé (m³/h).
+    pub extraction: f64,
+    pub amenee: f64,
+    /// Escaliers sans sas, et ascenseurs qui ne sont pas contre un sas.
+    pub sans_sas: usize,
+    /// Équipements restés sans place.
+    pub manque: Vec<String>,
+    pub acces: AccesOut,
+    /// Voie de surface, de la rampe à l'entrée du terrain : contours et trous.
+    pub voie: Vec<Vec<P2>>,
 }
 
 /// Bilan d'évacuation (PS 13) : distances admises, plus grande distance, places au-delà.
@@ -410,6 +527,11 @@ pub struct OuvrageOut {
     /// Voiles et façades (plusieurs niveaux).
     pub enveloppe: Option<EnveloppeOut>,
     pub pietons: Option<PietonsOut>,
+    pub etages: Vec<EtageOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plateforme: Option<plateforme::PlateformeOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enterre: Option<EnterreOut>,
     pub surface: f64,
     pub m2_place: f64,
     pub hauteur_etage: f64,
@@ -451,13 +573,48 @@ fn angles_candidats(rings: &[Vec<V2>]) -> Vec<f64> {
     out
 }
 
-/// Plateau d'un niveau : emprise optimisée dans la zone stationnable, puis construction.
+/// Parc en ouvrage. Enterré, sa rampe d'accès est dehors ou dans le parc : celle demandée, sinon l'autre.
 pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
+    if !o.enterre {
+        return resoudre(site, o).0;
+    }
+    let regle = enterre::regles(o, site.params.stall_w);
+    let avec = |acces: Acces| resoudre(site, &Ouvrage { acces, ..regle.clone() });
+    let dehors_d_abord = o.acces == Acces::Dehors || (o.acces == Acces::Auto && regle.niveaux == 1);
+    let (premier, second) = if dehors_d_abord { (Acces::Dehors, Acces::Dedans) } else { (Acces::Dedans, Acces::Dehors) };
+    let (mut out, pose) = avec(premier);
+    if pose == Pose::Aucune || (pose == Pose::Serree && o.acces == Acces::Auto) {
+        let (autre, ailleurs) = avec(second);
+        if ailleurs == Pose::Bonne || (ailleurs != Pose::Aucune && pose == Pose::Aucune) {
+            out = autre;
+            if o.acces == premier {
+                out.warnings.insert(0, format!("Rampe d'accès : {}", if premier == Acces::Dehors { "aucune place dehors, elle est dans le parc" } else { "aucune place dans le parc, elle est dehors" }));
+            }
+        } else if pose == Pose::Aucune {
+            out.warnings.insert(0, "Rampe d'accès : aucune place, ni dehors ni dans le parc".into());
+        }
+    }
+    if o.niveaux > enterre::NIVEAUX_MAX {
+        out.warnings.insert(0, format!("Parc enterré : {} niveaux au plus", enterre::NIVEAUX_MAX));
+    }
+    out
+}
+
+/// Rampe d'accès d'un parc enterré : sans place, posée mais mal reliée à l'entrée, ou bien reliée.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pose {
+    Aucune,
+    Serree,
+    Bonne,
+}
+
+/// Plateau d'un niveau : emprise optimisée dans la zone stationnable, puis construction.
+fn resoudre(site: &Site, o: &Ouvrage) -> (Layout, Pose) {
     let p = &site.params;
     let mut out = Layout::default();
     let Some(z) = region::build(site) else {
         out.warnings.push("Parcelle invalide".into());
-        return out;
+        return (out, Pose::Bonne);
     };
     let g = o.gabarit(site);
     let rings = region::rings_of(&z.b, 15.0);
@@ -514,7 +671,7 @@ pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
     } else {
         let Some((e, _)) = plateau::chercher(&g, &rings, &angles, 0.5, impose) else {
             out.warnings.push("Emprise trop petite pour une rangée de places et son allée".into());
-            return out;
+            return (out, Pose::Bonne);
         };
         e
     };
@@ -529,10 +686,16 @@ pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
     }
     let Some(mut plan) = plateau::construire(&g, e.largeur, e.longueur) else {
         out.warnings.push("Emprise trop petite pour une rangée de places et son allée".into());
-        return out;
+        return (out, Pose::Bonne);
     };
-    // Escaliers et ascenseur au-delà d'un niveau (PS 13).
-    let evac = (o.niveaux > 1).then(|| match &o.noyaux {
+    if o.enterre {
+        enterre::sans_poteaux_de_rive(&mut plan);
+        if o.monte_au_sol() {
+            plan.degagements = enterre::degagements(&plan);
+        }
+    }
+    // Escaliers et ascenseur au-delà d'un niveau (PS 13), et dès le premier sous-sol.
+    let evac = (o.niveaux > 1 || o.enterre).then(|| match &o.noyaux {
         Some(saisis) => {
             // Points du site ramenés dans le repère du plateau (u, v orthonormés).
             let local = |p: P2| {
@@ -545,8 +708,23 @@ pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
         None => noyaux::placer(&mut plan, &g, o.largement_ventile, o.ascenseurs_demi, o.ascenseurs, o.volee),
     });
     let acces = acces_local(site, &e, plan_milieu(&plan));
-    let usages = adaptees::placer(&mut plan, &site.params, o.niveaux.max(1) as usize, acces);
-    remplir(&mut out, site, o, &g, &e, &plan, &usages, evac.as_ref());
+    // Parc enterré : rampe d'accès dehors, puis recoupements et désenfumage dans ce qui reste.
+    let sous_sol = o.enterre.then(|| {
+        let passage = (o.acces == Acces::Dehors).then(|| choisir_passage(site, &z, o, &g, &e, &plan)).flatten();
+        let prises = passage.as_ref().map(|x| x.0.retirees.clone()).unwrap_or_default();
+        let equipement = enterre::equiper(&mut plan, &g, o, &prises);
+        SousSol { retirees: prises.into_iter().chain(equipement.retirees.iter().cloned()).collect(), passage, equipement }
+    });
+    let pose = match &sous_sol {
+        Some(s) if o.acces == Acces::Dehors => s.passage.as_ref().map_or(Pose::Aucune, |p| if p.1 { Pose::Bonne } else { Pose::Serree }),
+        Some(_) if plan.rampes.is_empty() => Pose::Aucune,
+        _ => Pose::Bonne,
+    };
+    let niveaux = o.niveaux.max(1) as usize;
+    let en_plus = if o.monte_au_sol() { plan.places_rdc.len() } else if niveaux > 1 { plan.places_rdc.len() + plan.places_dernier.len() } else { 0 };
+    let retirees = sous_sol.as_ref().map_or(&[][..], |s| &s.retirees);
+    let usages = adaptees::placer(&mut plan, &site.params, niveaux, en_plus, retirees, acces);
+    remplir(&mut out, site, o, &g, &e, &plan, &usages, evac.as_ref(), sous_sol.as_ref(), &z);
     // Tour hors de la dalle en travers (tour en façade) : la recherche ne voit que la dalle.
     let hors_dalle = |q: &V2| q.y < -1e-6 || q.y > plan.largeur() + 1e-6;
     if plan.rampes.iter().filter(|r| r.contour.iter().any(hors_dalle)).any(|r| {
@@ -555,7 +733,70 @@ pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
     }) {
         out.warnings.push("La tour hélicoïdale sort de la zone constructible (reculs, bâtiments, servitudes, espaces verts)".into());
     }
-    out
+    (out, pose)
+}
+
+/// Ce qu'un parc enterré ajoute au plateau : rampe dehors, recoupements, désenfumage, et clés des places
+/// absentes de R-1.
+struct SousSol {
+    /// Rampe d'accès dehors, et si elle rejoint l'entrée sans virage serré.
+    passage: Option<(enterre::Passage, bool)>,
+    equipement: enterre::Equipement,
+    retirees: Vec<String>,
+}
+
+fn contour(p: &[P2]) -> Vec<V2> {
+    clean_ring(&p.iter().map(|q| v2(q[0], q[1])).collect::<Vec<_>>())
+}
+
+/// Ce que ni la rampe d'accès ni la voie de surface ne traversent.
+fn obstacles(site: &Site) -> Vec<Vec<V2>> {
+    site.buildings.iter().map(|b| &b.poly).chain(&site.landscapes).chain(&site.basins).map(|p| contour(p)).filter(|r| r.len() >= 3).collect()
+}
+
+/// Première entrée du terrain et direction vers l'intérieur.
+fn entree(site: &Site, z: &region::Zones) -> Option<(V2, V2)> {
+    let n = site.parcel.len();
+    let en = site.entries.iter().find(|en| en.edge < n)?;
+    let (a, b) = (site.parcel[en.edge], site.parcel[(en.edge + 1) % n]);
+    let d = v2(b[0] - a[0], b[1] - a[1]);
+    Some((v2(a[0], a[1]) + d * en.t, d.norm().left() * z.parcel_sign))
+}
+
+/// Largeur de la rampe d'accès dehors : deux voies et leurs chasse-roues (Neufert, 6,50 m), 5,50 m au
+/// moins si la suite de places est plus courte (NF P 91-100, § 3.3). La plus proche de l'entrée qui la
+/// rejoint sans virage serré ; à défaut, la plus proche.
+fn choisir_passage(site: &Site, z: &region::Zones, o: &Ouvrage, g: &Gabarit, e: &Emprise, plan: &Plan) -> Option<(enterre::Passage, bool)> {
+    let longueur = normes::longueur_rampe(o.profondeur(), o.pente_acces, nf::RAYON_SOMMET_MIN.v, nf::RAYON_PIED_MIN.v);
+    let libre = obstacles(site)
+        .into_iter()
+        .chain(site.exclusions.iter().map(|p| contour(p)).filter(|r| r.len() >= 3))
+        .fold(MultiPolygon::new(vec![region::to_poly(&z.parcel)]), |l, r| l.difference(&MultiPolygon::new(vec![region::to_poly(&r)])));
+    let but = entree(site, z);
+    [neufert::RAMPE_DOUBLE_SENS.v, nf::VOIE_DROITE_DOUBLE_SENS.v].into_iter().find_map(|large| {
+        let mut l: Vec<(f64, enterre::Passage)> = enterre::passages(plan, g, large, longueur)
+            .into_iter()
+            .filter(|x| region::mp_area(&MultiPolygon::new(vec![region::to_poly(&x.tranchee().map(|q| e.monde(q)))]).difference(&libre)) < 0.5)
+            .map(|x| (but.map_or(0.0, |(p, _)| (e.monde(x.tete + x.dehors * nf::LONGUEUR_DEBOUCHE.v) - p).len()), x))
+            .collect();
+        l.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let Some(but) = but else { return l.into_iter().next().map(|x| (x.1, true)) };
+        let relie = |x: &enterre::Passage| {
+            let (obstacles, trajet) = trajet_dehors(site, e, plan, x, but);
+            enterre::chemin(&z.parcel, &obstacles, &trajet, false).is_some()
+        };
+        let bonne = l.iter().position(|x| relie(&x.1));
+        (!l.is_empty()).then(|| (l.swap_remove(bonne.unwrap_or(0)).1, bonne.is_some()))
+    })
+}
+
+/// Route à double sens de la rampe d'accès dehors à l'entrée, et ce qu'elle contourne : son axe tourne à
+/// la limite des deux voies.
+fn trajet_dehors(site: &Site, e: &Emprise, plan: &Plan, p: &enterre::Passage, arrivee: (V2, V2)) -> (Vec<Vec<V2>>, enterre::Trajet) {
+    let bout = e.monde(p.tete + p.dehors * nf::LONGUEUR_DEBOUCHE.v);
+    let mut obstacles = obstacles(site);
+    obstacles.extend(plan.noyaux.iter().map(|x| &x.q).chain([&p.rampe]).map(|q| q.map(|p| e.monde(p)).to_vec()));
+    (obstacles, enterre::Trajet { amorce: Vec::new(), tete: (bout, (bout - e.monde(p.tete)).norm()), arrivee, demi: nf::VOIE_DROITE_DOUBLE_SENS.v / 2.0, rayon: nf::RAYON_EXTERIEUR_MIN.v })
 }
 
 /// Oriente le repère pour la lecture du plan : files numérotées de gauche à droite, depuis le bout
@@ -601,7 +842,7 @@ fn acces_locaux(site: &Site, e: &Emprise) -> Vec<V2> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise, plan: &Plan, usages: &adaptees::Usages, evac: Option<&noyaux::Evacuation>) {
+fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise, plan: &Plan, usages: &adaptees::Usages, evac: Option<&noyaux::Evacuation>, sous_sol: Option<&SousSol>, z: &region::Zones) {
     let p = &site.params;
     let w = |q: V2| e.monde(q);
     let quad = |q: &[V2; 4]| [p2(w(q[0])), p2(w(q[1])), p2(w(q[2])), p2(w(q[3]))];
@@ -618,7 +859,10 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
     let niv = o.niveaux.max(1) as usize;
     // Pente d'une rampe : celle des réglages pour les rampes droites ; un demi-étage sur l'axe de
     // la voie intérieure pour une demi-rampe en U.
+    // Enterré, jusqu'au sol : les rampes entre niveaux ont la longueur de celle qui sort, plus haute.
+    let au_sol = o.monte_au_sol();
     let pente = |r: &plateau::RampeLoc| match r.forme {
+        plateau::Forme::Droite if au_sol => normes::pente_rampe(o.hauteur_etage, r.longueur, nf::RAYON_SOMMET_MIN.v, nf::RAYON_PIED_MIN.v),
         plateau::Forme::Droite => o.pente(),
         plateau::Forme::DemiU => o.hauteur_etage / 2.0 / r.longueur,
         plateau::Forme::Helice => o.hauteur_etage / r.longueur,
@@ -636,9 +880,21 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
         out.warnings.push("Rez payant : aucune rangée de façade ne peut recevoir le contrôle d'accès et son local".into());
     }
     let moins = ctrl.as_ref().map_or(0, |c| c.retirees.len() - c.elargies.len());
-    let (n_rdc, n_dernier) = (n_niv + plan.places_rdc.len() - moins, n_niv + plan.places_dernier.len());
+    // Enterré : R-1 perd les places du passage de la rampe et des locaux de ventilateurs ; il ne gagne
+    // celles des épures du bas que si aucune rampe n'en part.
+    let retirees_haut: Vec<usize> = sous_sol.map_or(Vec::new(), |s| (0..n_niv).filter(|&i| s.retirees.contains(&plan.places[i].cle)).collect());
+    let (n_rdc, n_dernier) = match sous_sol {
+        Some(_) => {
+            let haut = n_niv - retirees_haut.len() + if au_sol { 0 } else { plan.places_dernier.len() };
+            if niv > 1 { (n_niv + plan.places_rdc.len(), haut) } else { let n = haut + if au_sol { plan.places_rdc.len() } else { 0 }; (n, n) }
+        }
+        None => (n_niv + plan.places_rdc.len() - moins, n_niv + plan.places_dernier.len()),
+    };
     let rive_niv = rives(&plan.places);
-    let (n, rive) = if niv > 1 {
+    let (n, rive) = if sous_sol.is_some() {
+        let n = if niv > 1 { n_rdc + (niv - 2) * n_niv + n_dernier } else { n_dernier };
+        (n, (niv * rive_niv).saturating_sub(retirees_haut.iter().filter(|&&i| plan.places[i].rive).count()))
+    } else if niv > 1 {
         (
             n_rdc + (niv - 2) * n_niv + n_dernier,
             niv * rive_niv + rives(&plan.places_rdc) + rives(&plan.places_dernier),
@@ -713,13 +969,15 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
     let pl = systemes::plancher(o.systeme, g.densite, o.poutres, portee, t_rangees, t_bouts);
     let poutres = pl.ossature.as_ref().map_or(Vec::new(), |os| plateau::ossature(plan, os.sens, os.b));
     out.warnings.extend(pl.alertes.iter().cloned());
-    let h_min = pl.hauteur_min();
+    // Enterré : sous la dalle de couverture aussi, plus épaisse que les autres.
+    let couverture = sous_sol.map(|_| enterre::couverture(&pl, o.terre));
+    let h_min = couverture.as_ref().map_or(0.0, |c| c.hauteur_min()).max(pl.hauteur_min());
     if o.hauteur_etage < h_min - 1e-9 {
         out.warnings.push(format!(
             "Hauteur d'étage de {} m sous le minimum de {} m (NF P 91-100, § 3.2 : 2,20 m sous plafond, 2,00 m sous poutre ; {})",
             fr2(o.hauteur_etage),
             fr2(h_min),
-            pl.court
+            if couverture.is_some() { "dalle de couverture".to_string() } else { pl.court.clone() }
         ));
     }
     let tw = g.travee as f64 * g.w;
@@ -733,7 +991,7 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
     // Rampes : implantation possible, épures de giration dégagées, hauteur libre perpendiculaire
     // à la rampe (2,00 m, majorée de la flèche du raccord de sommet, NF P 91-100, § 3.2) sous le
     // plancher du dessus.
-    if niv > 1 {
+    if niv > 1 || au_sol {
         if plan.rampes.is_empty() {
             out.warnings.extend(plan.refus.iter().cloned());
         }
@@ -763,6 +1021,9 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
                 "Rampe courbe à {} % dans l'axe de la voie (intérieure), plus de 18 % (NF P 91-100, § 3.4)",
                 (pente(r) * 100.0).round()
             ));
+        }
+        if let Some(r) = plan.rampes.iter().find(|r| au_sol && r.forme == plateau::Forme::Helice && o.profondeur() / r.longueur > nf::PENTE_RAMPE_MAX.v) {
+            out.warnings.push(format!("Rampe d'accès à {} %, plus de 18 % (NF P 91-100, § 3.4)", (100.0 * o.profondeur() / r.longueur).round()));
         }
         let p_max = plan.rampes.iter().map(&pente).fold(0.0, f64::max);
         let libre = (o.hauteur_etage - pl.epaisseur) * p_max.atan().cos();
@@ -797,13 +1058,23 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
             out.warnings.push("Demi-niveaux : un seul ascenseur, places PMR sur son demi-plateau ; escalier de liaison vers l'autre".into());
         }
     }
-    out.warnings.push(if niv > 1 {
+    if let Some(s) = sous_sol {
+        out.warnings.extend(s.equipement.manque.iter().map(|m| format!("Parc enterré : aucune place pour {m}")));
+        if let Some(ev) = evac.filter(|ev| ev.sans_sas > 0) {
+            out.warnings.push(format!("PS 13 : {} escalier ou ascenseur sans sas, faute de place voisine libre", ev.sans_sas));
+        }
+    }
+    out.warnings.push(if sous_sol.is_some() {
+        "Parc enterré : paroi, couverture et désenfumage pré-dimensionnés, à confirmer par les études de sol, de structure et de désenfumage".into()
+    } else if niv > 1 {
         "Silo : cages d'escalier et d'ascenseur dans l'emprise d'une place, à dimensionner".into()
     } else {
         "Silo, lot 1 : plateau unique, sans rampes ni noyaux".into()
     });
+    let dalle = [0, 1, 2, 3].map(|i| p2(w(corners[i])));
+    let plateforme = plateforme::calculer(site, o.calage, o.cote, &dalle);
     out.ouvrage = Some(OuvrageOut {
-        dalle: [p2(w(corners[0])), p2(w(corners[1])), p2(w(corners[2])), p2(w(corners[3]))],
+        dalle,
         angle: r3(angle),
         largeur: r3(larg),
         longueur: r3(long),
@@ -908,7 +1179,7 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
         noyaux: plan
             .noyaux
             .iter()
-            .map(|n| NoyauOut { q: quad(&n.q), porte: p2(w(n.porte)), ascenseur: n.ascenseur, liaison: n.liaison, cle: n.cle.clone() })
+            .map(|n| NoyauOut { q: quad(&n.q), porte: p2(w(n.porte)), ascenseur: n.ascenseur, liaison: n.liaison, sas: n.sas.as_ref().map(quad), cle: n.cle.clone() })
             .collect(),
         evacuation: evac.map(|ev| EvacuationOut {
             largement_ventile: o.largement_ventile,
@@ -921,7 +1192,55 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
             liaisons: plan.noyaux.iter().filter(|n| n.liaison).count(),
             manuel: ev.manuel,
         }),
-        enveloppe: (niv > 1).then(|| {
+        etages: etages(plan, niv, &quad, ctrl.as_ref(), sous_sol.map(|_| (au_sol, &retirees_haut)), [n_rdc, n_niv, n_dernier]),
+        enterre: sous_sol.zip(couverture).map(|(s, c)| {
+            let x = &s.equipement;
+            let air = |l: &[([V2; 4], bool)]| l.iter().map(|(q, extraction)| AirOut { q: quad(q), extraction: *extraction }).collect();
+            let passage = s.passage.as_ref().map(|p| &p.0);
+            let (voie, defaut) = voie_de_surface(site, e, plan, passage, z);
+            match defaut {
+                enterre::Defaut::Aucun => {}
+                enterre::Defaut::Serree => out.warnings.push("Voie de surface : virages trop serrés entre la rampe et l'entrée (rayon extérieur de 8,50 m, NF P 91-100, § 3.3)".into()),
+                enterre::Defaut::Coupee => out.warnings.push("Voie de surface : aucun passage entre la rampe et l'entrée du terrain".into()),
+            }
+            let longueur = passage.map_or_else(|| plan.rampes.first().map_or(0.0, |r| r.longueur), |p| (p.tete - p.pied).len());
+            EnterreOut {
+                terre: o.terre,
+                paroi: g.facade,
+                profondeur: r3(o.profondeur()),
+                profondeur_totale: r3(o.profondeur() + (niv - 1) as f64 * o.hauteur_etage),
+                couverture: r3(c.epaisseur),
+                couverture_retombee: r3(c.retombee),
+                sprinkleurs: o.sprinkleurs,
+                sprinkleurs_exiges: niv as f64 > ps::NIVEAUX_SANS_SPRINKLEURS.v,
+                feu: ps::FEU[usize::from(o.sprinkleurs)].v,
+                compartiments: x.compartiments,
+                murs: x.murs.iter().map(&quad).collect(),
+                portes: x.portes.iter().map(&quad).collect(),
+                gaines: air(&x.gaines),
+                locaux: air(&x.locaux),
+                extraction: r3(x.debit),
+                amenee: r3(x.debit * ps::AMENEE.v),
+                sans_sas: evac.map_or(0, |ev| ev.sans_sas),
+                manque: x.manque.iter().map(|m| m.to_string()).collect(),
+                acces: AccesOut {
+                    dehors: passage.is_some(),
+                    pente: r3(match (passage, plan.rampes.first()) {
+                        (Some(_), _) => o.pente_acces,
+                        (None, Some(r)) if r.forme == plateau::Forme::Droite => o.pente(),
+                        (None, Some(r)) => o.profondeur() / r.longueur,
+                        _ => 0.0,
+                    }),
+                    longueur: r3(longueur),
+                    rampe: passage.map(|p| quad(&p.rampe)),
+                    palier: passage.map(|p| quad(&p.palier)),
+                    tranchee: passage.map(|p| quad(&p.tranchee())),
+                    baie: passage.map(|p| quad(&p.baie)),
+                },
+                voie,
+            }
+        }),
+        enveloppe: (niv > 1 && sous_sol.is_none()).then(|| {
             let vide = o.vide.clamp(0.0, enveloppe::VIDE_MAX);
             let voies: Vec<[V2; 4]> = ctrl.as_ref().map_or(Vec::new(), |c| c.voies.iter().map(|v| v.0).collect());
             let r = enveloppe::Reglages { parement: o.parement, voiles: o.voiles, vide, facade: g.facade, libre: (o.hauteur_etage - pl.epaisseur).max(0.1), entree: p.entry_w };
@@ -946,7 +1265,84 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
         m2_place: if n > 0 { r3(surface * niv as f64 / n as f64) } else { 0.0 },
         hauteur_etage: o.hauteur_etage,
         dalle_ep: r3(pl.epaisseur),
-        cote: o.cote,
+        cote: plateforme.as_ref().map_or(o.cote, |x| x.cote),
+        plateforme,
         nom: o.nom.clone(),
     });
+}
+
+/// Niveaux distincts, du plus haut au plus bas. `sous_sol` : la rampe d'accès est dans le parc, places
+/// absentes de R-1 ; `n` : places du plus bas, d'un niveau courant et du plus haut.
+fn etages(plan: &Plan, niv: usize, quad: &dyn Fn(&[V2; 4]) -> [P2; 4], ctrl: Option<&controle::Controle>, sous_sol: Option<(bool, &Vec<usize>)>, n: [usize; 3]) -> Vec<EtageOut> {
+    let q = |l: &[plateau::PlaceLoc]| -> Vec<[P2; 4]> { l.iter().map(|p| quad(&p.q)).collect() };
+    let haut = niv as u32 - 1;
+    // Un parc enterré se compte depuis le sol : R-1 en haut.
+    let nom = |k: u32| match sous_sol {
+        Some(_) => format!("R-{}", niv as u32 - k),
+        None if k == 0 => "RDC".into(),
+        None => format!("R+{k}"),
+    };
+    let au_sol = sous_sol.is_some_and(|s| s.0);
+    let retirees_haut = sous_sol.map_or(Vec::new(), |s| s.1.clone());
+    let mut out = Vec::new();
+    if sous_sol.is_some() {
+        out.push(EtageOut { id: "surface", nom: "Surface".into(), de: niv as u32, a: niv as u32, ..Default::default() });
+        if niv == 1 {
+            let seules = if au_sol { q(&plan.places_rdc) } else { Vec::new() };
+            out.push(EtageOut { id: "dernier", nom: nom(0), places: n[2], seules, retirees: retirees_haut, bas: au_sol, ..Default::default() });
+            return out;
+        }
+    }
+    if niv > 1 {
+        let seules = if au_sol { Vec::new() } else { q(&plan.places_dernier) };
+        out.push(EtageOut { id: "dernier", nom: nom(haut), de: haut, a: haut, places: n[2], seules, retirees: retirees_haut, bas: au_sol, haut: true });
+    }
+    if niv > 2 {
+        let (de, a) = (1, haut - 1);
+        let (premier, second) = if sous_sol.is_some() { (a, de) } else { (de, a) };
+        let nom = if de == a { nom(a) } else { format!("{} à {}", nom(premier), nom(second)) };
+        out.push(EtageOut { id: "courant", nom, de, a, places: n[1], bas: true, haut: true, ..Default::default() });
+    }
+    let seules = q(&plan.places_rdc).into_iter().chain(ctrl.iter().flat_map(|c| c.elargies.iter().map(quad))).collect();
+    out.push(EtageOut { id: "rdc", nom: nom(0), places: n[0], seules, retirees: ctrl.map(|c| c.retirees.clone()).unwrap_or_default(), bas: niv > 1, ..Default::default() });
+    out
+}
+
+/// Voie de surface d'un parc enterré, de ses rampes à l'entrée du terrain ; vide sans entrée.
+fn voie_de_surface(site: &Site, e: &Emprise, plan: &Plan, passage: Option<&enterre::Passage>, z: &region::Zones) -> (Vec<Vec<P2>>, enterre::Defaut) {
+    let Some((bord, n)) = entree(site, z) else { return (Vec::new(), enterre::Defaut::Aucun) };
+    let (obstacles, trajets) = match passage {
+        Some(p) => {
+            let (o, t) = trajet_dehors(site, e, plan, p, (bord, n));
+            (o, vec![t])
+        }
+        None => {
+            let mut o = obstacles(site);
+            o.extend(plan.noyaux.iter().map(|x| x.q.to_vec()).chain(plan.rampes.iter().map(|r| r.contour.clone())).map(|q| q.iter().map(|&p| e.monde(p)).collect::<Vec<_>>()));
+            // Une voie par rampe ; on roule à droite à l'entrée.
+            let demi = nf::VOIE_COURBE_SENS_UNIQUE.v / 2.0;
+            let ecart = (site.params.entry_w / 2.0 - demi).max(0.0);
+            let trajet = |r: &plateau::RampeLoc| {
+                let haut = e.monde(r.haut);
+                let (amorce, tete) = if r.forme == plateau::Forme::Droite {
+                    (Vec::new(), (haut, (haut - e.monde(r.bas)).norm()))
+                } else {
+                    // On sort d'une tour en suivant l'épure du haut, jusqu'à son premier point dégagé.
+                    let gi = plan.girations.iter().find(|gi| gi.rampe == r.cle && !gi.bas())?;
+                    let mut axe: Vec<V2> = gi.axe.iter().map(|&q| e.monde(q)).collect();
+                    if (axe[0] - haut).len() > (axe[axe.len() - 1] - haut).len() {
+                        axe.reverse();
+                    }
+                    let tour: Vec<V2> = r.contour.iter().map(|&q| e.monde(q)).collect();
+                    let i = axe.iter().position(|&p| !giration::dans_polygone(p, &tour)).filter(|&i| i > 0)?;
+                    (axe[..i].to_vec(), (axe[i], (axe[i] - axe[i - 1]).norm()))
+                };
+                let droite = -n.left() * if r.montee { -1.0 } else { 1.0 };
+                Some(enterre::Trajet { amorce, tete, arrivee: (bord + droite * ecart, n), demi, rayon: nf::RAYON_EXTERIEUR_MIN.v - demi })
+            };
+            (o, plan.rampes.iter().filter_map(trajet).collect())
+        }
+    };
+    let (aire, defaut) = enterre::voie(&z.parcel, &obstacles, &trajets);
+    (region::rings_of(&aire, 0.5).iter().map(|r| r.iter().map(|q| p2(*q)).collect()).collect(), defaut)
 }

@@ -176,11 +176,19 @@ pub fn ecrire(m: &Modele, date: &str, geo: Option<(&str, u32, &dyn Fn(f64, f64) 
         g("BATIMENT"),
         s(&m.nom)
     ));
-    let lp_niv = w.add(format!("IFCLOCALPLACEMENT(#{lp_bat},#{wcs})"));
+    let bas = if m.z == 0.0 {
+        wcs
+    } else {
+        let p = w.add(format!("IFCCARTESIANPOINT((0.,0.,{}))", r(m.z)));
+        w.add(format!("IFCAXIS2PLACEMENT3D(#{p},$,$)"))
+    };
+    let lp_niv = w.add(format!("IFCLOCALPLACEMENT(#{lp_bat},#{bas})"));
     let niv = w.add(format!(
-        "IFCBUILDINGSTOREY({},$,{},$,$,#{lp_niv},$,'Niveau 0',.ELEMENT.,0.)",
+        "IFCBUILDINGSTOREY({},$,{},$,$,#{lp_niv},$,{},.ELEMENT.,{})",
         g(&m.niveau),
-        s(&m.niveau)
+        s(&m.niveau),
+        s(&m.etage),
+        r(m.z)
     ));
     w.add(format!("IFCRELAGGREGATES({},$,$,$,#{projet},(#{site}))", g("REL/PROJET")));
     w.add(format!("IFCRELAGGREGATES({},$,$,$,#{site},(#{bat}))", g("REL/SITE")));

@@ -156,12 +156,15 @@ pub mod ps {
     pub const PSLV_OUVERTURE_FACADES: Val = val(0.50, "", "PS 3");
     pub const PSLV_DISTANCE_FACADES: Val = val(75.0, "m", "PS 3");
     pub const PSLV_OUVERTURE_PLANCHER: Val = val(0.05, "", "PS 3");
-    /// Débits d'extraction par véhicule et par compartiment, selon la présence de sprinkleurs
-    /// (la correspondance n'est pas relevée ici : à lire dans PS 18).
-    pub const DESENFUMAGE: [Val; 2] = [
-        val(600.0, "m³/h", "PS 18, guide PS 2018"),
-        val(900.0, "m³/h", "PS 18, guide PS 2018"),
-    ];
+    /// Extraction par véhicule d'un compartiment : sans sprinkleurs, puis avec.
+    pub const DESENFUMAGE: [Val; 2] = [val(900.0, "m³/h", "PS 18"), val(600.0, "m³/h", "PS 18")];
+    /// Amenée d'air mécanique, rapportée à l'extraction (à 10 % près).
+    pub const AMENEE: Val = val(0.75, "", "PS 18");
+    /// Niveaux au-dessus ou au-dessous du niveau de référence au-delà desquels tout le parc est sprinklé.
+    pub const NIVEAUX_SANS_SPRINKLEURS: Val = val(2.0, "niveaux", "PS 29 § 2");
+    /// Stabilité au feu des porteurs et des planchers : sans sprinkleurs, puis avec.
+    pub const FEU: [Val; 2] = [val(120.0, "min", "PS 6"), val(90.0, "min", "PS 6")];
+    pub const SAS: Val = val(3.0, "m²", "PS 13");
     pub const IRVE_POINTS_COMPARTIMENT: Val = val(20.0, "", "Guide PS 2018, 2.3.1 e (PS 12)");
     pub const IRVE_KVA_COMPARTIMENT: Val = val(150.0, "kVA", "Guide PS 2018, 2.3.1 e (PS 12)");
 }
@@ -253,6 +256,12 @@ pub fn longueur_rampe(h: f64, p: f64, rs: f64, rp: f64) -> f64 {
     h / p + (rs + rp) * p / 2.0
 }
 
+/// Pente d'une rampe de longueur horizontale `l`, raccordements compris : inverse de `longueur_rampe`.
+pub fn pente_rampe(h: f64, l: f64, rs: f64, rp: f64) -> f64 {
+    let k = rs + rp;
+    (l - (l * l - 2.0 * k * h).max(0.0).sqrt()) / k
+}
+
 /// Flèche sous une corde égale à l'empattement nominal (3,00 m) pour un raccordement de rayon `r`.
 /// Calculé : f = r − √(r² − 1,5²).
 pub fn fleche(r: f64) -> f64 {
@@ -307,6 +316,10 @@ mod tests {
         // Demi-niveaux : 1,45 m à 15 % et 18 %.
         assert_eq!(r2(longueur_rampe(1.45, 0.15, nf_s, nf_p)), 11.54);
         assert_eq!(r2(longueur_rampe(1.45, 0.18, nf_s, nf_p)), 10.31);
+        // Et retour : la pente qui donne cette longueur.
+        for (h, p) in [(2.90, 0.18), (3.20, 0.15), (1.45, 0.05)] {
+            assert!((pente_rampe(h, longueur_rampe(h, p, nf_s, nf_p), nf_s, nf_p) - p).abs() < 1e-9);
+        }
         // Rampe enterrée depuis la voirie : 4,00 m de débouché + 3,20 m de dénivelé.
         assert_eq!(r2(nf::LONGUEUR_DEBOUCHE.v + longueur_rampe(3.20, 0.15, nf_s, nf_p)), 27.21);
     }

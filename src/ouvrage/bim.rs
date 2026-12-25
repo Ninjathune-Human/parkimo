@@ -6,7 +6,7 @@
 //! bien qu'un nouvel export met à jour les éléments déjà liés au lieu d'en créer d'autres.
 
 use super::OuvrageOut;
-use crate::geom::{signed_area, v2, V2};
+use crate::geom::{signed_area, v2, Quad, V2};
 use crate::layout::{KIND_PMR, KIND_PMR_IRVE};
 use crate::model::{Layout, StallOut, P2};
 
@@ -67,8 +67,11 @@ pub struct Axe {
 pub struct Modele {
     pub graine: String,
     pub nom: String,
+    /// Altitude du sol, et niveau décrit : repère, nom et hauteur par rapport au sol.
     pub cote: f64,
     pub niveau: String,
+    pub etage: String,
+    pub z: f64,
     pub types: Vec<TypeBim>,
     pub elements: Vec<Element>,
     pub axes_u: Vec<Axe>,
@@ -159,7 +162,8 @@ fn cm(x: f64) -> i64 {
 /// Modèle du niveau unique du lot 1. `None` si le plan n'est pas un ouvrage.
 pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f64, allee: f64) -> Option<Modele> {
     let o: &OuvrageOut = lay.ouvrage.as_ref()?;
-    let niveau = "N00".to_string();
+    let enterre = o.enterre.as_ref();
+    let niveau = if enterre.is_some() { "N-01" } else { "N00" }.to_string();
     let h_libre = (o.hauteur_etage - o.dalle_ep).max(0.0);
     let mut types: Vec<TypeBim> = Vec::new();
     let mut ty = |classe: &'static str, predefini: &'static str, nom: String| -> usize {
@@ -204,6 +208,8 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
         "ventelles" => Some((ty("IfcCurtainWall", "NOTDEFINED", "PKM_Facade_Ventelles".into()), "IfcCurtainWall", "NOTDEFINED")),
         _ => None,
     });
+    let t_paroi_enterree = enterre.map(|e| ty("IfcWall", "SOLIDWALL", format!("PKM_Paroi_BA_{}", cm(e.paroi))));
+    let t_recoupement = enterre.filter(|e| !e.murs.is_empty()).map(|_| ty("IfcWall", "SOLIDWALL", "PKM_Recoupement_BA_20".into()));
     let types_final = types;
 
     let g = |cle: &str| guid(graine, &format!("{niveau}/{cle}"));
@@ -221,7 +227,7 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
         classe: "IfcSlab",
         predefini: "FLOOR",
         type_i: t_dalle,
-        nom: "Dalle N00".into(),
+        nom: format!("Dalle {niveau}"),
         profil: dalle.clone(),
         z0: -o.dalle_ep,
         h: o.dalle_ep,
@@ -267,6 +273,36 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
             for (i, q) in x.parois.iter().enumerate() {
                 mur(format!("FA/{}", i + 1), classe, predefini, t, format!("Façade {}", i + 1), q, vec![prop(pset, "IsExternal", Valeur::Booleen(true)), prop("PKM_Facade", "Vide", Valeur::Texte(format!("{:.0} %", x.vide * 100.0)))]);
             }
+        }
+    }
+    // Parc enterré : paroi périphérique et murs de recoupement.
+    if let Some((e, t)) = enterre.zip(t_paroi_enterree) {
+        let [a, b, c, d] = o.dalle.map(|p| pt(&p));
+        let (u, v) = ((b - a).norm() * e.paroi, (d - a).norm() * e.paroi);
+        let cotes = [[a, b, b + v, a + v], [d - v, c - v, c, d], [a + v, a + u + v, d + u - v, d - v], [b - u + v, b + v, c - v, c - u - v]];
+        let mut mur = |cle: String, t: usize, nom: String, q: &[V2; 4], paroi: bool| {
+            let props = vec![prop("Pset_WallCommon", "LoadBearing", Valeur::Booleen(paroi)), prop("Pset_WallCommon", "IsExternal", Valeur::Booleen(paroi))];
+            elements.push(Element { guid: g(&cle), cle, classe: "IfcWall", predefini: "SOLIDWALL", type_i: t, nom, profil: ccw(q.to_vec()), z0: 0.0, h: h_libre, props });
+        };
+        for (i, q) in cotes.into_iter().enumerate() {
+            let (cle, nom) = (format!("PE/{}", i + 1), format!("Paroi {}", i + 1));
+            // La rampe d'accès ouvre la paroi sur toute la hauteur : un mur de part et d'autre.
+            let (x, l) = if i < 2 { (u.norm(), (b - a).len()) } else { (v.norm(), (d - a).len() - 2.0 * e.paroi) };
+            let baie = e.acces.baie.map(|q| q.map(|p| pt(&p))).filter(|b| Quad(q).contains((b[0] + b[2]) * 0.5));
+            let Some(baie) = baie else {
+                mur(cle, t, nom, &q, true);
+                continue;
+            };
+            let o = q[0];
+            let ts = baie.map(|p| (p - o).dot(x));
+            let (t0, t1) = (ts.iter().copied().fold(f64::MAX, f64::min), ts.iter().copied().fold(f64::MIN, f64::max));
+            let y = (q[2] - q[0]) - x * (q[2] - q[0]).dot(x);
+            for (k, (de, a)) in [(0.0, t0), (t1, l)].into_iter().enumerate().filter(|(_, (de, a))| a - de > 0.05) {
+                mur(format!("{cle}/{}", k + 1), t, nom.clone(), &[o + x * de, o + x * a, o + x * a + y, o + x * de + y], true);
+            }
+        }
+        for (i, q) in e.murs.iter().enumerate() {
+            mur(format!("RE/{}", i + 1), t_recoupement.unwrap_or(t), format!("Recoupement {}", i + 1), &q.map(|p| pt(&p)), false);
         }
     }
     // Poutres : la retombée, sous la toiture (le plancher est déjà la dalle).
@@ -346,6 +382,9 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
         graine: graine.to_string(),
         nom: o.nom.clone(),
         cote: o.cote,
+        // Le niveau décrit est R-1 pour un parc enterré.
+        etage: if enterre.is_some() { "R-1" } else { "Niveau 0" }.into(),
+        z: enterre.map_or(0.0, |e| -e.profondeur),
         niveau,
         types: types_final,
         elements,

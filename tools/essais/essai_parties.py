@@ -30,6 +30,18 @@ with sync_playwright() as p:
         pg = ctx.new_page(); pg.on("pageerror", lambda e: errs.append(f"[{name}] {e}"))
         pg.goto("http://parkimo.localhost/"); pg.wait_for_function("typeof layout !== 'undefined' && !document.querySelector('#boot')", timeout=30000)
         r = {"vue": name}
+        # Arrivée : un seul bouton plein, entier, qui ouvre la carte ; il reste sur l'exemple retouché.
+        PLEINS = "[...document.querySelectorAll('.tb.primary')].filter((b) => b.getClientRects().length && getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)').map((b) => b.id).join()"
+        verifie(name, "un seul bouton plein à l'arrivée", pg.evaluate(PLEINS) == "b-zone", pg.evaluate(PLEINS))
+        verifie(name, "bouton de zone entier", pg.evaluate("(() => { const b = document.querySelector('#b-zone'); return b.scrollWidth <= b.clientWidth && b.offsetWidth > 200; })()"))
+        pg.evaluate("() => { site.buildings[0].cx -= 1; markMine(); solve(false); }"); verifie(name, "exemple retouché", pg.evaluate(PLEINS) == "b-zone"); pg.evaluate("() => { site = EXAMPLES.ruisseau(); exampleName = 'ruisseau'; syncExample(); solve(false); }")
+        pg.click("#b-zone"); verifie(name, "carte ouverte", pg.evaluate("mode === 'map'")); pg.click("#m-back")
+        # Projet vierge : deux façons de poser la parcelle, sans bilan ni parties ; zone importée : la consigne.
+        avant = pg.evaluate("JSON.stringify([site, exampleName])"); pg.evaluate("newProject()"); pg.wait_for_timeout(150)
+        verifie(name, "projet vierge", pg.evaluate("!!document.querySelector('#e-map').offsetHeight && !document.querySelector('#liste').getClientRects().length && !document.querySelector('#total').offsetHeight") and pg.evaluate(PLEINS).split(",")[0] == "e-map")
+        pg.evaluate("() => { basemap = { layers: { parcelles: [], bati: [], feuilles: [], communes: [] }, rect: { x0: -50, y0: -50, x1: 50, y1: 50 } }; syncExample(); }")
+        verifie(name, "consigne après l'import", pg.evaluate("(() => { const h = document.querySelector('#hint'); return h.textContent === 'Touchez la parcelle de votre projet' && h.offsetHeight > 0; })()"))
+        pg.evaluate("(s) => { basemap = null; [site, exampleName] = JSON.parse(s); syncExample(); solve(false); fit(); }", avant); pg.wait_for_timeout(150)
         for t in ("surface", "silo"):
             pg.click(f'#t-seg [data-t="{t}"]')
             if t == "silo": pg.evaluate("() => { params.silo_niveaux = 4; syncParamsUI(); solve(false); fit(); }")
@@ -65,6 +77,20 @@ with sync_playwright() as p:
         # Bande piétonne : prise dans l'allée, sans perdre de place.
         n = pg.evaluate("layout.metrics.stalls"); pg.evaluate("ouvrirPartie('voies')"); pg.fill("#p-silo_pietons", "0,8"); pg.wait_for_function("layout.ouvrage.pietons", timeout=8000)
         verifie(name, "bande piétonne", pg.evaluate("layout.ouvrage.pietons.bandes.length >= 3 && layout.ouvrage.pietons.passages.length >= 1") and pg.evaluate("layout.metrics.stalls") == n); pg.fill("#p-silo_pietons", ""); pg.wait_for_function("!layout.ouvrage.pietons", timeout=8000)
+        # Parc enterré : ses parties, ses niveaux, la rampe d'accès, les sprinkleurs exigés dès R-3 ; puis retour hors sol.
+        pg.evaluate("ouvrirPartie('niveaux')"); pg.click('#pos-seg [data-e="1"]'); pg.wait_for_function("layout.ouvrage && layout.ouvrage.enterre", timeout=8000)
+        q = set(pg.evaluate(LISTE)); verifie(name, "parties enterrées", {"paroi", "incendie", "rampes", "escaliers"} <= q and not {"facades", "controle"} & q, str(q))
+        for x in ["niveaux", "rampes", "paroi", "incendie", "escaliers"]:
+            pg.evaluate("(q) => ouvrirPartie(q)", x); pg.wait_for_timeout(120); e = pg.evaluate(PANNEAU)
+            verifie(name, f"enterré/{x}", e["ouvert"] and e["blocs"] > 0 and not e["dehors"] and not e["large"] and not e["coupes"] and e["alignees"], json.dumps(e, ensure_ascii=False))
+            pg.screenshot(path=str(out / f"enterre-{x}-{name}.png"))
+        n = pg.evaluate("layout.ouvrage.niveaux"); noms = pg.evaluate("[...document.querySelectorAll('#niv button')].map((b) => b.firstChild.textContent)"); verifie(name, "niveaux enterrés", noms[0] == "Surface" and noms[-1] == f"R-{n}", str(noms))
+        verifie(name, "R-1 d'abord", pg.evaluate("nivActif()") == "dernier"); pg.click('#niv [data-n="surface"]'); pg.wait_for_timeout(200); verifie(name, "surface", pg.evaluate("nivStalls().length") == 0); pg.click('#niv [data-n="dernier"]')
+        pg.evaluate("ouvrirPartie('incendie')"); pg.evaluate("() => { params.silo_niveaux = 2; syncParamsUI(); solve(false); }"); a = pg.evaluate("[document.querySelector('#p-silo_sprinkleurs').checked, document.querySelector('#psp-field').hidden, layout.ouvrage.enterre.extraction]")
+        pg.click("#p-silo_sprinkleurs"); pg.wait_for_function("layout.ouvrage.enterre.sprinkleurs", timeout=8000); b2 = pg.evaluate("layout.ouvrage.enterre.extraction"); verifie(name, "sprinkleurs au choix", a[:2] == [False, False] and b2 < 0.7 * a[2], f"{a} {b2}"); pg.click("#p-silo_sprinkleurs")
+        pg.evaluate("() => { params.silo_niveaux = 3; syncParamsUI(); solve(false); }"); verifie(name, "sprinkleurs exigés", pg.evaluate("[!!document.querySelector('#r-sprinkleurs').offsetHeight, document.querySelector('#psp-field').hidden, layout.ouvrage.enterre.sprinkleurs]") == [True, True, True])
+        verifie(name, "pas d'estimation de surface", pg.evaluate("(updateCost(), document.querySelector('#c-mid').textContent)") == "–")
+        pg.evaluate("ouvrirPartie('niveaux')"); pg.click('#pos-seg [data-e="0"]'); pg.wait_for_function("layout.ouvrage && !layout.ouvrage.enterre", timeout=8000); verifie(name, "retour hors sol", "facades" in pg.evaluate(LISTE))
         # Toucher une place sur le plan ouvre ses réglages ; le lien relie le panneau à la partie (pas sur téléphone).
         pg.evaluate("() => { fermerPartie(); setSel(null); fit(); }"); pg.wait_for_timeout(200)
         x, y = pg.evaluate("() => { const L = nivStalls(), q = L[Math.floor(L.length / 2)].q, c = toS([0, 1].map((k) => (q[0][k] + q[2][k]) / 2)), r = canvas.getBoundingClientRect(); return [c[0] + r.left, c[1] + r.top]; }")

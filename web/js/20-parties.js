@@ -3,25 +3,28 @@
 // la vue, et ne montrent que ce qui sert au type d'étude. Toucher une partie sur le plan ou en 3D l'ouvre aussi.
 // ============================================================================
 const m2c = (x) => x.toFixed(2).replace(".", ","), pluriel = (n, mot) => `${fmtInt(n)} ${mot}${n > 1 ? "s" : ""}`;
-const lay = () => (layout && !layout.error ? layout : null), ouv = () => lay() && layout.ouvrage, pte = () => lay() && layout.pente;
+const lay = () => (layout && !layout.error ? layout : null), ouv = () => lay() && layout.ouvrage, enterre = () => ouv() && layout.ouvrage.enterre, pte = () => lay() && layout.pente, plateforme = () => ouv() && layout.ouvrage.plateforme;
 // Chaque partie : `pour` types d'étude, `si` elle existe, `res` résumé (ou { t, mal } s'il signale un défaut), `calques` que
 // l'œil commande, `mats` matières de la 3D (src/scene.rs), `geo` contours sur le plan, du plus petit objet au plus grand.
 const PARTIES = [
   { id: "programme", nom: "Programme", pour: "surface silo pente", res: () => (params.programme === "public" ? "Public" : "Privatif") },
-  { id: "niveaux", nom: "Niveaux", pour: "silo", res: () => `${ouv() ? ouv().niveaux : params.silo_niveaux}, étage de ${m2c(params.silo_etage)} m`, mats: ["dalle"], geo: () => [ouv().dalle] },
+  { id: "niveaux", nom: "Niveaux", pour: "silo", res: () => (params.silo_enterre ? (ouv() && ouv().niveaux > 1 ? `R-1 à R-${ouv().niveaux}` : `R-1, étage de ${m2c(params.silo_etage)} m`) : `${ouv() ? ouv().niveaux : params.silo_niveaux}, étage de ${m2c(params.silo_etage)} m`), mats: ["dalle"], geo: () => [ouv().dalle] },
+  { id: "plateforme", nom: "Plate-forme", pour: "silo", res: () => (plateforme() || params.silo_cote ? `${m2c(ouv() ? ouv().cote : params.silo_cote)} m NGF` : ""), mats: ["terrain"], geo: () => [outline()], point: () => plateforme() && plateforme().repere },
   { id: "plateaux", nom: "Plateaux", pour: "pente", res: () => (pte() ? pte().nom : ""), mats: ["dalle"], geo: () => pte().niveaux.map((n) => n.dalle) },
   { id: "rangees", nom: "Rangées", pour: "surface", res: () => `${params.slant}°, ${params.angle === null ? "optimisées" : "imposées"}`, mats: ["place"], geo: () => layout.stalls.map((s) => s.q) },
   { id: "voies", nom: "Voies", pour: "surface silo", calques: ["pvoirie", "sens", "pietons"], res: () => `Allée de ${m2c((!params.silo && lay() && layout.row_aisle) || params.aisle)} m`, mats: ["enrobe"], geo: () => (ouv() ? ouv().allees : layout.circulation.axes.map((a) => bande(a.pts, a.w))) },
   { id: "voies", nom: "Voies et places", pour: "pente", calques: ["pvoirie", "places"], res: () => `Allée de ${m2c(params.aisle)} m`, mats: ["place"], geo: () => penteNiveau().voies },
   { id: "places", nom: "Places", pour: "surface silo", calques: ["places"], res: () => `${m2c(params.stall_w)} × ${m2c(params.stall_d)} m`, mats: ["place"], geo: () => nivStalls().map((s) => s.q) },
   { id: "route", nom: "Route", pour: "pente", res: () => `${m2c(params.pente_route)} m`, geo: () => [pte().elargissement] },
-  { id: "rampes", nom: "Rampes", pour: "silo", calques: ["rampes", "girations"], si: () => params.silo_niveaux >= 2, res: () => (!ouv() ? "" : ouv().rampes.length ? `${IMPLANTATION[ouv().implantation]}, ${penteRampes(ouv())} %` : { t: "Impossibles", mal: true }), mats: ["rampe"], geo: () => ouv().rampes.map((r) => r.contour) },
+  { id: "rampes", nom: "Rampes", pour: "silo", calques: ["rampes", "girations"], si: () => params.silo_enterre || params.silo_niveaux >= 2, res: () => (!ouv() ? "" : enterre() ? (enterre().acces.pente ? `Accès ${enterre().acces.dehors ? "dehors" : "dans le parc"}, ${fmt1(100 * enterre().acces.pente).replace(/,0$/, "")} %` : { t: "Aucun accès", mal: true }) : ouv().rampes.length ? `${IMPLANTATION[ouv().implantation]}, ${penteRampes(ouv())} %` : { t: "Impossibles", mal: true }), mats: ["rampe"], geo: () => [...ouv().rampes.map((r) => r.contour), ...(enterre() && enterre().acces.dehors ? [enterre().acces.rampe] : [])] },
   { id: "rampe", nom: "Rampe", pour: "pente", si: () => pte() && pte().rampe, res: () => `${fmtInt(100 * pte().rampe.pente)} % sur ${fmtInt(pte().rampe.longueur)} m`, mats: ["rampe"], geo: () => [pte().rampe.contour] },
   { id: "structure", nom: "Poteaux et poutres", pour: "silo", calques: ["structure"], res: () => (ouv() ? `Portée ${fmt1(ouv().portee)} m` : ""), mats: ["poteau", "poutre", "voile"], geo: () => [...ouv().poteaux, ...ouv().poutres, ...(ouv().enveloppe ? ouv().enveloppe.voiles : [])] },
   { id: "structure", nom: "Poteaux et poutres", pour: "pente", calques: ["structure"], res: () => `Portée ${fmt1(params.pente_portee).replace(/,0$/, "")} m`, mats: ["poteau", "poutre"], geo: () => pte().poteaux.map((q) => carre(q.p, params.pente_poteau)) },
   { id: "escaliers", nom: "Escaliers", pour: "silo", calques: ["noyaux"], si: () => ouv() && ouv().evacuation, res: () => { const e = ouv().evacuation; return e.hors ? { t: `${pluriel(e.hors, "place")} trop loin`, mal: true } : `${e.escaliers} et ${pluriel(e.ascenseurs, "ascenseur")}`; }, mats: ["noyau"], geo: () => ouv().noyaux.map((n) => n.q) },
-  { id: "facades", nom: "Façades", pour: "silo", calques: ["facades"], si: () => params.silo_niveaux >= 2, res: () => (ouv() && ventileKo(ouv()) ? { t: "Pas assez ouvertes", mal: true } : params.silo_parement === "ouverte" ? "Ouvertes" : `${$("#fa-sel").selectedOptions[0].textContent}, ${fmtInt(Math.min(70, params.silo_vide))} % de vide`), mats: ["garde_corps", "mur", "ventelle"], geo: () => cotes(ouv().dalle) },
-  { id: "controle", nom: "Contrôle d'accès", pour: "silo", res: () => (params.silo_controle ? pluriel(Math.round(params.silo_voies), "voie") : "Aucun"), geo: () => (ouv().controle ? ouv().controle.voies.map((v) => v.q) : []) },
+  { id: "paroi", nom: "Paroi", pour: "silo", calques: ["facades"], si: () => params.silo_enterre, res: () => `${m2c(params.silo_paroi)} m`, mats: ["mur"], geo: () => cotes(ouv().dalle) },
+  { id: "incendie", nom: "Incendie", pour: "silo", calques: ["incendie"], si: () => params.silo_enterre, res: () => (!enterre() ? "" : enterre().manque.length ? { t: "Place manquante", mal: true } : enterre().sprinkleurs ? "Avec sprinkleurs" : "Sans sprinkleurs"), mats: ["gaine"], geo: () => [...enterre().gaines, ...enterre().locaux].map((x) => x.q).concat(enterre().murs) },
+  { id: "facades", nom: "Façades", pour: "silo", calques: ["facades"], si: () => !params.silo_enterre && params.silo_niveaux >= 2, res: () => (ouv() && ventileKo(ouv()) ? { t: "Pas assez ouvertes", mal: true } : params.silo_parement === "ouverte" ? "Ouvertes" : `${$("#fa-sel").selectedOptions[0].textContent}, ${fmtInt(Math.min(70, params.silo_vide))} % de vide`), mats: ["garde_corps", "mur", "ventelle"], geo: () => cotes(ouv().dalle) },
+  { id: "controle", nom: "Contrôle d'accès", pour: "silo", si: () => !params.silo_enterre, res: () => (params.silo_controle ? pluriel(Math.round(params.silo_voies), "voie") : "Aucun"), geo: () => (ouv().controle ? ouv().controle.voies.map((v) => v.q) : []) },
   { id: "plantes", nom: "Espaces plantés", pour: "surface", calques: ["ilots"], res: () => (lay() ? fmtInt(100 * layout.metrics.green_area / layout.metrics.parcel_area) + " %" : ""), mats: ["plante", "noue"], geo: () => [...layout.islands, ...site.landscapes.map(polyOutline), ...layout.planted.map((a) => a[0])] },
   { id: "arbres", nom: "Arbres", pour: "surface", calques: ["arbres"], res: () => (lay() ? fmtInt(layout.metrics.trees) : ""), mats: ["feuillage"], geo: () => layout.trees.map((p) => carre(p, 1)) },
   { id: "bassin", nom: "Bassin", pour: "surface silo", si: () => (site.basins || []).length, res: () => `${m2c(params.basin_h)} m`, mats: ["bassin"], geo: () => site.basins.map(polyOutline) },
@@ -115,7 +118,8 @@ function ancre() {
   const sous = ["#reglages", "#side"].map((q) => $(q).getBoundingClientRect()), dedans = (q) => q[0] > 8 && q[0] < W - 8 && q[1] > 8 && q[1] < H - 8 && !sous.some((r) => q[0] > r.left - 12 && q[0] < r.right + 12 && q[1] > r.top - 12 && q[1] < r.bottom + 12);
   const loin = (q) => { const b = bord(q); return Math.hypot(q[0] - b[0], q[1] - b[1]); };
   if (EN3D) return p.mats ? vue3.ancre(p.mats, dedans, loin) : null;
-  let best = null; for (const q of contours(p)) { const s = toS([0, 1].map((k) => q.reduce((a, v) => a + v[k], 0) / q.length)), d = loin(s); if (dedans(s) && (!best || d < best.d)) best = { d, s }; }
+  const m = p.point && p.point();
+  let best = null; for (const q of m ? [[m]] : contours(p)) { const s = toS([0, 1].map((k) => q.reduce((a, v) => a + v[k], 0) / q.length)), d = loin(s); if (dedans(s) && (!best || d < best.d)) best = { d, s }; }
   return best && best.s;
 }
 function relier() {
@@ -124,17 +128,17 @@ function relier() {
   for (const [k, v] of [["x1", a[0]], ["y1", a[1]], ["x2", b[0]], ["y2", b[1]]]) l.setAttribute(k, v); n.setAttribute("cx", a[0]); n.setAttribute("cy", a[1]);
 }
 // Sur le plan, la partie choisie est teintée ; en 3D, ses matières le sont (19-vue3d.js).
-const SURFACES = ["niveaux", "plateaux", "rangees", "voies", "places"]; // vastes : une teinte légère laisse lire le dessin
+const SURFACES = ["plateforme", "niveaux", "plateaux", "rangees", "voies", "places"]; // vastes : une teinte légère laisse lire le dessin
 function surligner() {
   const p = partie(); if (!p) return; const G = contours(p); if (!G.length) return;
   ctx.beginPath(); for (const q of G) pathPoly(q); ctx.fillStyle = ctx.strokeStyle = C.accent; ctx.globalAlpha = p.id === "structure" ? 1 : SURFACES.includes(p.id) ? 0.14 : 0.34; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.lineJoin = "round"; ctx.stroke();
 }
 // Partie sous un point du plan : les objets avant les surfaces.
-const ORDRE = ["escaliers", "escalier", "rampes", "rampe", "structure", "controle", "bassin", "batiments", "arbres", "places", "voies", "plantes", "route", "niveaux", "plateaux"];
+const ORDRE = ["escaliers", "escalier", "rampes", "rampe", "structure", "controle", "incendie", "bassin", "batiments", "arbres", "places", "voies", "plantes", "route", "niveaux", "plateaux", "plateforme"];
 function partieSous(w) { const L = parties().filter((p) => !p.muet); for (const id of ORDRE) { const p = L.find((x) => x.id === id); if (p && (!p.calques || visible(p)) && contours(p).some((q) => pointInPoly(w, q))) return id; } return null; }
 const partieDe = (mat) => (parties().find((p) => p.mats && p.mats.includes(mat) && !p.muet && p.id !== "rangees") || {}).id || null;
 // Ce que l'œil masque sur le plan disparaît aussi de la 3D.
-const CALQUE_3D = { noyau: "noyaux", poteau: "structure", poutre: "structure", plante: "ilots", noue: "ilots", batiment: "pbati", acrotere: "pbati", porte: "pbati", auvent: "pbati", trottoir: "pbati", rampe: "rampes", voile: "structure", pieton: "pietons", garde_corps: "facades", mur: "facades", ventelle: "facades" };
+const CALQUE_3D = { noyau: "noyaux", poteau: "structure", poutre: "structure", plante: "ilots", noue: "ilots", batiment: "pbati", acrotere: "pbati", porte: "pbati", auvent: "pbati", trottoir: "pbati", rampe: "rampes", voile: "structure", pieton: "pietons", garde_corps: "facades", mur: "facades", ventelle: "facades", gaine: "incendie" };
 const masque3D = (mat) => CALQUE_3D[mat] && !(params.pente && ["rampe", "mur"].includes(mat)) && !VIS[CALQUE_3D[mat]]; // la rampe et le mur d'un parc en pente n'ont pas d'œil
 
 // ---------------------------------------------------------------- vues : plan, 3D, coupe

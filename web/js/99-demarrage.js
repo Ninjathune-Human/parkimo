@@ -16,7 +16,7 @@ else window.addEventListener("resize", () => relayout());
   readColors(); resize();
   try {
     const saved = localStorage.getItem("trame.v1");
-    if (saved) { const o = JSON.parse(saved); if (o.site && o.site.parcel) { site = normSite(o.site); params = { ...DEFAULT_PARAMS, ...o.params }; exampleName = o.exampleName || "mine"; mineSite = normSite(o.mineSite || null); if (o.meta && isFinite(o.meta.created)) meta = { created: o.meta.created, modified: isFinite(o.meta.modified) ? o.meta.modified : o.meta.created }; restored = true; } }
+    if (saved) { const o = JSON.parse(saved); if (o.site && o.site.parcel) { site = normSite(o.site); params = normParams(o.params); exampleName = o.exampleName || "mine"; mineSite = normSite(o.mineSite || null); if (o.meta && isFinite(o.meta.created)) meta = { created: o.meta.created, modified: isFinite(o.meta.modified) ? o.meta.modified : o.meta.created }; restored = true; } }
   } catch (e) { /* stockage indisponible : on démarre sur l'exemple */ }
   await withTimeout(loadBasemap(), 2500);
   // Première visite : un exemple ; un projet vidé volontairement reste vide.

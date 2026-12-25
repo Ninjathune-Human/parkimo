@@ -72,9 +72,16 @@ pub const REGLAGES: &[Reglage] = &[
     Reglage { cle: "slant", libelle: "Inclinaison des places", unite: "°", defaut: Defaut::N(90.0), genre: Genre::Inclinaison },
     Reglage { cle: "programme", libelle: "Programme", unite: "", defaut: Defaut::S("public"), genre: Genre::Choix(&["public", "privatif"]) },
     Reglage { cle: "silo", libelle: "Parc en ouvrage (silo)", unite: "", defaut: Defaut::B(false), genre: Genre::Bool },
-    nombre("silo_cote", "Cote du rez", "m NGF", 0.0, -100.0, 5000.0),
+    Reglage { cle: "silo_calage", libelle: "Cote de la plate-forme : autant de déblai que de remblai, au niveau de la voie à l'entrée, ou imposée", unite: "", defaut: Defaut::S("equilibree"), genre: Genre::Choix(&["equilibree", "entree", "imposee"]) },
+    nombre("silo_cote", "Altitude de la plate-forme imposée", "m NGF", 0.0, -100.0, 5000.0),
     nombre("silo_etage", "Hauteur d'étage", "m", 2.9, 2.2, 4.5),
     Reglage { cle: "silo_niveaux", libelle: "Niveaux", unite: "niv.", defaut: Defaut::N(1.0), genre: Genre::Entier { min: 1.0, max: 12.0 } },
+    Reglage { cle: "silo_enterre", libelle: "Parc enterré : tous les niveaux sous une dalle plantée, 4 au plus", unite: "", defaut: Defaut::B(false), genre: Genre::Bool },
+    nombre("silo_terre", "Terre sur la dalle de couverture", "m", 0.3, 0.0, 2.0),
+    nombre("silo_paroi", "Épaisseur de la paroi enterrée", "m", 0.6, 0.2, 1.5),
+    Reglage { cle: "silo_sprinkleurs", libelle: "Sprinkleurs d'un parc enterré, d'office au-delà de deux niveaux", unite: "", defaut: Defaut::B(false), genre: Genre::Bool },
+    Reglage { cle: "silo_acces", libelle: "Rampe d'accès d'un parc enterré", unite: "", defaut: Defaut::S("auto"), genre: Genre::Choix(&["auto", "dehors", "dedans"]) },
+    nombre("silo_pente_acces", "Pente de la rampe d'accès dehors", "%", 15.0, 5.0, 18.0),
     nombre("silo_pente", "Pente des rampes", "%", 18.0, 5.0, 18.0),
     nombre("silo_largeur", "Largeur des rampes droites", "m", 3.25, 3.0, 5.0),
     nombre("silo_helice", "Largeur de voie des hélices", "m", 4.0, 4.0, 6.0),
@@ -279,6 +286,10 @@ impl Projet {
             v["params"] = json!({});
         }
         let params = v["params"].as_object_mut().unwrap();
+        // Projet d'avant le calage : une cote non nulle avait été saisie.
+        if !params.contains_key("silo_calage") && params.get("silo_cote").and_then(Value::as_f64).is_some_and(|c| c != 0.0) {
+            params.insert("silo_calage".into(), json!("imposee"));
+        }
         for r in REGLAGES {
             params.entry(r.cle).or_insert_with(|| r.defaut.json());
         }
@@ -416,7 +427,10 @@ impl Projet {
             Value::Null
         };
         let ouvrage = if vrai("silo") && !vrai("pente") {
-            let dalle = site.get("slab").filter(|s| s.is_object());
+            let emprise = site.get("slab").filter(|s| s.is_object()).map(|s| json!({
+                "cx": s["cx"], "cy": s["cy"], "w": s["w"], "h": s["h"], "rot": s["rot"],
+                "fixe": s.get("fixe").filter(|f| f.is_array()).cloned().unwrap_or(json!([0, 0])),
+            }));
             json!({
                 "actif": true,
                 "facade": v("silo_facade"),
@@ -434,6 +448,12 @@ impl Projet {
                 "angle": v("angle"),
                 "hauteur_etage": v("silo_etage"),
                 "niveaux": arrondi(self.reglage("silo_niveaux")).max(1.0) as u64,
+                "enterre": vrai("silo_enterre"),
+                "terre": self.reglage("silo_terre"),
+                "paroi": self.reglage("silo_paroi"),
+                "sprinkleurs": vrai("silo_sprinkleurs"),
+                "acces": v("silo_acces"),
+                "pente_acces": self.reglage("silo_pente_acces") / 100.0,
                 "implantation": v("silo_rampes"),
                 "largement_ventile": p.get("silo_ventile").and_then(Value::as_bool) != Some(false),
                 "controle": p.get("silo_controle").and_then(Value::as_bool) == Some(true),
@@ -443,15 +463,13 @@ impl Projet {
                 "rampes": site.get("rampes").filter(|x| x.is_array()).cloned().unwrap_or(Value::Null),
                 "pente_rampe": self.reglage("silo_pente") / 100.0,
                 "cote": self.reglage("silo_cote"),
+                "calage": v("silo_calage"),
                 "largeur_rampe": self.reglage("silo_largeur"),
                 "voie_helice": self.reglage("silo_helice"),
                 "inverse": vrai("silo_inverse"),
                 "volee": self.reglage("silo_volee"),
                 "ascenseurs": arrondi(self.reglage("silo_ascenseurs")).clamp(1.0, 2.0) as u64,
-                "emprise": dalle.map(|s| json!({
-                    "cx": s["cx"], "cy": s["cy"], "w": s["w"], "h": s["h"], "rot": s["rot"],
-                    "fixe": s.get("fixe").filter(|f| f.is_array()).cloned().unwrap_or(json!([0, 0])),
-                })),
+                "emprise": emprise,
             })
         } else {
             Value::Null

@@ -14,7 +14,7 @@ const CADR = { layer: "CADASTRALPARCELS.PARCELLAIRE_EXPRESS", style: "PCI vecteu
 const CAD_TYPES = { parcelles: "parcelle", bati: "batiment", feuilles: "feuille", communes: "commune" };
 // Calques : ce que l'on affiche ou masque. Chacun devient un calque AutoCAD à l'export.
 const LAYER_DEFAULTS = {
-  places: true, pvoirie: true, girations: true, noyaux: true, structure: true, facades: true, pietons: true, sens: true, ilots: true, rampes: true, pbati: true, servitudes: true, recul: true, vehicules: true, arbres: true,
+  places: true, pvoirie: true, girations: true, noyaux: true, structure: true, facades: true, incendie: true, pietons: true, sens: true, ilots: true, rampes: true, pbati: true, servitudes: true, recul: true, vehicules: true, arbres: true,
   courbes: true, pentes: true,
   ovoirie: true, bati: true, vegetation: true,
   photo: true, parcelles: true, numeros: true, feuilles: false, communes: true,
@@ -101,7 +101,7 @@ function updateMapUI() {
   $("#m-ok").disabled = !mapRect;
   $("#m-cad").setAttribute("aria-pressed", String(mapCad)); $("#m-cad").classList.toggle("on", mapCad);
   const info = $("#mapinfo");
-  if (!mapRect) { info.textContent = mapv.z < 14 ? "Cherchez un lieu, puis posez l'emprise" : "Touchez Emprise pour délimiter la zone à importer"; return; }
+  if (!mapRect) { info.textContent = mapv.z < 14 ? "Cherchez le terrain de votre projet" : "Touchez Zone pour cadrer le terrain"; return; }
   const k = cosAt((mapRect.y0 + mapRect.y1) / 2), w = (mapRect.x1 - mapRect.x0) * k, h = (mapRect.y1 - mapRect.y0) * k;
   const area = w * h >= 10000 ? fmt1(w * h / 10000) + " ha" : fmtInt(w * h) + " m²";
   info.textContent = `${fmtInt(w)} × ${fmtInt(h)} m, ${area}, photo ${nf2.format(mpp(photoZoom(mapRect)) * k)} m/pixel`;
@@ -329,7 +329,7 @@ async function importArea() {
   const r = { ...mapRect };
   const [lonW, latS] = fromMerc(r.x0, r.y0), [lonE, latN] = fromMerc(r.x1, r.y1);
   const O = [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2], k = cosAt(O[1]);
-  if (Math.max(r.x1 - r.x0, r.y1 - r.y0) * k > 3000) { toast("Emprise trop grande : 3 km de côté au maximum"); return; }
+  if (Math.max(r.x1 - r.x0, r.y1 - r.y0) * k > 3000) { toast("Zone trop grande : 3 km de côté au maximum"); return; }
   $("#m-ok").disabled = true;
   const count = { tiles: 0, total: 0, parcelles: 0, bati: 0, feuilles: 0, communes: 0 };
   const status = () => progress(true, count.total ? count.tiles / count.total : 0, `Photo aérienne ${count.tiles} / ${count.total}, parcelles ${count.parcelles}, bâti ${count.bati}`);
@@ -381,7 +381,7 @@ async function importArea() {
   if (failed) msgs.push(`${failed} tuile${failed > 1 ? "s" : ""} photo manquante${failed > 1 ? "s" : ""}`);
   if (vecFailed) msgs.push("certaines couches cadastrales n'ont pas pu être chargées");
   if (relief === undefined) msgs.push("le relief n'a pas pu être chargé");
-  toast(msgs.length ? msgs.join(", ") : site.parcel.length ? "Fond mis à jour" : "Touchez une parcelle cadastrale pour l'étudier");
+  if (msgs.length || site.parcel.length) toast(msgs.join(", ") || "Fond mis à jour");
 }
 // Recale le site d'un ancien repère local vers le nouveau.
 function reframeSite(a, b) {
@@ -560,7 +560,7 @@ $("#sel-study").addEventListener("click", () => sel && sel.type === "cadastre" &
 $("#sel-merge").addEventListener("click", () => sel && sel.type === "cadastre" && studyParcel(sel.i, true));
 
 // ---- Barre d'outils carte
-$("#n-map").addEventListener("click", () => { closeMenus(); enterMap(); });
+for (const b of ["#n-map", "#b-zone"]) $(b).addEventListener("click", () => { closeMenus(); enterMap(); });
 $("#m-back").addEventListener("click", exitMap);
 $("#m-rect").addEventListener("click", () => {
   const k = cosAt(mapv.y), r = mpp(mapv.z) * k;

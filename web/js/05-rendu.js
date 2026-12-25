@@ -197,13 +197,15 @@ function draw() {
   if (layout && !layout.error) {
     // Calque Structure : dalle du parc en ouvrage
     if (layout.pente) { drawContours(); drawPente(); }
-    if (layout.ouvrage && VIS.structure) { ctx.beginPath(); pathPoly(layout.ouvrage.dalle); ctx.fillStyle = C.slab; ctx.fill(); }
+    const enterre = layout.ouvrage && layout.ouvrage.enterre, surface = enSurface();
+    if (layout.ouvrage && (VIS.structure || surface)) { ctx.beginPath(); pathPoly(layout.ouvrage.dalle); ctx.fillStyle = surface ? C.island : C.slab; ctx.fill(); }
+    if (surface) drawSurface(layout.ouvrage);
     // Calque Voirie
-    if (VIS.pvoirie) {
+    if (VIS.pvoirie && !surface) {
       ctx.fillStyle = C.asphalt;
       ctx.beginPath(); for (const r of layout.paved) pathPoly(r); ctx.fill("evenodd");
       ctx.beginPath(); for (const q of layout.pads) pathPoly(q); for (const q of layout.cross) pathPoly(q); for (const q of layout.entries) pathPoly(q); ctx.fill();
-      if (layout.ouvrage && VIS.rampes) drawRampes(layout.ouvrage.rampes);
+      if (layout.ouvrage && VIS.rampes) drawRampes(rampesVues(layout.ouvrage));
     }
     // Calque Places
     if (VIS.places) {
@@ -225,8 +227,9 @@ function draw() {
       if (layout.ouvrage && layout.ouvrage.controle && nivActif() === "rdc") drawControle(layout.ouvrage.controle);
     }
     if (layout.ouvrage && VIS.noyaux) drawNoyaux(layout.ouvrage.noyaux);
-    if (layout.ouvrage && layout.ouvrage.pietons && VIS.pietons) drawPietons(layout.ouvrage.pietons);
-    if (layout.ouvrage && VIS.structure) drawStructure(layout.ouvrage);
+    if (layout.ouvrage && layout.ouvrage.pietons && VIS.pietons && !surface) drawPietons(layout.ouvrage.pietons);
+    if (layout.ouvrage && VIS.structure && !surface) drawStructure(layout.ouvrage);
+    if (enterre && !surface) drawSousSol(layout.ouvrage, enterre);
     if (layout.ouvrage && layout.ouvrage.enveloppe && VIS.facades) drawFacades(layout.ouvrage.enveloppe);
     if (layout.ouvrage && VIS.rampes && VIS.girations) drawGirations(nivGirations());
     // Calque Sens de circulation : flèches peintes sur la chaussée
@@ -250,6 +253,7 @@ function draw() {
   }
 
   if (!(layout && layout.pente)) drawContours();
+  drawPlateforme();
 
   // Calque Servitudes
   if (VIS.servitudes) site.exclusions.forEach((e) => {
@@ -300,6 +304,48 @@ function draw() {
   drawGirDraft();
 }
 
+// Rampes du niveau affiché : à R-1 et en surface, celles d'un parc enterré montent jusqu'au sol, à la pente de l'accès.
+function rampesVues(o) { const e = o.enterre; return e && !e.acces.dehors && ["dernier", "surface"].includes(nivActif()) ? o.rampes.map((r) => ({ ...r, pente: e.acces.pente })) : o.rampes; }
+// Rampe d'accès dehors : murs, voie, palier, axe dans le sens de la descente.
+function drawAcces(e) {
+  const a = e.acces; if (!a.dehors || !VIS.rampes) return;
+  const mi = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  fillPoly(a.tranchee, C.building); fillPoly(a.palier, C.asphalt);
+  drawRampes([{ contour: a.rampe, axe: [mi(a.rampe[3], a.rampe[2]), mi(a.rampe[0], a.rampe[1])], forme: "droite", nom: "Accès", pente: a.pente }]);
+}
+// Dessus d'un parc enterré : voie de surface, rampes ouvertes au ciel, têtes de gaine.
+function drawSurface(o) {
+  const e = o.enterre;
+  if (VIS.pvoirie) { ctx.beginPath(); for (const r of e.voie) pathPoly(r); ctx.fillStyle = C.asphalt; ctx.fill("evenodd"); }
+  if (VIS.rampes && !e.acces.dehors) { drawRampes(rampesVues(o)); ctx.beginPath(); for (const r of o.rampes) pathPoly(r.contour); ctx.strokeStyle = C.building; ctx.lineWidth = 1.5; ctx.stroke(); }
+  drawAcces(e); if (VIS.incendie) drawAir(e.gaines);
+  ctx.save(); ctx.beginPath(); pathPoly(o.dalle); ctx.setLineDash([6, 4]); ctx.strokeStyle = C.building; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+}
+// Sous-sol : paroi, recoupements et leurs portes, gaines et locaux de désenfumage, rampe d'accès devant R-1.
+function drawSousSol(o, e) {
+  const haut = nivActif() === "dernier", [a, b, c, d] = o.dalle, pas = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[0] - p[0]) / l * e.paroi, (q[1] - p[1]) / l * e.paroi]; }, u = pas(a, b), v = pas(a, d), plus = (p, i, j) => [p[0] + i * u[0] + j * v[0], p[1] + i * u[1] + j * v[1]];
+  if (haut) drawAcces(e);
+  if (VIS.facades) { ctx.beginPath(); pathPoly(o.dalle); pathPoly([plus(a, 1, 1), plus(b, -1, 1), plus(c, -1, -1), plus(d, 1, -1)]); ctx.fillStyle = C.building; ctx.fill("evenodd"); if (haut && e.acces.baie) fillPoly(e.acces.baie, C.asphalt); }
+  if (!VIS.incendie) return;
+  ctx.beginPath(); for (const q of e.murs) pathPoly(q); ctx.fillStyle = C.building; ctx.fill();
+  ctx.beginPath(); for (const q of e.portes) pathPoly(q); ctx.strokeStyle = C.bad; ctx.lineWidth = 1.2; ctx.stroke();
+  drawAir(e.gaines); if (haut) drawAir(e.locaux, "Ventilateurs");
+}
+// Gaines et locaux de désenfumage, avec le sens de l'air.
+function drawAir(L, nom) {
+  const font = getComputedStyle(document.body).fontFamily;
+  for (const x of L) {
+    fillPoly(x.q, C.ground); ctx.beginPath(); pathPoly(x.q); ctx.strokeStyle = C.building; ctx.lineWidth = 1.5; ctx.stroke();
+    const f = Math.min(11, 0.75 * view.s); if (f < 6) continue;
+    const [a, b, c] = x.q.map(toS), l = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]) + 0.1 * Math.abs(q[0] - p[0]), [p, q] = l(a, b) > l(b, c) ? [a, b] : [b, c];
+    ctx.save(); ctx.translate((a[0] + c[0]) / 2, (a[1] + c[1]) / 2); ctx.rotate(lisible(Math.atan2(q[1] - p[1], q[0] - p[0])));
+    ctx.fillStyle = C.building; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `600 ${f}px ${font}`; ctx.fillText(nom || (x.extraction ? "Air vicié" : "Air neuf"), 0, 0); ctx.restore();
+  }
+}
+
+// Angle d'un texte, ramené à l'endroit.
+const lisible = (t) => (t > Math.PI / 2 ? t - Math.PI : t <= -Math.PI / 2 ? t + Math.PI : t);
+
 // Rampes du silo : dalle en enrobé, axe fléché dans le sens de la montée (ou de la descente), sens et
 // pente au milieu de l'axe.
 function drawRampes(rs) {
@@ -313,16 +359,17 @@ function drawRampes(rs) {
     ctx.beginPath(); ctx.moveTo(a[0][0], a[0][1]); for (let i = 1; i < n; i++) ctx.lineTo(a[i][0], a[i][1]); ctx.lineWidth = 1.5; ctx.stroke();
     const B = a[n - 1], P = a[n - 2], L = Math.hypot(B[0] - P[0], B[1] - P[1]) || 1, ux = (B[0] - P[0]) / L, uy = (B[1] - P[1]) / L;
     ctx.beginPath(); ctx.moveTo(B[0] - ux * 7 - uy * 4, B[1] - uy * 7 + ux * 4); ctx.lineTo(B[0], B[1]); ctx.lineTo(B[0] - ux * 7 + uy * 4, B[1] - uy * 7 - ux * 4); ctx.stroke();
-    if (view.s > 2.5) {
+    // Texte entre l'axe et le bord de la voie : à sa mesure, rien s'il devient illisible.
+    const f = Math.min(11, 1.1 * view.s);
+    if (r.forme === "helice" ? view.s > 2.5 : f >= 6) {
       ctx.save();
-      ctx.font = `600 11px ${font}`; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillStyle = C.stripe;
-      const nom = { u: "Demi-rampe", virage: "Demi-tour", plateau: "Pente" }[r.forme] || (r.montee ? "Montée" : "Descente");
+      ctx.font = `600 ${f}px ${font}`; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillStyle = C.stripe;
+      const nom = r.nom || { u: "Demi-rampe", virage: "Demi-tour", plateau: "Pente" }[r.forme] || (r.montee ? "Montée" : "Descente");
       const txt = r.forme === "virage" ? nom : `${nom} ${(r.pente * 100).toFixed(r.forme === "droite" ? 0 : 1).replace(".", ",")} %`;
       if (r.forme === "helice") arcText(txt, a, toS(r.de), font);
       else {
         const k = Math.floor((n - 1) / 2), M = [(a[k][0] + a[k + 1][0]) / 2, (a[k][1] + a[k + 1][1]) / 2];
-        let t = Math.atan2(a[k + 1][1] - a[k][1], a[k + 1][0] - a[k][0]); if (t > Math.PI / 2 || t < -Math.PI / 2) t += Math.PI;
-        ctx.translate(M[0], M[1]); ctx.rotate(t); ctx.fillText(txt, 0, -4);
+        ctx.translate(M[0], M[1]); ctx.rotate(lisible(Math.atan2(a[k + 1][1] - a[k][1], a[k + 1][0] - a[k][0]))); ctx.fillText(txt, 0, -0.2 * view.s);
       }
       ctx.restore();
     }
@@ -384,6 +431,8 @@ function drawNoyaux(ns) {
 function drawCore(n, q, on) {
   const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const fond = [q[0], q[1]], av = [q[3], q[2]];
+  // Escalier enterré : le sas occupe un côté de l'emprise, la cage l'autre.
+  const large = (p) => Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]), part = n.sas ? large(n.sas) / large(n.q) : 0, gauche = n.sas && dist2(n.sas[0], n.q[0]) < 0.01, cote = gauche ? part : 1 - part, cage = !n.sas ? [0, 1] : gauche ? [part, 1] : [0, 1 - part];
   const larg = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), prof = Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]);
   ctx.beginPath(); pathPoly(q); ctx.fillStyle = C.building; ctx.globalAlpha = 0.18; ctx.fill(); ctx.globalAlpha = 1;
   ctx.strokeStyle = on ? C.accent : C.building; ctx.lineWidth = on ? 2.5 : 1.5; ctx.stroke();
@@ -397,15 +446,14 @@ function drawCore(n, q, on) {
     seg(lerp(lerp(q[0], q[1], 0.5), lerp(q[3], q[2], 0.5), t0), lerp(lerp(q[0], q[1], 0.5), lerp(q[3], q[2], 0.5), t1));
     for (let t = t0; t <= t1 + 1e-9; t += view.s * 0.28 > 2.5 ? pas : t1 - t0) seg(lerp(fond[0], av[0], t), lerp(fond[1], av[1], t));
   } else {
-    // Paliers de 1,00 m à chaque bout, volées entre les deux, échiffre au milieu de la largeur.
-    const t0 = Math.min(0.45, 1 / prof), t1 = 1 - t0, pas = 0.28 / prof;
-    seg(lerp(lerp(q[0], q[1], 0.5), lerp(q[3], q[2], 0.5), t0), lerp(lerp(q[0], q[1], 0.5), lerp(q[3], q[2], 0.5), t1));
-    if (view.s * 0.28 > 2.5) for (let t = t0; t <= t1 + 1e-9; t += pas) seg(lerp(fond[0], av[0], t), lerp(fond[1], av[1], t));
-    else { seg(lerp(fond[0], av[0], t0), lerp(fond[1], av[1], t0)); seg(lerp(fond[0], av[0], t1), lerp(fond[1], av[1], t1)); }
+    // Paliers de 1,00 m à chaque bout, volées entre les deux, échiffre au milieu de la largeur de la cage.
+    const t0 = Math.min(0.45, 1 / prof), t1 = 1 - t0, pas = 0.28 / prof, F = (k) => lerp(q[0], q[1], cage[0] + (cage[1] - cage[0]) * k), A = (k) => lerp(q[3], q[2], cage[0] + (cage[1] - cage[0]) * k), marche = (t) => seg(lerp(F(0), A(0), t), lerp(F(1), A(1), t));
+    seg(lerp(F(0.5), A(0.5), t0), lerp(F(0.5), A(0.5), t1)); if (n.sas) seg(lerp(q[0], q[1], cote), lerp(q[3], q[2], cote));
+    if (view.s * 0.28 > 2.5) for (let t = t0; t <= t1 + 1e-9; t += pas) marche(t); else { marche(t0); marche(t1); }
   }
   ctx.stroke();
-  const d = Math.min(0.45, 0.9 / 2 / larg);
-  ctx.beginPath(); seg(lerp(av[0], av[1], 0.5 - d), lerp(av[0], av[1], 0.5 + d));
+  const d = Math.min(0.45, 0.9 / 2 / larg), porte = !n.sas ? 0.5 : gauche ? part / 2 : 1 - part / 2;
+  ctx.beginPath(); seg(lerp(av[0], av[1], porte - d), lerp(av[0], av[1], porte + d));
   if (n.liaison) seg(lerp(fond[0], fond[1], 0.5 - d), lerp(fond[0], fond[1], 0.5 + d));
   ctx.lineWidth = 3; ctx.strokeStyle = C.accent; ctx.stroke();
 }
@@ -419,7 +467,7 @@ let coreAnim = null;
 const qCentre = (q) => [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2];
 const natureOf = (n) => (n.ascenseur ? "ascenseur" : n.liaison ? "liaison" : "escalier");
 const CORE_NAME = { escalier: "Escalier", ascenseur: "Ascenseur", liaison: "Escalier de liaison" };
-const coresOn = () => !!(layout && layout.ouvrage && layout.ouvrage.evacuation);
+const coresOn = () => !!(layout && layout.ouvrage && layout.ouvrage.evacuation) && !enSurface();
 function coreMoving() { return drag && drag.kind === "core" && drag.moved ? drag.core : coreAnim; }
 function ensureCores() { if (!site.noyaux) site.noyaux = layout.ouvrage.noyaux.map((n) => ({ nature: natureOf(n), p: qCentre(n.q).map((v) => +v.toFixed(3)) })); }
 function coreEntry(n) {
@@ -565,7 +613,7 @@ function drawScale(pxPerM) {
   const len = m * pxPerM, narrow = W < 760;
   // Plan : en haut à droite, à côté du bouton de cadrage ou sous l'en-tête d'un téléphone ; carte : en bas à droite.
   const top = !narrow && mode !== "map";
-  const x = W - (narrow ? 16 : top ? 74 : 24) - len, y = top ? 44 : mode !== "map" ? 134 : H - (narrow ? 96 : 30);
+  const x = W - (narrow ? 16 : top ? 74 : 24) - len, y = top ? 44 : mode !== "map" ? Math.round($("#tete").getBoundingClientRect().bottom) + 26 : H - (narrow ? 96 : 30);
   const text = m >= 1000 ? m / 1000 + " km" : m + " m";
   ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.lineTo(x + len, y - 5); ctx.moveTo(x + len / 2, y); ctx.lineTo(x + len / 2, y - 3);
   ctx.font = `600 11px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.lineJoin = "round";

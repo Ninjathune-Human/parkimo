@@ -1,47 +1,39 @@
 // ============================================================================
-// Niveaux du parc en ouvrage ou en pente : le plan montre le rez, l'étage courant ou le dernier niveau, les
-// trois dispositions distinctes d'un silo (les étages intermédiaires sont identiques).
+// Niveaux du parc en ouvrage ou en pente : le plan montre un niveau à la fois, parmi les dispositions distinctes
+// (les étages intermédiaires sont identiques) ; un parc enterré a aussi sa surface.
 // Réglage d'affichage, hors projet.
 // ============================================================================
-let NIV = "rdc";
+let NIV = ""; // aucun choix
 // Niveaux distincts, du plus haut au plus bas ; vide pour un parc de surface ou d'un seul niveau.
 function nivListe() {
   const q = layout && !layout.error && layout.pente;
   const tous = EN3D ? [{ id: "eclate", nom: "Éclaté", places: layout && layout.metrics ? layout.metrics.stalls : 0 }] : [];
   if (q) return q.niveaux.length < 2 ? [] : tous.concat(q.niveaux.map((n, i) => ({ id: i ? "rdc" : "dernier", nom: n.nom, places: n.places[1] - n.places[0] })));
-  const o = layout && !layout.error && layout.ouvrage, n = o ? o.niveaux : 0;
-  if (n < 2) return [];
-  const L = [...tous, { id: "dernier", nom: "R+" + (n - 1), places: o.places_dernier }];
-  if (n > 2) L.push({ id: "courant", nom: n === 3 ? "R+1" : `R+1 à R+${n - 2}`, places: o.places_niveau });
-  L.push({ id: "rdc", nom: "RDC", places: o.places_rdc });
-  return L;
+  const o = layout && !layout.error && layout.ouvrage;
+  return !o || o.etages.length < 2 ? [] : tous.concat(o.etages);
 }
-// Un parc d'un seul niveau montre son étage courant, ou son rez s'il est payant.
+// À défaut de choix : le bas d'un silo, le haut d'un parc enterré, où l'on entre.
 function nivActif() {
-  const L = nivListe();
-  if (L.length) return (L.find((x) => x.id === NIV) || L[L.length - 1]).id;
-  return layout && !layout.error && layout.ouvrage && layout.ouvrage.controle ? "rdc" : "courant";
+  const L = nivListe(), o = layout && !layout.error && layout.ouvrage;
+  if (L.length) return (L.find((x) => x.id === NIV) || (o && o.enterre && L.find((x) => x.id === "dernier")) || L[L.length - 1]).id;
+  return o ? "rdc" : "courant";
 }
-// Places propres au niveau affiché, en plus de celles de l'étage courant.
-function nivPlaces() {
-  const o = layout.ouvrage, a = o ? nivActif() : "courant";
-  return a === "rdc" ? o.places_rdc_seul || [] : a === "dernier" ? o.places_dernier_seul || [] : [];
-}
-// Places du niveau affiché : celles de l'étage courant, sans celles que le rez payant lui prend,
-// puis les places propres au niveau.
+const etage = () => layout.ouvrage.etages.find((x) => x.id === nivActif()) || { id: "eclate", seules: [], retirees: [], bas: true, haut: true };
+const enSurface = () => !!(layout && !layout.error && layout.ouvrage && layout.ouvrage.enterre) && nivActif() === "surface";
+// Places du niveau affiché : celles de l'étage courant, sans celles qu'il n'a pas, puis les siennes.
 let nivCache = { layout: null, a: "", v: null };
 function nivStalls() {
   if (!layout.ouvrage && !layout.pente) return layout.stalls;
-  const o = layout.ouvrage, a = nivActif();
+  const a = nivActif();
   if (nivCache.layout === layout && nivCache.a === a) return nivCache.v;
   if (layout.pente) { nivCache = { layout, a, v: a === "rdc" ? layout.stalls.slice(...penteNiveau().places) : penteVues() }; return nivCache.v; }
-  const hors = a === "rdc" && o.places_rdc_retirees && o.places_rdc_retirees.length ? new Set(o.places_rdc_retirees) : null;
-  const v = a === "courant" ? layout.stalls : (hors ? layout.stalls.filter((_, i) => !hors.has(i)) : layout.stalls).concat(nivPlaces().map((q) => ({ q, k: 0, e: false })));
+  const x = etage(), hors = new Set(x.retirees);
+  const v = a === "surface" ? [] : a === "courant" ? layout.stalls : (hors.size ? layout.stalls.filter((_, i) => !hors.has(i)) : layout.stalls).concat(x.seules.map((q) => ({ q, k: 0, e: false })));
   nivCache = { layout, a, v };
   return v;
 }
-// Épures de giration du niveau affiché : pas de bas de rampe au dernier niveau, pas de haut au rez.
-function nivGirations() { const a = nivActif(); return layout.ouvrage.girations.filter((g) => a === "courant" || g.bas === (a === "rdc")); }
+// Épures de giration du niveau affiché : aux bas des rampes qui en partent, aux hauts de celles qui y arrivent.
+function nivGirations() { const x = etage(); return layout.ouvrage.girations.filter((g) => (g.bas ? x.bas : x.haut)); }
 // Rez payant : voies fléchées, îlots, barrières, bornes et local d'accueil.
 function drawControle(c) {
   const mid = (a, b) => toS([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
@@ -80,7 +72,7 @@ function updateNiv() {
   el.replaceChildren(...L.map((x) => {
     const b = document.createElement("button"), nom = document.createElement("span"), n = document.createElement("small");
     b.type = "button"; b.dataset.n = x.id; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(x.id === a));
-    b.setAttribute("aria-label", `${x.nom}, ${x.places} places`); nom.textContent = x.nom; n.textContent = x.places;
+    b.setAttribute("aria-label", x.id === "surface" ? x.nom : `${x.nom}, ${x.places} places`); nom.textContent = x.nom; n.textContent = x.id === "surface" ? "" : x.places;
     b.append(nom, n); return b;
   }));
 }

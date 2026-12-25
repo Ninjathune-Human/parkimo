@@ -141,7 +141,7 @@ impl Plancher {
 }
 
 /// Arrondi au centimètre supérieur.
-fn cm_sup(x: f64) -> f64 {
+pub(crate) fn cm_sup(x: f64) -> f64 {
     (x * 100.0 - 1e-9).ceil() / 100.0
 }
 

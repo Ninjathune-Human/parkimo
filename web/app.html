@@ -14,9 +14,9 @@ __STYLE__
 
   <section id="newmenu" class="menu glass" hidden aria-label="Nouveau">
    <div id="new-list" role="menu">
-    <button class="mi" role="menuitem" id="n-blank"><span class="glyph ex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M10.5 2.5H5A1.5 1.5 0 0 0 3.5 4v10A1.5 1.5 0 0 0 5 15.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10.5 2.5v4h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span>Projet vierge<small>Carte IGN, puis parcelle cadastrale ou tracée</small></span></button>
-    <button class="mi" role="menuitem" id="n-map"><span class="glyph ex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.6 9h12.8M9 2.4c2 2 2.8 4.2 2.8 6.6S11 13.6 9 15.6M9 2.4C7 4.4 6.2 6.6 6.2 9S7 13.6 9 15.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span><span>Carte IGN<small>Choisir une parcelle sur le cadastre</small></span></button>
+    <button class="mi" role="menuitem" id="n-map"><span class="glyph ex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.6 9h12.8M9 2.4c2 2 2.8 4.2 2.8 6.6S11 13.6 9 15.6M9 2.4C7 4.4 6.2 6.6 6.2 9S7 13.6 9 15.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span><span>Définir la zone de projet<small>Sur la carte IGN et le cadastre</small></span></button>
     <button class="mi" role="menuitem" id="b-draw" aria-pressed="false"><span class="glyph ex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 14 6 4l9 3-3 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="3" cy="14" r="1.6" fill="currentColor"/><circle cx="6" cy="4" r="1.6" fill="currentColor"/><circle cx="15" cy="7" r="1.6" fill="currentColor"/></svg></span><span>Tracer une parcelle<small>Placer les sommets sur le plan</small></span></button>
+    <button class="mi" role="menuitem" id="n-blank"><span class="glyph ex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M10.5 2.5H5A1.5 1.5 0 0 0 3.5 4v10A1.5 1.5 0 0 0 5 15.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10.5 2.5v4h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span>Projet vierge<small>Effacer la parcelle, les objets et le fond</small></span></button>
     <button class="mi" role="menuitemradio" aria-checked="false" data-ex="mine" id="new-mine" hidden><span class="glyph ex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 16s-5-4.6-5-8.5a5 5 0 0 1 10 0C14 11.4 9 16 9 16z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="9" cy="7.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></span><span>Mon site</span><svg class="check" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="m2.5 7.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
    </div>
    <div id="new-confirm" hidden>
@@ -28,8 +28,8 @@ __STYLE__
 
   <div id="empty" class="glass" hidden>
     <b>Nouveau projet</b>
-    <p>Cherchez un lieu sur la carte IGN, ou tracez directement la parcelle à étudier.</p>
-    <div class="sheet-actions"><button class="tb small" id="e-draw">Tracer une parcelle</button><button class="tb primary" id="e-map">Ouvrir la carte</button></div>
+    <button class="tb primary" id="e-map">Définir la zone de projet</button>
+    <button class="tb" id="e-draw">Tracer une parcelle</button>
   </div>
 
   <button class="glass fab" id="b-fit" aria-label="Zoom sur les zones travaillées" title="Zoom sur les zones travaillées (F)"><svg width="18" height="18" viewBox="0 0 20 20"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="7" y="7" width="6" height="6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
@@ -67,6 +67,7 @@ __STYLE__
   <section id="side" class="glass" aria-label="Parties du parc">
     <div id="tete">
       <button class="tb" id="b-new" aria-expanded="false" aria-controls="newmenu" aria-label="Projet"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M10.5 2.5H5A1.5 1.5 0 0 0 3.5 4v10A1.5 1.5 0 0 0 5 15.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9 8v5M6.5 10.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="lbl" id="projet-nom"></span><svg class="notch" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="tb primary" id="b-zone">Définir la zone de projet</button>
       <span class="seg" role="group" aria-label="Type d'étude" id="t-seg"><button data-t="surface" aria-pressed="true">Surface</button><button data-t="silo" aria-pressed="false">Structure</button><button data-t="pente" aria-pressed="false">Pente</button></span>
       <div id="total"><span class="big"><strong id="s-total" class="num">0</strong><span>places</span></span><button id="b-conf" aria-expanded="false" aria-controls="reglages" hidden></button></div>
     </div>
@@ -86,11 +87,19 @@ __STYLE__
       <div data-ou="surface:programme silo:programme pente:programme"><div class="row"><span class="k">IRVE pré-équipées</span><span class="v" id="s-irve"></span></div></div>
       <div data-ou="surface:programme silo:programme pente:programme"><div class="row"><span class="k">IRVE équipées</span><span class="v" id="s-irve-eq"></span></div></div>
       <div data-ou="surface:programme silo:programme pente:programme"><div class="row"><span class="k" id="k-eff">Enrobé par place</span><span class="v" id="s-eff"></span></div></div>
+      <div data-ou="silo:niveaux"><div class="field"><label id="pos-lab">Position</label><span class="seg" role="group" aria-labelledby="pos-lab" id="pos-seg"><button data-e="0" aria-pressed="true">Hors sol</button><button data-e="1" aria-pressed="false">Enterré</button></span></div></div>
       <div data-ou="silo:niveaux"><div class="field"><label for="p-silo_niveaux">Nombre</label><span class="unit"><input id="p-silo_niveaux" type="text" inputmode="numeric" autocomplete="off"></span></div></div>
       <div data-ou="silo:niveaux"><div class="field"><label for="p-silo_etage">Hauteur d'étage</label><span class="unit"><input id="p-silo_etage" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
-      <div data-ou="silo:niveaux"><div class="field"><label for="p-silo_cote">Cote du rez</label><span class="unit"><input id="p-silo_cote" type="text" inputmode="decimal" autocomplete="off">m NGF</span></div></div>
+      <div data-ou="silo:niveaux"><div class="field" id="terre-field"><label for="p-silo_terre">Terre sur la dalle</label><span class="unit"><input id="p-silo_terre" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
       <div data-ou="silo:niveaux"><div class="row" id="r-niveaux" hidden><span class="k">Places</span><span class="v" id="s-niveaux"></span></div></div>
       <div data-ou="silo:niveaux"><div class="row" id="r-dalle" hidden><span class="k">Dalle</span><span class="v" id="s-dalle"></span></div></div>
+      <div data-ou="silo:niveaux"><div class="row" id="r-fouille" hidden><span class="k">Profondeur</span><span class="v" id="s-fouille"></span></div></div>
+      <div data-ou="silo:plateforme"><div class="field" id="cal-field"><label id="cal-lab">Calage</label><span class="seg" role="group" aria-labelledby="cal-lab" id="cal-seg"><button data-c="equilibree" aria-pressed="true" title="Autant de déblai que de remblai">Équilibré</button><button data-c="entree" aria-pressed="false" title="Au niveau de la voie, à l'entrée">Entrée</button><button data-c="imposee" aria-pressed="false">Imposé</button></span></div></div>
+      <div data-ou="silo:plateforme"><div class="field"><label for="p-silo_cote">Cote</label><span class="unit"><input id="p-silo_cote" type="text" inputmode="decimal" autocomplete="off">m NGF</span></div></div>
+      <div data-ou="silo:plateforme"><div class="row pf"><span class="k">Voie à l'entrée</span><span class="v" id="s-voie"></span></div></div>
+      <div data-ou="silo:plateforme"><div class="row pf" title="Terre en place, hors fouille d'un parc enterré"><span class="k">Déblai</span><span class="v" id="s-deblai"></span></div></div>
+      <div data-ou="silo:plateforme"><div class="row pf" title="Terre en place"><span class="k">Remblai</span><span class="v" id="s-remblai"></span></div></div>
+      <div data-ou="silo:plateforme"><div class="row pf" title="En limite de parcelle, sans talus"><span class="k">Terre retenue</span><span class="v" id="s-retenue"></span></div></div>
       <div data-ou="pente:plateaux"><div id="partis" role="radiogroup" aria-label="Parti"></div></div>
       <div data-ou="pente:plateaux"><div class="field"><label for="p-pente_hauteur">Hauteur à l'égout</label><span class="unit"><input id="p-pente_hauteur" type="text" inputmode="decimal" autocomplete="off" placeholder="Libre">m</span></div></div>
       <div data-ou="pente:plateaux"><div class="field"><label for="p-pente_etage">Hauteur d'étage</label><span class="unit"><input id="p-pente_etage" type="text" inputmode="decimal" autocomplete="off" placeholder="La plus basse">m</span></div></div>
@@ -110,13 +119,16 @@ __STYLE__
       <div data-ou="surface:places silo:places pente:voies"><div class="field"><label for="p-stall_d">Longueur de place</label><span class="unit"><input id="p-stall_d" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
       <div data-ou="silo:places"><div class="field"><label for="p-silo_rives">Le long des pignons</label><input id="p-silo_rives" type="checkbox" class="switch" role="switch"></div></div>
       <div data-ou="surface:places"><div class="row"><span class="k">En bordure / au cœur</span><span class="v" id="s-split"></span></div></div>
+      <div data-ou="silo:rampes"><div class="field" id="ac-field" hidden><label for="ac-sel">Accès</label><span class="pop"><select id="ac-sel"><option value="auto">Auto</option><option value="dehors">Dehors</option><option value="dedans">Dans le parc</option></select></span></div></div>
+      <div data-ou="silo:rampes"><div class="field" id="pacces-field" hidden><label for="p-silo_pente_acces">Pente de l'accès</label><span class="unit"><input id="p-silo_pente_acces" type="text" inputmode="decimal" autocomplete="off">%</span></div></div>
+      <div data-ou="silo:rampes"><div class="row" id="r-acces" hidden><span class="k">Rampe d'accès</span><span class="v" id="s-acces"></span></div></div>
       <div data-ou="silo:rampes"><div class="field" id="ra-field"><label for="ra-sel">Disposition</label><span class="pop"><select id="ra-sel"><option value="auto">Auto</option><option value="rangee">En rangée</option><option value="pignon">En pignon</option><option value="demi">Demi-niveaux</option><option value="helice">Hélice</option><option value="helice_ext">Hélices hors dalle</option><option value="helice_double">Hélice à double sens</option><option value="helice_centre">Double sens au centre</option><option value="helice_anneau">Double sens en anneau</option><option value="helice_facade">Double sens en façade</option><option value="inclines">Plateaux inclinés</option></select></span></div></div>
       <div data-ou="silo:rampes"><div class="field" id="rpente-field"><label for="p-silo_pente">Pente</label><span class="unit"><input id="p-silo_pente" type="text" inputmode="decimal" autocomplete="off">%</span></div></div>
       <div data-ou="silo:rampes"><div class="field" id="large-field"><label for="p-silo_largeur">Largeur</label><span class="unit"><input id="p-silo_largeur" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
       <div data-ou="silo:rampes"><div class="field" id="helice-field"><label for="p-silo_helice">Largeur</label><span class="unit"><input id="p-silo_helice" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
-      <div data-ou="silo:rampes"><div class="field"><label for="p-silo_inverse">Échanger les bouts</label><input id="p-silo_inverse" type="checkbox" class="switch" role="switch"></div></div>
+      <div data-ou="silo:rampes"><div class="field" id="inverse-field"><label for="p-silo_inverse">Échanger les bouts</label><input id="p-silo_inverse" type="checkbox" class="switch" role="switch"></div></div>
       <div data-ou="silo:rampes"><div class="row" id="r-rampes" hidden><span class="k">Résultat</span><span class="v" id="s-rampes"></span></div></div>
-      <div data-ou="silo:rampes"><label class="field" for="c-girations"><span>Épures de giration</span><input type="checkbox" class="switch" role="switch" id="c-girations" data-lay="girations"></label></div>
+      <div data-ou="silo:rampes"><label class="field" id="gir-field" for="c-girations"><span>Épures de giration</span><input type="checkbox" class="switch" role="switch" id="c-girations" data-lay="girations"></label></div>
       <div data-ou="pente:route"><div class="field"><label for="p-pente_route">Largeur</label><span class="unit"><input id="p-pente_route" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
       <div data-ou="pente:route"><div class="row"><span class="k">Existante</span><span class="v" id="s-route"></span></div></div>
       <div data-ou="pente:route"><div class="row"><span class="k">Mur sous la route</span><span class="v" id="s-mur"></span></div></div>
@@ -144,6 +156,12 @@ __STYLE__
       <div data-ou="silo:facades"><div class="field" id="pslv-field"><label for="p-silo_ventile">Largement ventilées</label><input id="p-silo_ventile" type="checkbox" class="switch" role="switch"></div></div>
       <div data-ou="silo:facades"><div class="field"><label for="p-silo_facade">Rive</label><span class="unit"><input id="p-silo_facade" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
       <div data-ou="silo:facades"><div class="row" id="r-ouvert"><span class="k">Ouvertures</span><span class="v" id="s-ouvert"></span></div></div>
+      <div data-ou="silo:paroi"><div class="field"><label for="p-silo_paroi">Épaisseur</label><span class="unit"><input id="p-silo_paroi" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
+      <div data-ou="silo:paroi"><div class="row"><span class="k">Dalle de couverture</span><span class="v" id="s-couverture"></span></div></div>
+      <div data-ou="silo:incendie"><div class="field" id="psp-field"><label for="p-silo_sprinkleurs">Sprinkleurs</label><input id="p-silo_sprinkleurs" type="checkbox" class="switch" role="switch"></div><div class="row" id="r-sprinkleurs" title="PS 29"><span class="k">Sprinkleurs</span><span class="v">Exigés dès R-3</span></div></div>
+      <div data-ou="silo:incendie"><div class="row"><span class="k">Extraction</span><span class="v" id="s-air"></span></div></div>
+      <div data-ou="silo:incendie"><div class="row"><span class="k">Compartiments</span><span class="v" id="s-compartiments"></span></div></div>
+      <div data-ou="silo:incendie"><div class="row"><span class="k">Tenue au feu</span><span class="v" id="s-feu"></span></div></div>
       <div data-ou="silo:controle"><div class="field"><label for="p-silo_controle">Rez payant</label><input id="p-silo_controle" type="checkbox" class="switch" role="switch"></div></div>
       <div data-ou="silo:controle"><div class="field" id="voies-field" hidden><label for="p-silo_voies">Voies de contrôle</label><span class="unit"><input id="p-silo_voies" type="text" inputmode="numeric" autocomplete="off">voies</span></div></div>
       <div data-ou="silo:controle"><div class="row" id="r-controle" hidden><span class="k">Résultat</span><span class="v" id="s-controle"></span></div></div>
@@ -180,7 +198,7 @@ __STYLE__
       <div data-ou="surface:fond silo:fond pente:fond"><label class="field" for="c-numeros"><span>Numéros de parcelle</span><input type="checkbox" class="switch" role="switch" id="c-numeros" data-lay="numeros"></label></div>
       <div data-ou="surface:fond silo:fond pente:fond"><label class="field" for="c-feuilles"><span>Feuilles et sections</span><input type="checkbox" class="switch" role="switch" id="c-feuilles" data-lay="feuilles"></label></div>
       <div data-ou="surface:fond silo:fond pente:fond"><label class="field" for="c-communes"><span>Limites communales</span><input type="checkbox" class="switch" role="switch" id="c-communes" data-lay="communes"></label></div>
-      <div data-ou="surface:fond silo:fond pente:fond"><div class="deux boutons"><button class="tb small" id="lay-reframe">Changer d'emprise</button><button class="tb small danger" id="lay-remove">Retirer le fond</button></div><p class="note">IGN, Géoplateforme, <span id="lay-date"></span></p></div>
+      <div data-ou="surface:fond silo:fond pente:fond"><div class="deux boutons"><button class="tb small" id="lay-reframe">Changer la zone</button><button class="tb small danger" id="lay-remove">Retirer le fond</button></div><p class="note">IGN, Géoplateforme, <span id="lay-date"></span></p></div>
       <div data-ou="surface:conformite silo:conformite pente:conformite"><div id="conf-body"></div><p id="warn" class="note" hidden></p></div>
     </div>
   </section>
@@ -305,18 +323,18 @@ __STYLE__
     <nav id="maptools" class="glass" aria-label="Outils de la carte">
       <button class="tb" id="m-back"><svg width="18" height="18" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lbl">Plan</span></button>
       <span class="vsep" aria-hidden="true"></span>
-      <button class="tb" id="m-rect"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="3" y="4" width="12" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2"/></svg><span class="lbl">Emprise</span></button>
+      <button class="tb" id="m-rect"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="3" y="4" width="12" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2"/></svg><span class="lbl">Zone</span></button>
       <button class="tb on" id="m-cad" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M3 3h12v12H3zM3 9h7M10 3v12M10 7h5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="lbl">Cadastre</span></button>
       <button class="tb primary" id="m-ok" disabled>Importer</button>
     </nav>
   </div>
-  <div id="progress" class="glass" hidden role="status" aria-live="polite"><b>Import de l'emprise</b><div class="bar"><i id="pg-bar"></i></div><span id="pg-text"></span></div>
+  <div id="progress" class="glass" hidden role="status" aria-live="polite"><b>Import de la zone</b><div class="bar"><i id="pg-bar"></i></div><span id="pg-text"></span></div>
   <section id="coupe" class="glass" hidden aria-label="Coupe">
     <div id="coupe-tete"><label for="coupe-i">Coupe</label><input id="coupe-i" type="range" min="0" max="1" step="1"><span class="num" id="coupe-n"></span></div>
     <div id="coupe-vue"></div>
   </section>
 
-  <div id="hint">Glissez sommets, reculs, accès et bâtiments. Touchez un bord pour ajouter un sommet ou l'arrondir.</div>
+  <div id="hint"></div>
   <div id="toast" class="glass" role="status" aria-live="polite"></div>
 </div>
 

@@ -19,7 +19,7 @@ function appliquer(commandes) {
   let r;
   try { r = Engine.call("commandes_json", { projet: { site, params }, commandes }); } catch (e) { r = { error: String(e) }; }
   if (!r || !r.ok) return { ok: false, index: r && r.erreur ? r.erreur.index : 0, message: (r && ((r.erreur && r.erreur.message) || r.error)) || "moteur indisponible" };
-  site = normSite(r.projet.site); params = { ...DEFAULT_PARAMS, ...r.projet.params }; sel = null; lastAngle = null;
+  site = normSite(r.projet.site); params = normParams(r.projet.params); sel = null; lastAngle = null;
   updateSelbar(); syncParamsUI(); updateLayersUI(); solve(false); commit(); markMine();
   return { ok: true };
 }
