@@ -197,7 +197,7 @@ fn regler(p: &mut Projet, a: &Args) -> Res {
         }
     }
     p.0["params"][cle] = v.clone();
-    if cle == "pf_cote" {
+    if cle == "pf_cote" || (matches!(cle, "pf_cote2" | "pf_cote3") && !v.is_null()) {
         p.0["params"]["pf_calage"] = json!("imposee");
     }
     // Un seul type d'étude à la fois : parking de surface, silo ou parc en pente.

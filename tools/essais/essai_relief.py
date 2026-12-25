@@ -63,7 +63,26 @@ with sync_playwright() as p:
         pg.fill("#p-pf_pente", ""); pg.wait_for_function("params.pf_pente === null && layout.plateforme.pente === 0.02"); assert "2" in pg.get_attribute("#p-pf_pente", "placeholder"); pg.select_option("#sens-sel", "travers"); pg.wait_for_timeout(300)
         axe = pg.evaluate("(() => { const a = layout.angle * Math.PI / 180, m = layout.plateforme.montee; return Math.abs(m[0] * Math.cos(a) + m[1] * Math.sin(a)); })()"); assert axe < 1e-6
         xls = pg.evaluate("buildXls()"); xls = xls if isinstance(xls, str) else json.dumps(xls); assert all(m in xls for m in ["Plate-forme", "en travers des rangées", "Terre retenue en amont"]) and "undefined" not in xls and "NaN" not in xls
-        pg.select_option("#sens-sel", "terrain"); pg.evaluate("fermerPartie()"); pg.wait_for_timeout(700)
+        pg.select_option("#sens-sel", "terrain"); pg.wait_for_timeout(300)
+        # Deux niveaux : un mur, une rampe à 18 % au plus, une cote par niveau, moins de terre à déplacer.
+        un = pg.evaluate("[layout.plateforme.deblai, layout.stalls.length]"); assert not pg.evaluate("plateforme().liaisons || document.querySelector('#p-pf_cote2').offsetHeight")
+        pg.click('#pn-seg [data-n="2"]'); pg.wait_for_function("layout.plateforme.niveaux", timeout=20000); pg.wait_for_timeout(300)
+        d = pg.evaluate("({ terre: layout.plateforme.deblai, places: layout.stalls.length, par: layout.plateforme.niveaux.map((n) => n.places), cotes: layout.plateforme.niveaux.map((n) => n.cote), l: layout.plateforme.liaisons.map((l) => [l.hauteur, l.rampe.pente]), libelles: ['pf_cote', 'pf_cote2'].map((k) => [document.querySelector(`label[for=p-${k}]`).textContent, document.querySelector('#p-' + k).value]), troisieme: document.querySelector('#p-pf_cote3').offsetHeight, liste: [...document.querySelectorAll('#liste [data-id]')].map((x) => x.textContent) })")
+        r["deux_niveaux"] = d; assert d["terre"] < un[0] and un[1] * 0.6 < d["places"] < un[1] and sum(d["par"]) == d["places"] and min(d["par"]) > 0 and d["l"][0][1] <= 0.18 and not d["troisieme"]
+        assert [x[0] for x in d["libelles"]] == ["Niveau haut", "Niveau bas"] and [float(x[1].replace(",", ".")) for x in d["libelles"]] == d["cotes"] and any(x.startswith("Rampes1") and x.endswith("%") for x in d["liste"]) and any("2 niveaux" in x for x in d["liste"])
+        pg.screenshot(path=str(out / f"{name}-deux-niveaux.png"))
+        # Une cote saisie les impose toutes ; vidée, elle s'équilibre à nouveau. Trop bas : la rampe est trop raide.
+        bas = d["cotes"][1]; pg.fill("#p-pf_cote2", str(round(bas - 4, 2)).replace(".", ",")); pg.wait_for_function(f"Math.abs(layout.plateforme.niveaux[1].cote - {bas - 4}) < 0.006"); pg.wait_for_timeout(200)
+        assert pg.evaluate(f"params.pf_calage === 'imposee' && params.pf_cote === {d['cotes'][0]} && layout.constats.some((c) => c.code === 'nf.rampe.pente' && c.statut === 'ecart')")
+        pg.fill("#p-pf_cote2", ""); pg.wait_for_function("params.pf_cote2 === null && layout.plateforme.liaisons[0].rampe.pente <= 0.1801"); pg.wait_for_timeout(200); assert pg.get_attribute("#p-pf_cote2", "placeholder").startswith("Auto, ")
+        pg.click('#cal-seg [data-c="equilibree"]'); pg.wait_for_timeout(400)
+        # Pendant un glisser, murs et rampe restent en place ; un calcul de l'export les reprend tels quels.
+        garde = pg.evaluate("(() => { const cle = () => JSON.stringify(layout.plateforme.liaisons.map((l) => [l.o, l.l, l.voies])), a = cle(), P = site.parcel[2].slice(); site.parcel[2][0] += 2; solve(true); const b = cle(); site.parcel[2] = P; solve(false); return [a === b, a === cle(), Engine.call('solve_json', engineInput(false)).stalls.length === layout.stalls.length]; })()"); assert garde == [True, True, True], garde
+        xls = pg.evaluate("buildXls()"); xls = xls if isinstance(xls, str) else json.dumps(xls); assert all(m in xls for m in ["Niveau haut", "Niveau bas", "Mur entre deux niveaux", "Pente de la rampe"]) and "undefined" not in xls and "NaN" not in xls
+        # La rampe se touche sur le plan et s'ouvre avec sa pente.
+        assert pg.evaluate("partieSous(layout.plateforme.liaisons[0].rampe.axe[8].slice(0, 2))") == "rampes"
+        pg.evaluate("ouvrirPartie('rampes')"); pg.wait_for_timeout(200); assert " % sur " in pg.inner_text("#s-rampesurface"); pg.fill("#p-pf_rampe", "12"); pg.wait_for_function("layout.plateforme.liaisons[0].rampe.pente <= 0.1201", timeout=20000); pg.fill("#p-pf_rampe", "18"); pg.wait_for_timeout(1500)
+        pg.evaluate("ouvrirPartie('plateforme')"); pg.click('#pn-seg [data-n="1"]'); pg.wait_for_function("!layout.plateforme.niveaux"); pg.evaluate("fermerPartie()"); pg.wait_for_timeout(700)
         pg.close(); pg = ouvrir(); pg.wait_for_timeout(1500)
         r["apres_rechargement"] = e2 = pg.evaluate(ETAT); assert e2["trop"] == e["trop"] and e2["equidistance"] == e["equidistance"]
         if name == "pc":

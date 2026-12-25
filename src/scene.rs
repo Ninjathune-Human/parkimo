@@ -235,6 +235,9 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
     let profondeur = lay.basins.iter().map(|b| b.run / 3.0).fold(0.0, f64::max).min(p.basin_h.max(0.0));
     let socle = SOCLE.max(profondeur + 0.5);
 
+    // Entre deux niveaux, le sol s'arrête aux murs et à la rampe : chaque morceau est d'un seul niveau.
+    let coupes = crate::mp_of_quads(&site.coupes.iter().flat_map(|c| c.emprises()).collect::<Vec<_>>());
+
     // Terrain : la parcelle, ouverte au droit des bassins et d'un parc enterré.
     let enterre = lay.ouvrage.as_ref().and_then(|o| o.enterre.as_ref().map(|e| (o, e)));
     if site.parcel.len() >= 3 {
@@ -242,7 +245,7 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
             let coffre = region::grow(&MultiPolygon::new(vec![poly(&o.dalle)]), COFFRE);
             e.acces.tranchee.iter().fold(coffre, |m, q| m.union(&MultiPolygon::new(vec![poly(q)])))
         });
-        s.prismes(&MultiPolygon::new(vec![poly(&site.parcel)]).difference(&bassins).difference(&fouille), Matiere::Terrain, -socle, 0.0, 0);
+        s.prismes(&MultiPolygon::new(vec![poly(&site.parcel)]).difference(&bassins).difference(&fouille).difference(&coupes), Matiere::Terrain, -socle, 0.0, 0);
     }
 
     // Bassins : talus en gradins, du haut de talus jusqu'au fond.
@@ -271,6 +274,12 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
     let mut enrobe = crate::ombrage::parc(lay);
     if let Some(o) = &lay.ouvrage {
         enrobe = enrobe.difference(&MultiPolygon::new(vec![poly(&o.dalle)]));
+    }
+    enrobe = enrobe.difference(&coupes);
+    for c in site.coupes.iter().filter(|c| c.a_rampe()) {
+        let ([a, b], n) = (c.bouts(), c.l.ceil() as usize);
+        let axe = (0..=n).map(|i| { let p = a + (b - a) * (i as f64 / n as f64); [r3(p.x), r3(p.y), ENROBE] }).collect();
+        s.rampes.push(Rampe { axe, largeur: crate::normes::nf::VOIE_DROITE_DOUBLE_SENS.v, niveau: 0, cle: String::new() });
     }
     s.prismes(&enrobe, Matiere::Enrobe, 0.0, ENROBE, 0);
 

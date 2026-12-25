@@ -205,7 +205,7 @@ function draw() {
       ctx.fillStyle = C.asphalt;
       ctx.beginPath(); for (const r of layout.paved) pathPoly(r); ctx.fill("evenodd");
       ctx.beginPath(); for (const q of layout.pads) pathPoly(q); for (const q of layout.cross) pathPoly(q); for (const q of layout.entries) pathPoly(q); ctx.fill();
-      if (layout.ouvrage && VIS.rampes) drawRampes(rampesVues(layout.ouvrage));
+      if (layout.ouvrage && VIS.rampes) drawRampes(rampesVues(layout.ouvrage)); else if (VIS.rampes) drawRampes(rampesSurface());
     }
     // Calque Places
     if (VIS.places) {
@@ -244,6 +244,7 @@ function draw() {
       drawNoues();
     }
     if (layout.pente) drawPenteDessus();
+    drawMurs();
     if (VIS.arbres && !layout.ouvrage) drawCanopies();
     // Couche Habillage : véhicules sous les arbres
     drawDressing();

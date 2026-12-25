@@ -3,6 +3,7 @@
 use crate::geom::{Quad, V2};
 use crate::layout::{Stall, KIND_IRVE, KIND_PMR, KIND_PMR_IRVE, KIND_STD};
 use crate::model::Params;
+use crate::terrasses::{niveau, Coupe};
 use std::collections::{HashMap, VecDeque};
 
 const CELL: f64 = 0.5;
@@ -167,16 +168,16 @@ fn adjacent(a: &Quad, b: &Quad) -> bool {
     ua.dot(ub) > 0.999 && (close(a.0[1], b.0[0]) || close(a.0[0], b.0[1]))
 }
 
-fn nearest(p: V2, targets: &[V2]) -> f64 {
-    targets
-        .iter()
-        .map(|t| (*t - p).len())
-        .fold(f64::MAX, f64::min)
+/// Distance à la cible la plus proche. Une rampe n'est pas un cheminement accessible : une cible d'un
+/// autre niveau passe après toutes celles du même.
+fn nearest(p: V2, targets: &[V2], coupes: &[Coupe]) -> f64 {
+    let ecart = |t: V2| if coupes.is_empty() { 0 } else { niveau(coupes, t).abs_diff(niveau(coupes, p)) };
+    targets.iter().map(|t| (*t - p).len() + 1e4 * ecart(*t) as f64).fold(f64::MAX, f64::min)
 }
 
 /// Pose les places PMR au plus près des cibles (voir `place_pmr`), puis marque les places
 /// pré-équipées IRVE. Renvoie (pmr, irve) requis.
-pub fn assign_kinds(stalls: &mut Vec<Stall>, targets: &[V2], p: &Params) -> (usize, usize, usize) {
+pub fn assign_kinds(stalls: &mut Vec<Stall>, targets: &[V2], coupes: &[Coupe], p: &Params) -> (usize, usize, usize) {
     let need = |total: usize, ratio: f64| -> usize {
         if ratio <= 0.0 || total == 0 {
             0
@@ -185,7 +186,7 @@ pub fn assign_kinds(stalls: &mut Vec<Stall>, targets: &[V2], p: &Params) -> (usi
         }
     };
     if p.pmr_ratio > 0.0 && p.pmr_w > 0.0 {
-        place_pmr(stalls, targets, p, |total| need(total, p.pmr_ratio));
+        place_pmr(stalls, targets, coupes, p, |total| need(total, p.pmr_ratio));
     }
 
     let total = stalls.len();
@@ -194,8 +195,8 @@ pub fn assign_kinds(stalls: &mut Vec<Stall>, targets: &[V2], p: &Params) -> (usi
     if irve_req > 0 {
         let mut order: Vec<usize> = (0..stalls.len()).collect();
         order.sort_by(|&a, &b| {
-            nearest(stalls[a].access_point(0.0), targets)
-                .partial_cmp(&nearest(stalls[b].access_point(0.0), targets))
+            nearest(stalls[a].access_point(0.0), targets, coupes)
+                .partial_cmp(&nearest(stalls[b].access_point(0.0), targets, coupes))
                 .unwrap()
         });
         let pmr_irve = ((irve_req as f64 * 0.02) - 1e-9).ceil().max(1.0) as usize;
@@ -231,8 +232,8 @@ pub fn assign_kinds(stalls: &mut Vec<Stall>, targets: &[V2], p: &Params) -> (usi
         let ka = (stalls[a].kind != KIND_PMR_IRVE) as u8;
         let kb = (stalls[b].kind != KIND_PMR_IRVE) as u8;
         ka.cmp(&kb).then(
-            nearest(stalls[a].access_point(0.0), targets)
-                .partial_cmp(&nearest(stalls[b].access_point(0.0), targets))
+            nearest(stalls[a].access_point(0.0), targets, coupes)
+                .partial_cmp(&nearest(stalls[b].access_point(0.0), targets, coupes))
                 .unwrap(),
         )
     });
@@ -247,7 +248,7 @@ pub fn assign_kinds(stalls: &mut Vec<Stall>, targets: &[V2], p: &Params) -> (usi
 /// (n = k × largeur PMR / largeur de place, arrondi au-dessus) ; le reste de la rangée est
 /// redistribué à égalité à ses places ordinaires, jamais sous leur largeur. k est le plus grand
 /// groupe qui ne coûte qu'une place (3 avec des places de 2,50 m, 2 avec 2,40 ou 2,30 m).
-fn place_pmr(stalls: &mut Vec<Stall>, targets: &[V2], p: &Params, need: impl Fn(usize) -> usize) {
+fn place_pmr(stalls: &mut Vec<Stall>, targets: &[V2], coupes: &[Coupe], p: &Params, need: impl Fn(usize) -> usize) {
     let (w, wp) = (p.stall_w, p.pmr_w);
     let k_max = if wp <= w { 4 } else { (w / (wp - w) + 1e-9).floor().clamp(1.0, 4.0) as usize };
     let mut pmr = 0;
@@ -269,7 +270,7 @@ fn place_pmr(stalls: &mut Vec<Stall>, targets: &[V2], p: &Params, need: impl Fn(
                         continue;
                     }
                     let c = win.iter().map(|&i| stalls[i].access_point(0.0)).fold(V2::default(), |a, b| a + b) * (1.0 / n as f64);
-                    let d = nearest(c, targets);
+                    let d = nearest(c, targets, coupes);
                     if best.as_ref().is_some_and(|b| b.0 <= d) {
                         continue;
                     }

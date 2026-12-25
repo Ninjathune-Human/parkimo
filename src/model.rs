@@ -48,6 +48,10 @@ pub struct Site {
     /// Sol nivelé du projet : cote, et pente d'un parc de surface.
     #[serde(default)]
     pub plateforme: crate::plateforme::Plateforme,
+    /// Murs et rampes entre les niveaux d'un parc de surface : ceux d'un plan déjà calculé, à garder ;
+    /// vide, le calcul les cherche (`terrasses`).
+    #[serde(default)]
+    pub coupes: Vec<crate::terrasses::Coupe>,
 }
 
 /// Typologie imposée au tronçon d'axe qui passe par `p` (repère recalé à chaque calcul).
@@ -145,6 +149,9 @@ pub struct Params {
     pub scene: bool,
     /// Programme : il fixe le jeu de règles contrôlé (`conformite`).
     pub programme: Programme,
+    /// S'arrêter aux places desservies, pour comparer des plans (`terrasses`).
+    #[serde(skip)]
+    pub compter: bool,
 }
 
 /// Programme du parc de stationnement.
@@ -266,6 +273,7 @@ impl Default for Params {
             ombrieres: false,
             scene: false,
             programme: Programme::Public,
+            compter: false,
         }
     }
 }

@@ -4,7 +4,7 @@
 function solve(quick) {
   if (!Engine.ex || site.parcel.length < 3) { layout = null; gir = null; updateStats(quick); redraw(); return; }
   const t0 = performance.now();
-  try { layout = Engine.solve(engineInput(quick)); } catch (e) { layout = { error: String(e) }; }
+  try { layout = Engine.solve(engineInput(quick, false, !!quick)); } catch (e) { layout = { error: String(e) }; }
   lastMs = performance.now() - t0;
   if (!quick && layout && !layout.error) lastAngle = layout.angle;
   // Parc en pente : l'accès posé loin de toute route est ramené par le moteur sur celle du haut.

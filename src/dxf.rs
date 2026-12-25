@@ -657,14 +657,37 @@ pub fn export(inp: &ExportIn) -> ExportOut {
 
     // Plate-forme : sa cote, sur un repère de nivellement, et sa pente, vers le bas.
     if let Some(p) = &lay.plateforme {
-        let (x, y) = w.map(&[p.repere])[0];
-        for (a, b) in [((x - 0.6, y), (x + 0.6, y)), ((x, y - 0.6), (x, y + 0.6))] {
-            w.lwpoly("PRJ_PLATEFORME", &[a, b], false);
+        let unique = [(p.repere, p.cote)];
+        let niveaux: Vec<(P2, f64)> = p.niveaux.iter().map(|n| (n.repere, n.cote)).collect();
+        for (repere, cote) in if niveaux.is_empty() { &unique[..] } else { &niveaux[..] } {
+            let (x, y) = w.map(&[*repere])[0];
+            for (a, b) in [((x - 0.6, y), (x + 0.6, y)), ((x, y - 0.6), (x, y + 0.6))] {
+                w.lwpoly("PRJ_PLATEFORME", &[a, b], false);
+            }
+            w.text("PRJ_PLATEFORME", x + 0.9, y - 0.4, 0.8, &format!("{cote:.2}").replace('.', ","), false);
+            if p.pente > 0.0 {
+                let vers = |d: f64| [0, 1].map(|k| repere[k] - p.montee[k] / p.pente * d);
+                w.axe_flechi("PRJ_PLATEFORME", &[vers(1.5), vers(9.0)], &format!("{:.1} %", 100.0 * p.pente).replace('.', ","));
+            }
         }
-        w.text("PRJ_PLATEFORME", x + 0.9, y - 0.4, 0.8, &format!("{:.2}", p.cote).replace('.', ","), false);
-        if p.pente > 0.0 {
-            let vers = |d: f64| [0, 1].map(|k| p.repere[k] - p.montee[k] / p.pente * d);
-            w.axe_flechi("PRJ_PLATEFORME", &[vers(1.5), vers(9.0)], &format!("{:.1} %", 100.0 * p.pente).replace('.', ","));
+        // Entre deux niveaux : les faces des murs et la rampe.
+        for l in &p.liaisons {
+            for m in &l.murs {
+                w.ring("STR_MUR", &crate::terrasses::contour_mur(m));
+                // Sa hauteur, là où elle est la plus grande.
+                let Some(haut) = m.iter().max_by(|a, b| (a[2] - a[3]).total_cmp(&(b[2] - b[3]))) else { continue };
+                let (x, y) = w.map(&[[haut[0], haut[1]]])[0];
+                w.text("STR_MUR", x, y + 0.4, 0.6, &format!("h = {:.2}", haut[2] - haut[3]).replace('.', ","), true);
+            }
+            if let Some(r) = &l.rampe {
+                w.ring("PRJ_RAMPES", &r.q);
+                let axe: Vec<P2> = r.axe.iter().map(|a| [a[0], a[1]]).collect();
+                w.axe_flechi("PRJ_RAMPES", &[axe[0], axe[axe.len() - 1]], &format!("Descente {:.0} %", 100.0 * r.pente));
+                for bout in [r.axe[0], r.axe[r.axe.len() - 1]] {
+                    let (x, y) = w.map(&[[bout[0], bout[1]]])[0];
+                    w.text("PRJ_RAMPES", x, y + 1.2, 0.6, &format!("{:.2}", bout[2]).replace('.', ","), true);
+                }
+            }
         }
     }
 

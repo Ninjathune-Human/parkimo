@@ -1,7 +1,7 @@
 //! Construction des zones : parcelle, reculs par arête, servitudes, bâtiments,
 //! zone constructible B, bande périphérique et cœur (booléens robustes via `geo`).
 
-use crate::geom::{clean_ring, signed_area, v2, V2};
+use crate::geom::{clean_ring, signed_area, v2, Quad, V2};
 use crate::model::Site;
 use geo::algorithm::bool_ops::unary_union;
 use geo::algorithm::buffer::{BufferStyle, LineCap, LineJoin};
@@ -185,6 +185,7 @@ pub fn build(site: &Site) -> Option<Zones> {
             obstacles.push(MultiPolygon::new(vec![to_poly(&r)]));
         }
     }
+    obstacles.extend(site.coupes.iter().flat_map(|c| c.emprises()).map(|q| MultiPolygon::new(vec![to_poly(&q.0)])));
     let b = if obstacles.is_empty() {
         setback.clone()
     } else {
@@ -193,8 +194,11 @@ pub fn build(site: &Site) -> Option<Zones> {
     let b = drop_small(b, 15.0);
 
     let d = if p.perimeter { p.row_d() } else { 0.0 };
-    let band = drop_small(erode(&b, d), 1.0);
-    let core = drop_small(erode(&band, p.row_aisle()), 1.0);
+    let band = drop_small(if site.coupes.is_empty() { erode(&b, d) } else { crate::terrasses::bande(&b, &site.coupes, d) }, 1.0);
+    // Les rangées s'arrêtent aux paliers d'une rampe.
+    let paliers: Vec<Quad> = site.coupes.iter().flat_map(|c| c.paliers(p)).collect();
+    let core = erode(&band, p.row_aisle());
+    let core = drop_small(if paliers.is_empty() { core } else { core.difference(&crate::mp_of_quads(&paliers)) }, 1.0);
 
     Some(Zones {
         parcel,

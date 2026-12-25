@@ -1,9 +1,9 @@
 // ============================================================================
 // Paramètres.
 // ============================================================================
-const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_terre", "silo_paroi", "pf_cote", "pf_pente", "silo_pente_acces", "silo_pente", "silo_largeur", "silo_helice", "silo_volee", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_vide", "silo_pietons", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
+const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_terre", "silo_paroi", "pf_cote", "pf_cote2", "pf_cote3", "pf_rampe", "pf_pente", "silo_pente_acces", "silo_pente", "silo_largeur", "silo_helice", "silo_volee", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_vide", "silo_pietons", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
 // Champs laissés vides quand le réglage est à cette valeur : pas de limite, ou au choix du moteur.
-const LIBRES = { pente_places: 0, pente_hauteur: 0, pente_etage: 0, silo_pietons: 0, pf_pente: null };
+const LIBRES = { pente_places: 0, pente_hauteur: 0, pente_etage: 0, silo_pietons: 0, pf_cote2: null, pf_cote3: null, pf_pente: null };
 // Champs propres à un parc enterré, et champs sans objet pour lui.
 const ENTERRE = ["silo_terre", "silo_paroi", "silo_pente_acces"], HORS_SOL = ["silo_facade", "silo_vide", "silo_voies"];
 // Rampes qu'un parc enterré n'admet pas : demi-niveaux, plateaux inclinés, tours hors de la dalle.
@@ -73,6 +73,7 @@ function syncParamsUI() {
   $("#p-silo_rives").checked = !!params.silo_rives; $("#p-silo_inverse").checked = !!params.silo_inverse; $("#p-ombrieres").checked = !!params.ombrieres;
   $("#p-silo_controle").checked = !!params.silo_controle; $("#voies-field").hidden = !params.silo_controle;
   $("#sy-sel").value = params.silo_systeme; $("#sens-sel").value = params.pf_sens;
+  for (const b of $("#pn-seg").children) b.setAttribute("aria-pressed", String(+b.dataset.n === params.pf_niveaux));
   for (const b of $("#d-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.d === params.silo_densite)); b.disabled = !!SYSTEMES[params.silo_systeme].densite && b.dataset.d !== SYSTEMES[params.silo_systeme].densite; }
   for (const b of $("#ascn-seg").children) b.setAttribute("aria-pressed", String(+b.dataset.n === params.silo_ascenseurs));
   $("#vo-sel").value = params.silo_voiles; $("#fa-sel").value = params.silo_parement; $("#vide-field").hidden = params.silo_parement === "ouverte";
@@ -97,7 +98,7 @@ function choisirType(t) { COUPE = COUPE && t === "pente"; params.silo = t === "s
 let paramTimer = null;
 for (const k of PKEYS) $("#p-" + k).addEventListener("input", (ev) => {
   const v = k in LIBRES && !ev.target.value.trim() ? LIBRES[k] : parseFloat(ev.target.value.replace(",", ".")); if (!isFinite(v)) return;
-  params[k] = v; if (k === "silo_niveaux") champsNiveaux(); if (k === "pf_cote") params.pf_calage = "imposee"; clearTimeout(paramTimer); paramTimer = setTimeout(() => { lastAngle = null; solve(false); commit(); }, 120);
+  if (k.startsWith("pf_cote")) figerCotes(); params[k] = v; if (k === "silo_niveaux") champsNiveaux(); clearTimeout(paramTimer); paramTimer = setTimeout(() => { lastAngle = null; solve(false); commit(); }, 120);
 });
 $("#prog-seg").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-g]"); if (!b || b.dataset.g === params.programme) return;
@@ -114,7 +115,17 @@ $("#pos-seg").addEventListener("click", (ev) => {
 });
 $("#cal-seg").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-c]"); if (!b || b.dataset.c === params.pf_calage) return;
-  if (b.dataset.c === "imposee") params.pf_cote = plateforme().cote; params.pf_calage = b.dataset.c; syncParamsUI(); solve(false); commit();
+  if (b.dataset.c === "imposee") figerCotes(); else params.pf_calage = b.dataset.c; syncParamsUI(); solve(false); commit();
+});
+// Une cote saisie les impose toutes, en partant de celles du plan.
+function figerCotes() {
+  if (params.pf_calage === "imposee") return; const p = plateforme(); params.pf_calage = "imposee"; if (!p) return;
+  [params.pf_cote, params.pf_cote2 = null, params.pf_cote3 = null] = nivPlateforme(p).map((n) => n.cote);
+}
+$("#pn-seg").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-n]"); if (!b || +b.dataset.n === params.pf_niveaux) return;
+  params.pf_niveaux = +b.dataset.n; params.pf_cote2 = params.pf_cote3 = null; syncParamsUI(); lastAngle = null;
+  setTimeout(() => { solve(false); commit(); }, 30); // le bouton se montre choisi avant une recherche qui peut durer une seconde
 });
 $("#sens-sel").addEventListener("change", (ev) => { params.pf_sens = ev.target.value; solve(false); commit(); });
 $("#p-silo_sprinkleurs").addEventListener("change", (ev) => { params.silo_sprinkleurs = ev.target.checked; solve(false); commit(); });

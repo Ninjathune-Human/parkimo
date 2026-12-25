@@ -99,6 +99,7 @@ pub fn controler(site: &Site, lay: &Layout) -> Vec<Constat> {
         places_adaptees(&mut out, site, lay);
         pente_des_places(&mut out, lay);
         raccord(&mut out, lay);
+        entre_niveaux(&mut out, lay);
         if let Some((o, reglages)) = ouvrage {
             structure(&mut out, site, o, reglages);
         }
@@ -141,6 +142,19 @@ fn raccord(out: &mut Vec<Constat>, lay: &Layout) {
 }
 
 const POUR_CENT: &str = "%";
+
+/// Parc de surface en niveaux : pente des rampes, et ce que le plan laisse à étudier le long des murs.
+fn entre_niveaux(out: &mut Vec<Constat>, lay: &Layout) {
+    let liaisons = || lay.plateforme.iter().flat_map(|x| &x.liaisons);
+    if let Some(pente) = liaisons().filter_map(|l| l.rampe.as_ref()).map(|r| r.pente).reduce(f64::max) {
+        let max = nf::PENTE_RAMPE_MAX;
+        out.push(chiffre("nf.rampe.pente", "Pente de la rampe", Val { unite: POUR_CENT, ..max }, 100.0 * pente, 100.0 * max.v, false));
+    }
+    if let Some(h) = liaisons().map(|l| l.hauteur).reduce(f64::max) {
+        let detail = "Mur, garde-corps et escalier à étudier ; les places adaptées restent au niveau de l'entrée";
+        out.push(Constat { mesure: Some(r3(h)), unite: "m".into(), ..info("projet.niveaux", "Dénivelé entre niveaux", "Projet", detail) });
+    }
+}
 
 /// Parc en pente : voies, pente des plateaux, rampe, hauteur libre et évacuation du niveau bas.
 fn plateaux(out: &mut Vec<Constat>, site: &Site, o: &PenteOut) {

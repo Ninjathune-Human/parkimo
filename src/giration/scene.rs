@@ -265,6 +265,15 @@ impl Scene {
             obstacles.push(Obstacle { kind: ObstacleKind::Wall, height: f64::INFINITY, pts });
         }
 
+        // Murs entre niveaux : leurs deux faces.
+        for c in &site.coupes {
+            for [a, b] in c.murs(&parcel) {
+                let n = (b - a).norm().left() * (crate::terrasses::MUR / 2.0);
+                let pts = [a + n, b + n, b - n, a - n, a + n].map(|p| [p.x, p.y]).to_vec();
+                obstacles.push(Obstacle { kind: ObstacleKind::Wall, height: f64::INFINITY, pts });
+            }
+        }
+
         // Limite de parcelle, bouches d'accès retirées.
         let entries: Vec<[V2; 4]> = lay
             .entries
