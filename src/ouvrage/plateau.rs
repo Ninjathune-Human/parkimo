@@ -147,6 +147,8 @@ pub struct Gabarit {
     pub rampe: Option<f64>,
     /// Largeur de la voie de rampe à sens unique.
     pub rampe_largeur: f64,
+    /// Largeur de la voie d'une tour hélicoïdale (voie intérieure d'une tour à double sens).
+    pub voie_helice: f64,
     pub implantation: Implantation,
     /// Rampes placées à la main (montée, descente) : centre voulu, en repère du plateau.
     pub ancres: [Option<V2>; 2],
@@ -155,6 +157,10 @@ pub struct Gabarit {
 }
 
 impl Gabarit {
+    /// Rayon d'une tour hélicoïdale (Neufert, voie intérieure de 4,00 m), augmenté de ce que la voie a en plus.
+    fn large(&self, rayon: super::normes::Val) -> f64 {
+        rayon.v + self.voie_helice - (neufert::HELICE_VOIE_EXT.v - neufert::HELICE_VOIE_INT.v)
+    }
     /// Module de rangée double : place + allée + place.
     pub fn module(&self) -> f64 {
         2.0 * self.d + self.allee
@@ -185,7 +191,7 @@ impl Gabarit {
     /// 4,05 m, d'où 8,10 m.
     pub fn allee_x1(&self) -> f64 {
         if self.double() || self.anneau() {
-            let (r_int, r_ext) = ((neufert::HELICE_VOIE_INT.v + neufert::HELICE_VOIE_EXT.v) / 2.0, (neufert::HELICE2_EXT_INT.v + neufert::HELICE2_EXT_EXT.v) / 2.0);
+            let (r_int, r_ext) = ((neufert::HELICE_VOIE_INT.v + self.large(neufert::HELICE_VOIE_EXT)) / 2.0, (self.large(neufert::HELICE2_EXT_INT) + self.large(neufert::HELICE2_EXT_EXT)) / 2.0);
             2.0 * (r_ext - r_int)
         } else {
             self.allee
@@ -226,7 +232,7 @@ impl Gabarit {
             // transversale (au quart de l'allée), puis l'allée : 0,30 + 13,10 + 7,00 − 2,025 +
             // 8,10 = 26,475 m.
             let a1 = self.allee_x1();
-            return self.pu + neufert::HELICE2_BORDURE.v + (neufert::HELICE_VOIE_INT.v + neufert::HELICE_VOIE_EXT.v) / 2.0 - a1 / 4.0 + a1;
+            return self.pu + self.large(neufert::HELICE2_BORDURE) + (neufert::HELICE_VOIE_INT.v + self.large(neufert::HELICE_VOIE_EXT)) / 2.0 - a1 / 4.0 + a1;
         }
         if self.en_u() {
             let ((_, _), (re, he)) = giration::double_sens();
@@ -236,8 +242,8 @@ impl Gabarit {
             // Tour contre la file de façade, voie de la tour alignée sur la voie ouest de l'allée
             // transversale (au quart de l'allée), puis l'allée transversale : 0,30 + 9,50 + 9,00 −
             // 1,50 − 1,50 + 6,00 = 21,80 m pour des allées de 6,00 m.
-            let ve = neufert::HELICE_VOIE_EXT.v;
-            return self.pu + neufert::HELICE_BORDURE.v + ve - giration::demi_droite() - self.allee / 4.0 + self.allee;
+            let ve = self.large(neufert::HELICE_VOIE_EXT);
+            return self.pu + self.large(neufert::HELICE_BORDURE) + ve - giration::demi_droite() - self.allee / 4.0 + self.allee;
         }
         if self.rives || (self.rampe.is_some() && self.implantation == Implantation::Pignon) {
             self.d + self.allee_x1()
@@ -749,10 +755,10 @@ fn en_rangee_dans(c: &Cadre, g: &Gabarit, lr: f64, (r0, r1): (f64, f64), centre:
 fn en_helice_double(c: &Cadre, g: &Gabarit) -> Result<Vec<Esquisse>, String> {
     let pre = "Hélice à double sens";
     let (r, mg, hs) = (giration::rayon(), giration::marge(), giration::demi_droite());
-    let (r_int, r_sep) = ((neufert::HELICE_VOIE_INT.v + neufert::HELICE_VOIE_EXT.v) / 2.0, (neufert::HELICE_VOIE_EXT.v + neufert::HELICE2_EXT_INT.v) / 2.0);
-    let r_ext = (neufert::HELICE2_EXT_INT.v + neufert::HELICE2_EXT_EXT.v) / 2.0;
-    let (h_int, h_ext) = ((neufert::HELICE_VOIE_EXT.v - neufert::HELICE_VOIE_INT.v) / 2.0, (neufert::HELICE2_EXT_EXT.v - neufert::HELICE2_EXT_INT.v) / 2.0);
-    let r_tour = neufert::HELICE2_BORDURE.v;
+    let (r_int, r_sep) = ((neufert::HELICE_VOIE_INT.v + g.large(neufert::HELICE_VOIE_EXT)) / 2.0, (g.large(neufert::HELICE_VOIE_EXT) + g.large(neufert::HELICE2_EXT_INT)) / 2.0);
+    let r_ext = (g.large(neufert::HELICE2_EXT_INT) + g.large(neufert::HELICE2_EXT_EXT)) / 2.0;
+    let (h_int, h_ext) = ((g.large(neufert::HELICE_VOIE_EXT) - neufert::HELICE_VOIE_INT.v) / 2.0, (g.large(neufert::HELICE2_EXT_EXT) - g.large(neufert::HELICE2_EXT_INT)) / 2.0);
+    let r_tour = g.large(neufert::HELICE2_BORDURE);
     let a1 = c.x1 - c.x0;
     let (xw, xe) = (c.x0 + a1 / 4.0, c.x1 - a1 / 4.0);
     let uc = xw - r_int;
@@ -867,13 +873,13 @@ fn long_s(dv: f64, r: f64) -> f64 {
 /// les allées transversales bouclent d'une moitié du plateau à l'autre. Il faut une rangée de façade
 /// derrière l'allée (sinon, avec un demi-module, la tour va sur l'autre façade, plateau tourné d'un
 /// demi-tour). Rend aussi l'allée élargie.
-fn en_helice_facade(c: &Cadre) -> Result<(Vec<Esquisse>, [V2; 4]), String> {
+fn en_helice_facade(c: &Cadre, g: &Gabarit) -> Result<(Vec<Esquisse>, [V2; 4]), String> {
     let pre = "Hélice à double sens en façade";
     let (r, mg, hs) = (giration::rayon(), giration::marge(), giration::demi_droite());
-    let (r_int, r_sep) = ((neufert::HELICE_VOIE_INT.v + neufert::HELICE_VOIE_EXT.v) / 2.0, (neufert::HELICE_VOIE_EXT.v + neufert::HELICE2_EXT_INT.v) / 2.0);
-    let r_ext = (neufert::HELICE2_EXT_INT.v + neufert::HELICE2_EXT_EXT.v) / 2.0;
-    let (h_int, h_ext) = ((neufert::HELICE_VOIE_EXT.v - neufert::HELICE_VOIE_INT.v) / 2.0, (neufert::HELICE2_EXT_EXT.v - neufert::HELICE2_EXT_INT.v) / 2.0);
-    let r_tour = neufert::HELICE2_BORDURE.v;
+    let (r_int, r_sep) = ((neufert::HELICE_VOIE_INT.v + g.large(neufert::HELICE_VOIE_EXT)) / 2.0, (g.large(neufert::HELICE_VOIE_EXT) + g.large(neufert::HELICE2_EXT_INT)) / 2.0);
+    let r_ext = (g.large(neufert::HELICE2_EXT_INT) + g.large(neufert::HELICE2_EXT_EXT)) / 2.0;
+    let (h_int, h_ext) = ((g.large(neufert::HELICE_VOIE_EXT) - neufert::HELICE_VOIE_INT.v) / 2.0, (g.large(neufert::HELICE2_EXT_EXT) - g.large(neufert::HELICE2_EXT_INT)) / 2.0);
+    let r_tour = g.large(neufert::HELICE2_BORDURE);
     let a1 = 2.0 * (r_ext - r_int);
     if c.allees.len() < 2 {
         return Err(format!("{pre} : il faut deux allées pour boucler la circulation d'une moitié du plateau à l'autre"));
@@ -977,10 +983,10 @@ const EMPIETEMENT: f64 = 0.50;
 fn en_helice_centre(c: &Cadre, g: &Gabarit, anneau: bool) -> Result<(Vec<Esquisse>, Vec<([V2; 4], String)>, Bande), String> {
     let pre = if anneau { "Hélice à double sens en anneau" } else { "Hélice à double sens au centre" };
     let (r, mg, hs) = (giration::rayon(), giration::marge(), giration::demi_droite());
-    let (r_int, r_sep) = ((neufert::HELICE_VOIE_INT.v + neufert::HELICE_VOIE_EXT.v) / 2.0, (neufert::HELICE_VOIE_EXT.v + neufert::HELICE2_EXT_INT.v) / 2.0);
-    let r_ext = (neufert::HELICE2_EXT_INT.v + neufert::HELICE2_EXT_EXT.v) / 2.0;
-    let (h_int, h_ext) = ((neufert::HELICE_VOIE_EXT.v - neufert::HELICE_VOIE_INT.v) / 2.0, (neufert::HELICE2_EXT_EXT.v - neufert::HELICE2_EXT_INT.v) / 2.0);
-    let r_tour = neufert::HELICE2_BORDURE.v;
+    let (r_int, r_sep) = ((neufert::HELICE_VOIE_INT.v + g.large(neufert::HELICE_VOIE_EXT)) / 2.0, (g.large(neufert::HELICE_VOIE_EXT) + g.large(neufert::HELICE2_EXT_INT)) / 2.0);
+    let r_ext = (g.large(neufert::HELICE2_EXT_INT) + g.large(neufert::HELICE2_EXT_EXT)) / 2.0;
+    let (h_int, h_ext) = ((g.large(neufert::HELICE_VOIE_EXT) - neufert::HELICE_VOIE_INT.v) / 2.0, (g.large(neufert::HELICE2_EXT_EXT) - g.large(neufert::HELICE2_EXT_INT)) / 2.0);
+    let r_tour = g.large(neufert::HELICE2_BORDURE);
     let a1 = 2.0 * (r_ext - r_int);
     // Allées qui encadrent la tour : au moins une coupée entre elles ; la paire la plus serrée, puis
     // la plus centrée.
@@ -1170,7 +1176,7 @@ fn cercle(c: V2, r: f64) -> Vec<V2> {
 fn en_helice(c: &Cadre, g: &Gabarit) -> Result<Esquisse, String> {
     let pre = "Hélice";
     let (r, mg, hs) = (giration::rayon(), giration::marge(), giration::demi_droite());
-    let (r_int, r_ext, r_tour) = (neufert::HELICE_VOIE_INT.v, neufert::HELICE_VOIE_EXT.v, neufert::HELICE_BORDURE.v);
+    let (r_int, r_ext, r_tour) = (neufert::HELICE_VOIE_INT.v, g.large(neufert::HELICE_VOIE_EXT), g.large(neufert::HELICE_BORDURE));
     let (ra, ha) = ((r_int + r_ext) / 2.0, (r_ext - r_int) / 2.0);
     let xl = c.x0 + g.allee / 4.0;
     let uc = xl + hs - r_ext;
@@ -1466,10 +1472,10 @@ pub fn construire(g: &Gabarit, larg: f64, l: f64) -> Option<Plan> {
             en_helice_double(&cadres(g, &t, &lo)[0], g)
         } else if imp == Implantation::HeliceFacade {
             let cs = cadres(g, &t, &lo);
-            en_helice_facade(&cs[0])
+            en_helice_facade(&cs[0], g)
                 .or_else(|_| {
                     retourne = true;
-                    en_helice_facade(&cs[1])
+                    en_helice_facade(&cs[1], g)
                 })
                 .map(|(es, el)| {
                     couloirs.push((if retourne { el.map(|q| v2(lo.longueur - q.x, t.largeur - q.y)) } else { el }, "AL/E1".to_string()));
@@ -1920,6 +1926,7 @@ mod tests {
             retrait: 0.65,
             rampe: None,
             rampe_largeur: 3.25,
+            voie_helice: 4.0,
             implantation: Implantation::Auto,
             ancres: [None; 2],
             hauteur: 2.9,

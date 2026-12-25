@@ -1,7 +1,7 @@
 // ============================================================================
 // Paramètres.
 // ============================================================================
-const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_cote", "silo_pente", "silo_largeur", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
+const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_cote", "silo_pente", "silo_largeur", "silo_helice", "silo_volee", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
 // Champs laissés vides quand le réglage est à zéro : pas de limite.
 const LIBRES = ["pente_places", "pente_hauteur", "pente_etage"];
 // Densité de la trame du silo : libellés du bilan et du tableur.
@@ -64,7 +64,7 @@ function syncParamsUI() {
   for (const b of $("#t-seg").children) b.setAttribute("aria-pressed", String(b.dataset.t === typeEtude()));
   $("#p-pente_batis").checked = params.pente_batis !== false; document.body.classList.toggle("pente", !!params.pente);
   for (const b of $("#prog-seg").children) b.setAttribute("aria-pressed", String(b.dataset.g === params.programme));
-  $("#p-silo_rives").checked = !!params.silo_rives; $("#p-ombrieres").checked = !!params.ombrieres;
+  $("#p-silo_rives").checked = !!params.silo_rives; $("#p-silo_inverse").checked = !!params.silo_inverse; $("#p-ombrieres").checked = !!params.ombrieres;
   $("#p-silo_controle").checked = !!params.silo_controle; $("#voies-field").hidden = !params.silo_controle;
   $("#sy-sel").value = params.silo_systeme;
   for (const b of $("#d-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.d === params.silo_densite)); b.disabled = !!SYSTEMES[params.silo_systeme].densite && b.dataset.d !== SYSTEMES[params.silo_systeme].densite; }
@@ -94,6 +94,11 @@ $("#t-seg").addEventListener("click", (ev) => {
 });
 $("#p-ombrieres").addEventListener("change", (ev) => { params.ombrieres = ev.target.checked; solve(false); commit(); });
 $("#p-silo_rives").addEventListener("change", (ev) => { params.silo_rives = ev.target.checked; lastAngle = null; solve(false); commit(); });
+$("#p-silo_inverse").addEventListener("change", (ev) => {
+  params.silo_inverse = ev.target.checked;
+  if ((site.rampes || []).some(Boolean)) { site.rampes = null; toast("Rampes replacées automatiquement"); }
+  solve(false); commit();
+});
 $("#p-silo_controle").addEventListener("change", (ev) => { params.silo_controle = ev.target.checked; syncParamsUI(); solve(false); commit(); });
 $("#p-silo_ventile").addEventListener("change", (ev) => { params.silo_ventile = ev.target.checked; lastAngle = null; solve(false); commit(); });
 // Choisir un système applique ses valeurs par défaut (poteau, largeur de place, portée imposée).

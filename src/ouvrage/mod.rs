@@ -59,6 +59,10 @@ pub struct Ouvrage {
     pub pente_rampe: f64,
     /// Largeur des rampes droites à sens unique (m) : 3,00 m au moins (NF P 91-100, § 3.3).
     pub largeur_rampe: f64,
+    /// Largeur de la voie des tours hélicoïdales (m) : 4,00 m au moins (NF P 91-100, § 3.3).
+    pub voie_helice: f64,
+    /// Montée et descente échangent leurs bouts (demi-tour du plateau).
+    pub inverse: bool,
     /// Parc largement ventilé (PS 3) : distances aux escaliers de 50 et 30 m au lieu de 40 et 25.
     pub largement_ventile: bool,
     /// Rampes placées à la main : centre voulu de la montée puis de la descente (points du site),
@@ -72,6 +76,8 @@ pub struct Ouvrage {
     pub ascenseurs_demi: noyaux::AscenseursDemi,
     /// Ascenseurs hors demi-niveaux : 1 ou 2, côte à côte.
     pub ascenseurs: u32,
+    /// Largeur des volées d'escalier (m) : 0,90 m au moins (PS 13, § 3).
+    pub volee: f64,
     /// Escaliers et ascenseurs placés à la main (coordonnées du site) ; absents = placement
     /// automatique.
     pub noyaux: Option<Vec<NoyauIn>>,
@@ -98,12 +104,15 @@ impl Default for Ouvrage {
             implantation: Implantation::Auto,
             pente_rampe: 0.18,
             largeur_rampe: neufert::RAMPE_SENS_UNIQUE.v,
+            voie_helice: nf::VOIE_COURBE_SENS_UNIQUE.v,
+            inverse: false,
             largement_ventile: true,
             rampes: None,
             controle: false,
             voies_controle: 3,
             ascenseurs_demi: noyaux::AscenseursDemi::Deux,
             ascenseurs: 1,
+            volee: 0.9,
             noyaux: None,
             cote: 0.0,
             nom: "Parc de stationnement".into(),
@@ -175,6 +184,7 @@ impl Ouvrage {
             retrait: self.retrait.max(0.0),
             rampe: (self.niveaux > 1).then(|| self.longueur_rampe()),
             rampe_largeur: self.largeur_rampe.clamp(nf::VOIE_DROITE_SENS_UNIQUE.v, 5.0),
+            voie_helice: self.voie_helice.clamp(nf::VOIE_COURBE_SENS_UNIQUE.v, 6.0),
             implantation: self.implantation,
             ancres: [None; 2],
             hauteur: self.hauteur_etage,
@@ -460,7 +470,7 @@ pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
         };
         e
     };
-    let e = repere_usuel(e);
+    let e = repere_usuel(e, o.inverse);
     // Rampes placées à la main : points du site ramenés dans le repère du plateau.
     let mut g = g;
     for (i, p) in o.rampes.iter().flatten().take(2).enumerate() {
@@ -482,9 +492,9 @@ pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
                 v2(d.dot(e.u), d.dot(e.v))
             };
             let s: Vec<(noyaux::Nature, V2)> = saisis.iter().map(|n| (n.nature, local(n.p))).collect();
-            noyaux::fixer(&mut plan, &g, o.largement_ventile, &s)
+            noyaux::fixer(&mut plan, &g, o.largement_ventile, &s, o.volee)
         }
-        None => noyaux::placer(&mut plan, &g, o.largement_ventile, o.ascenseurs_demi, o.ascenseurs),
+        None => noyaux::placer(&mut plan, &g, o.largement_ventile, o.ascenseurs_demi, o.ascenseurs, o.volee),
     });
     let acces = acces_local(site, &e, plan_milieu(&plan));
     let usages = adaptees::placer(&mut plan, &site.params, o.niveaux.max(1) as usize, acces);
@@ -500,18 +510,18 @@ pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
     out
 }
 
-/// Oriente le repère pour la lecture du plan : files numérotées de gauche à droite (ou de bas en
-/// haut pour des allées verticales), files lettrées de bas en haut (ou de gauche à droite). La dalle
-/// garde son centre ; le repère peut devenir indirect, sans effet sur la géométrie.
-fn repere_usuel(e: Emprise) -> Emprise {
+/// Oriente le repère pour la lecture du plan : files numérotées de gauche à droite, depuis le bout
+/// de la montée, et lettrées de bas en haut ; `inverse` lui fait faire un demi-tour. La dalle garde
+/// son centre ; le repère reste direct, sans quoi on roulerait à gauche.
+fn repere_usuel(e: Emprise, inverse: bool) -> Emprise {
     let centre = e.o + e.u * (e.longueur / 2.0) + e.v * (e.largeur / 2.0);
     let u = if e.u.x < -1e-9 || (e.u.x.abs() <= 1e-9 && e.u.y < 0.0) {
         -e.u
     } else {
         e.u
     };
-    let l = u.left();
-    let v = if l.x + l.y >= -1e-9 { l } else { -l };
+    let u = if inverse { -u } else { u };
+    let v = u.left();
     Emprise {
         o: centre - u * (e.longueur / 2.0) - v * (e.largeur / 2.0),
         u,
@@ -722,6 +732,9 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
         }
         if !ev.portes_genees.is_empty() {
             out.warnings.push(format!("Noyaux : porte dans l'épure de giration d'une rampe ({})", ev.portes_genees.iter().map(|c| c.trim_start_matches("NY/")).collect::<Vec<_>>().join(", ")));
+        }
+        if ev.etroites > 0 {
+            out.warnings.push(format!("Escaliers : {} dans une seule place, faute de voisine libre pour des volées de {} m", ev.etroites, fr2(o.volee)));
         }
         if plan.noyaux.iter().any(|n| n.liaison) {
             out.warnings.push("Demi-niveaux : un seul ascenseur, places PMR sur son demi-plateau ; escalier de liaison vers l'autre".into());

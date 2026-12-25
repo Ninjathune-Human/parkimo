@@ -54,6 +54,8 @@ pub struct Evacuation {
     pub manuel: bool,
     /// Noyaux dont la porte donne dans l'épure de giration d'une rampe (placés à la main).
     pub portes_genees: Vec<String>,
+    /// Escaliers restés dans une seule place, faute de voisine libre pour des volées larges.
+    pub etroites: usize,
 }
 
 /// Nature d'un noyau saisi à la main.
@@ -231,6 +233,38 @@ fn porte_libre(plan: &Plan, q: &[V2; 4]) -> bool {
     !seuil(q).iter().any(|&p| plan.girations.iter().any(|gi| dans(&gi.contour, p)))
 }
 
+/// Voiles d'une cage d'escalier, un de chaque côté (m).
+const VOILE: f64 = 0.20;
+
+/// Une cage à deux volées de cette largeur ne tient pas dans une place : elle en prend deux.
+pub fn large(g: &Gabarit, volee: f64) -> bool {
+    2.0 * volee + 2.0 * VOILE > g.w + 1e-9
+}
+
+/// Place qui double la cage de la place `i` : voisine dans la même rangée, porte dégagée, sans
+/// poteau entre les deux si possible ; et l'emprise des deux réunies.
+fn double(plan: &Plan, i: usize, prises: &[usize], pres: V2) -> Option<(usize, [V2; 4])> {
+    let a = plan.places[i].q;
+    let meme = |p: V2, q: V2| (p - q).len() < 1e-6;
+    (0..plan.places.len())
+        .filter(|j| !prises.contains(j) && *j != i)
+        .filter_map(|j| {
+            let b = plan.places[j].q;
+            let (q, bord) = if meme(a[1], b[0]) && meme(a[2], b[3]) {
+                ([a[0], b[1], b[2], a[3]], [a[1], a[2]])
+            } else if meme(a[0], b[1]) && meme(a[3], b[2]) {
+                ([b[0], a[1], a[2], b[3]], [a[0], a[3]])
+            } else {
+                return None;
+            };
+            let u = (bord[1] - bord[0]).norm();
+            let poteau = plan.poteaux.iter().any(|po| { let d = po.c - bord[0]; d.cross(u).abs() < 0.10 && d.dot(u) > -0.5 && d.dot(u) < (bord[1] - bord[0]).len() + 0.5 });
+            porte_libre(plan, &q).then_some((j, q, (poteau, ((b[0] + b[2]) * 0.5 - pres).len())))
+        })
+        .min_by(|x, y| x.2 .0.cmp(&y.2 .0).then(x.2 .1.total_cmp(&y.2 .1)))
+        .map(|(j, q, _)| (j, q))
+}
+
 fn bornes(q: &[V2; 4]) -> (V2, V2) {
     q.iter().fold((v2(f64::MAX, f64::MAX), v2(f64::MIN, f64::MIN)), |(lo, hi), p| {
         (v2(lo.x.min(p.x), lo.y.min(p.y)), v2(hi.x.max(p.x), hi.y.max(p.y)))
@@ -360,7 +394,7 @@ pub fn limites(largement_ventile: bool) -> (f64, f64) {
 
 /// Place les escaliers et l'ascenseur dans les rangées du plateau (de préférence en façade), retire
 /// les places qu'ils occupent et rend le bilan d'évacuation.
-pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: AscenseursDemi, ascenseurs: u32) -> Evacuation {
+pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: AscenseursDemi, ascenseurs: u32, volee: f64) -> Evacuation {
     let lim = limites(largement_ventile);
     let r = reseau(plan);
     let (w, l) = (plan.largeur(), plan.longueur());
@@ -593,6 +627,19 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
             }
         }
     }
+    // Volées larges : chaque cage prend une seconde place, une fois les ascenseurs posés.
+    let mut etroites = 0;
+    if large(g, volee) {
+        for (k, &c) in set.iter().enumerate() {
+            match double(plan, cands[c].0, &retirees, centre(&plan.places[cands[c].0].q)) {
+                Some((j, q)) => {
+                    noyaux[k].q = q;
+                    retirees.push(j);
+                }
+                None => etroites += 1,
+            }
+        }
+    }
     let (hors, _, dmax, _) = bilan(&set, &retirees);
     let mut i = 0;
     plan.places.retain(|_| {
@@ -600,14 +647,14 @@ pub fn placer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, demi: Ascen
         !retirees.contains(&(i - 1))
     });
     plan.noyaux = noyaux;
-    Evacuation { limites: lim, distance_max: dmax, hors, manuel: false, portes_genees: Vec::new() }
+    Evacuation { limites: lim, distance_max: dmax, hors, manuel: false, portes_genees: Vec::new(), etroites }
 }
 
 /// Noyaux placés à la main : chaque point (repère du plateau) est recalé sur la place présente à
 /// tous les niveaux la plus proche (deux places dos à dos de part et d'autre du joint pour un
 /// escalier de liaison, en demi-niveaux seulement) ; les places prises sont retirées et le bilan
 /// d'évacuation est refait avec ces escaliers.
-pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(Nature, V2)]) -> Evacuation {
+pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(Nature, V2)], volee: f64) -> Evacuation {
     let lim = limites(largement_ventile);
     let r = reseau(plan);
     let centre = |q: &[V2; 4]| (q[0] + q[2]) * 0.5;
@@ -616,6 +663,7 @@ pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(N
     let mut retirees: Vec<usize> = Vec::new();
     // (nature, cadre, porte sur le réseau, place)
     let mut pris: Vec<(Nature, [V2; 4], Option<Pos>)> = Vec::new();
+    let mut simples: Vec<(usize, usize, V2)> = Vec::new();
     for &(nature, p) in saisis {
         let loin = |i: usize| (centre(&plan.places[i].q) - p).len();
         if nature == Nature::Liaison {
@@ -647,6 +695,22 @@ pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(N
         if let Some(i) = (0..plan.places.len()).filter(|i| !retirees.contains(i)).min_by(|&a, &b| loin(a).total_cmp(&loin(b))) {
             pris.push((nature, plan.places[i].q, devant(&r, &plan.places[i], g.allee)));
             retirees.push(i);
+            simples.push((pris.len() - 1, i, p));
+        }
+    }
+    let mut etroites = 0;
+    if large(g, volee) {
+        for (k, i, p) in simples {
+            if pris[k].0 != Nature::Escalier {
+                continue;
+            }
+            match double(plan, i, &retirees, p) {
+                Some((j, q)) => {
+                    pris[k].1 = q;
+                    retirees.push(j);
+                }
+                None => etroites += 1,
+            }
         }
     }
     // Numérotation le long du plateau, par nature.
@@ -686,7 +750,7 @@ pub fn fixer(plan: &mut Plan, g: &Gabarit, largement_ventile: bool, saisis: &[(N
         !retirees.contains(&(i - 1))
     });
     plan.noyaux = noyaux;
-    Evacuation { limites: lim, distance_max: dmax, hors, manuel: true, portes_genees: genees }
+    Evacuation { limites: lim, distance_max: dmax, hors, manuel: true, portes_genees: genees, etroites }
 }
 
 #[cfg(test)]
@@ -708,6 +772,7 @@ mod tests {
             retrait: 0.65,
             rampe: Some(18.36),
             rampe_largeur: 3.25,
+            voie_helice: 4.0,
             implantation: Implantation::Rangee,
             ancres: [None; 2],
             hauteur: 2.9,
@@ -783,7 +848,7 @@ mod tests {
                 let g = Gabarit { implantation: imp, ..gab() };
                 let mut p = construire(&g, larg, l).unwrap();
                 let avant: Vec<[V2; 4]> = p.places.iter().map(|pl| pl.q).collect();
-                let ev = placer(&mut p, &g, pslv, AscenseursDemi::Deux, 1);
+                let ev = placer(&mut p, &g, pslv, AscenseursDemi::Deux, 1, 0.9);
                 let cas = format!("{larg}×{l} {imp:?} PSLV {pslv}");
                 assert_eq!(ev.hors, 0, "{cas}");
                 assert!(ev.distance_max <= ev.limites.0 + 1e-9, "{cas}");
@@ -815,7 +880,7 @@ mod tests {
         // Deux ascenseurs, un par demi-plateau.
         let mut p = construire(&g, 33.0, 100.0).unwrap();
         let avant = p.places.len();
-        assert_eq!(placer(&mut p, &g, false, AscenseursDemi::Deux, 1).hors, 0);
+        assert_eq!(placer(&mut p, &g, false, AscenseursDemi::Deux, 1, 0.9).hors, 0);
         let asc: Vec<&Noyau> = p.noyaux.iter().filter(|n| n.ascenseur).collect();
         assert_eq!(asc.len(), 2);
         assert!(moitie(&p, asc[0]).is_some() && moitie(&p, asc[0]) != moitie(&p, asc[1]));
@@ -828,7 +893,7 @@ mod tests {
         // Un ascenseur et un escalier de liaison : deux places dos à dos et le joint, 5 + 0,50 + 5
         // = 10,50 de l'allée basse (bord à 0,20 + 5 + 6 = 11,20) à l'allée haute (16,70 + 5 = 21,70).
         let mut p = construire(&g, 33.0, 100.0).unwrap();
-        assert_eq!(placer(&mut p, &g, false, AscenseursDemi::Liaison, 1).hors, 0);
+        assert_eq!(placer(&mut p, &g, false, AscenseursDemi::Liaison, 1, 0.9).hors, 0);
         assert_eq!(p.noyaux.iter().filter(|n| n.ascenseur).count(), 1);
         let l: Vec<&Noyau> = p.noyaux.iter().filter(|n| n.liaison).collect();
         assert_eq!(l.len(), 1);
@@ -842,7 +907,7 @@ mod tests {
         // Hors demi-niveaux, le choix est sans effet.
         let g = gab();
         let mut p = construire(&g, 32.4, 60.0).unwrap();
-        placer(&mut p, &g, false, AscenseursDemi::Liaison, 1);
+        placer(&mut p, &g, false, AscenseursDemi::Liaison, 1, 0.9);
         assert!(p.noyaux.iter().filter(|n| n.ascenseur).count() == 1 && !p.noyaux.iter().any(|n| n.liaison));
     }
 
@@ -862,7 +927,7 @@ mod tests {
         let g = gab();
         let mut p = construire(&g, 32.4, 60.0).unwrap();
         let n0 = p.places.len();
-        let ev = fixer(&mut p, &g, false, &[(Nature::Ascenseur, v2(15.0, 3.0)), (Nature::Escalier, v2(12.0, 3.0))]);
+        let ev = fixer(&mut p, &g, false, &[(Nature::Ascenseur, v2(15.0, 3.0)), (Nature::Escalier, v2(12.0, 3.0))], 0.9);
         assert!(ev.manuel && ev.portes_genees.is_empty());
         assert_eq!(p.places.len(), n0 - 2);
         let e1 = p.noyaux.iter().find(|n| n.cle == "NY/E1").unwrap();
@@ -872,13 +937,13 @@ mod tests {
         assert!(p.noyaux.iter().any(|n| n.cle == "NY/A1" && n.ascenseur));
         assert!((ev.distance_max - 71.0).abs() < 1e-9, "{}", ev.distance_max);
         let mut p = construire(&g, 32.4, 60.0).unwrap();
-        let ev = fixer(&mut p, &g, false, &[(Nature::Escalier, v2(2.7, 2.45)), (Nature::Escalier, v2(57.2, 29.95))]);
+        let ev = fixer(&mut p, &g, false, &[(Nature::Escalier, v2(2.7, 2.45)), (Nature::Escalier, v2(57.2, 29.95))], 0.9);
         assert!((ev.distance_max - 35.0).abs() < 1e-9, "{}", ev.distance_max);
         assert_eq!(ev.hors, 14);
         assert_eq!(p.noyaux.iter().map(|n| n.cle.as_str()).collect::<Vec<_>>(), ["NY/E1", "NY/E2"]);
         // Escalier de liaison hors demi-niveaux : ignoré.
         let mut p = construire(&g, 32.4, 60.0).unwrap();
-        fixer(&mut p, &g, false, &[(Nature::Liaison, v2(30.0, 16.0))]);
+        fixer(&mut p, &g, false, &[(Nature::Liaison, v2(30.0, 16.0))], 0.9);
         assert!(p.noyaux.is_empty() && p.places.len() == n0);
     }
 }
