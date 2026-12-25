@@ -55,6 +55,8 @@ pub enum Matiere {
     Terre,
     Mur,
     Rampe,
+    Voile,
+    Ventelle,
 }
 
 /// Prisme droit : emprise (contour extérieur, puis vides) entre deux cotes.
@@ -347,6 +349,47 @@ fn ombrieres(s: &mut Scene, lay: &Layout) {
     }
 }
 
+/// Ventelles : pas des lames, et leur place devant la rive (m).
+const VENTELLE: (f64, f64, f64) = (0.30, 0.03, 0.08);
+/// Mur percé : largeur visée d'une baie avec son trumeau, part de la baie, linteau (m).
+const BAIE: (f64, f64, f64) = (4.0, 0.80, 0.15);
+
+/// Façade d'un niveau entre deux cotes, sur l'emprise `q` (nu extérieur de `q[0]` à `q[1]`) : lames ou mur.
+fn paroi(s: &mut Scene, x: &crate::ouvrage::EnveloppeOut, q: &[P2; 4], (z0, z1): (f64, f64), k: u32) {
+    let p = q.map(|p| v2(p[0], p[1]));
+    let (l, u, n) = ((p[1] - p[0]).len(), (p[1] - p[0]).norm(), (p[0] - p[3]).norm());
+    let bande = |t0: f64, t1: f64, d0: f64, d1: f64| [(t0, d0), (t1, d0), (t1, d1), (t0, d1)].map(|(t, d)| { let c = p[0] + u * t + n * d; [r3(c.x), r3(c.y)] });
+    let e = (p[0] - p[3]).len();
+    match x.parement.as_str() {
+        "ventelles" => {
+            let lame = VENTELLE.0 * (1.0 - x.vide);
+            let q = bande(0.0, l, VENTELLE.1, VENTELLE.2);
+            for i in 0..((z1 - z0) / VENTELLE.0).floor() as usize {
+                let z = z0 + (i as f64 + 0.5) * VENTELLE.0;
+                s.prisme(&q, Matiere::Ventelle, r3(z - lame / 2.0), r3(z + lame / 2.0), k, "");
+            }
+        }
+        "maconnerie" => {
+            let mur = bande(0.0, l, -e, 0.0);
+            let h = x.vide * (z1 - z0) / BAIE.1;
+            if h < 0.05 {
+                return s.prisme(&mur, Matiere::Mur, z0, z1, k, "");
+            }
+            let haut = z1 - BAIE.2;
+            let bas = (haut - h).max(z0 + 0.05);
+            s.prisme(&mur, Matiere::Mur, z0, r3(bas), k, "");
+            s.prisme(&mur, Matiere::Mur, r3(haut), z1, k, "");
+            let m = (l / BAIE.0).round().max(1.0) as usize;
+            let (pas, demi) = (l / m as f64, l / m as f64 * (1.0 - BAIE.1) / 2.0);
+            for i in 0..=m {
+                let c = i as f64 * pas;
+                s.prisme(&bande((c - demi).max(0.0), (c + demi).min(l), -e, 0.0), Matiere::Mur, r3(bas), r3(haut), k, "");
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Parc en ouvrage : les niveaux empilés. Chaque niveau reprend le plateau courant, le rez et le
 /// dernier niveau avec leurs places en plus ; le dernier est à ciel ouvert. Demi-niveaux et plateaux inclinés sont montrés en niveaux plans.
 fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
@@ -354,6 +397,8 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
     let dalle = MultiPolygon::new(vec![poly(&o.dalle)]);
     let tremies = reunion(o.rampes.iter().map(|r| r.contour.clone()));
     let cote = |k: u32| if k == 0 { ENROBE } else { r3(k as f64 * h) };
+    let ferme = o.enveloppe.as_ref().is_some_and(|x| x.parement != "ouverte");
+    let voiles = reunion(o.enveloppe.iter().flat_map(|x| x.voiles.iter().map(|q| q.to_vec())));
     for k in 0..niv {
         let z = k as f64 * h;
         s.niveaux.push(Niveau { z: r3(z), nom: if k == 0 { "RDC".into() } else { format!("R+{k}") } });
@@ -361,7 +406,13 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
             s.prismes(&dalle, Matiere::Dalle, -0.20, ENROBE, 0);
         } else {
             s.prismes(&dalle.difference(&tremies), Matiere::Dalle, r3(z - ep), r3(z), k);
-            s.prismes(&dalle.difference(&region::erode(&dalle, 0.15)), Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);
+            // Une façade pleine ou à ventelles tient lieu de garde-corps, sauf au dernier niveau.
+            let dernier = k + 1 == niv;
+            if dernier || !ferme {
+                let rive = dalle.difference(&region::erode(&dalle, 0.15));
+                let rive = if dernier { rive } else { rive.difference(&voiles) };
+                s.prismes(&rive, Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);
+            }
         }
         // Au rez, sans les places prises par le contrôle d'accès.
         s.places.extend(lay.stalls.iter().enumerate().filter(|(i, _)| k > 0 || !o.places_rdc_retirees.contains(i)).map(|(_, st)| Place { q: st.q, z: [cote(k); 4], k: st.k, borne: st.e, niveau: k }));
@@ -387,6 +438,14 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
         }
         for (q, cle) in o.poutres.iter().zip(&o.poutres_cles) {
             s.prisme(q, Matiere::Poutre, r3(sous - o.plancher.retombee.max(0.05)), sous, k, cle);
+        }
+        if let Some(x) = &o.enveloppe {
+            for (q, cle) in x.voiles.iter().zip(&x.voiles_cles) {
+                s.prisme(q, Matiere::Voile, cote(k), sous, k, cle);
+            }
+            for q in if k == 0 { &x.parois_rdc } else { &x.parois } {
+                paroi(s, x, q, (cote(k), sous), k);
+            }
         }
         for r in &o.rampes {
             if r.axe.len() < 2 {

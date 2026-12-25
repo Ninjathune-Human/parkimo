@@ -226,6 +226,7 @@ function draw() {
     }
     if (layout.ouvrage && VIS.noyaux) drawNoyaux(layout.ouvrage.noyaux);
     if (layout.ouvrage && VIS.structure) drawStructure(layout.ouvrage);
+    if (layout.ouvrage && layout.ouvrage.enveloppe && VIS.facades) drawFacades(layout.ouvrage.enveloppe);
     if (layout.ouvrage && VIS.rampes && VIS.girations) drawGirations(nivGirations());
     // Calque Sens de circulation : flèches peintes sur la chaussée
     if (VIS.sens && view.s > 1.0 && layout.circulation && layout.circulation.arrows.length) {
@@ -505,7 +506,14 @@ function drawStructure(o) {
       ctx.fillStyle = C.accent; ctx.fillText(a.nom, c[0], c[1] + 0.5);
     }
   }
-  ctx.fillStyle = C.building; ctx.beginPath(); for (const q of o.poteaux) pathPoly(q); ctx.fill();
+  ctx.fillStyle = C.building; ctx.beginPath(); for (const q of [...o.poteaux, ...(o.enveloppe ? o.enveloppe.voiles : [])]) pathPoly(q); ctx.fill();
+}
+// Façades du niveau montré : mur plein, ou lames en trait double.
+function drawFacades(e) {
+  if (e.parement === "ouverte") return;
+  ctx.beginPath(); for (const q of nivActif() === "rdc" ? e.parois_rdc : e.parois) pathPoly(q);
+  if (e.parement === "maconnerie") { ctx.save(); ctx.globalAlpha = 0.55; ctx.fillStyle = C.building; ctx.fill(); ctx.restore(); }
+  ctx.strokeStyle = C.building; ctx.lineWidth = 1; ctx.stroke();
 }
 
 // Point d'étiquette : centre de l'emprise, ou de la plus longue aile pour un L.

@@ -94,7 +94,8 @@ pub const PD_EPAISSEURS: [f64; 2] = [0.22, 0.35];
 
 /// Sens des poutres : en travers des allées (sur les files transversales 1, 2, 3…) ou le long des
 /// allées (sur les files longitudinales A, B, C…). Elles vont de poteau à poteau.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Sens {
     Travers,
     Long,
@@ -148,12 +149,16 @@ fn m(x: f64) -> String {
     format!("{x:.2}").replace('.', ",")
 }
 
-/// Plancher de `s` pour la densité `d`. `portee` : plus grand entraxe des files en travers des allées ;
+/// Plancher de `s` pour la densité `d`, poutres dans le sens `sens` s'il est imposé. `portee` : plus grand entraxe des files en travers des allées ;
 /// `travee_rangees` : plus grand entraxe des files le long des rangées ; `travee_bouts` : plus grand
 /// entraxe dans les zones d'extrémité (places de pignon et allée transversale).
-pub fn plancher(s: Systeme, d: Densite, portee: f64, travee_rangees: f64, travee_bouts: f64) -> Plancher {
+pub fn plancher(s: Systeme, d: Densite, sens: Option<Sens>, portee: f64, travee_rangees: f64, travee_bouts: f64) -> Plancher {
     let mut alertes = Vec::new();
     let travee = travee_rangees.max(travee_bouts);
+    // Sens usuel : poutres préfabriquées le long des allées, poutres coulées en travers. L'autre sens
+    // échange la portée de la poutre et celle de la dalle.
+    let sens = sens.unwrap_or(if s == Systeme::Prefa { Sens::Long } else { Sens::Travers });
+    let (portee_poutre, portee_dalle) = if sens == Sens::Travers { (portee, travee) } else { (travee, portee) };
     match s {
         Systeme::Mixte => {
             if d != Densite::Longue {
@@ -201,29 +206,29 @@ pub fn plancher(s: Systeme, d: Densite, portee: f64, travee_rangees: f64, travee
             let (r, e, _) = DAP
                 .iter()
                 .copied()
-                .find(|&(_, _, l)| l / DAP_COURANTE >= portee - 1e-9)
+                .find(|&(_, _, l)| l / DAP_COURANTE >= portee_dalle - 1e-9)
                 .unwrap_or_else(|| {
                     let der = DAP[DAP.len() - 1];
-                    if der.2 >= portee - 1e-9 {
+                    if der.2 >= portee_dalle - 1e-9 {
                         alertes.push(format!(
                             "Dalles alvéolées : portée de {} m au-delà de la portée courante ({} m), à valider avec le fabricant",
-                            m(portee),
+                            m(portee_dalle),
                             m(der.2 / DAP_COURANTE)
                         ));
                     } else {
                         alertes.push(format!(
                             "Dalles alvéolées : portée de {} m au-delà de la gamme ({} m)",
-                            m(portee),
+                            m(portee_dalle),
                             m(der.2)
                         ));
                     }
                     der
                 });
             let ep = e * 100.0;
-            if travee > POUTRE_PREFA_PORTEE + 1e-9 {
+            if portee_poutre > POUTRE_PREFA_PORTEE + 1e-9 {
                 alertes.push(format!(
                     "Poutres précontraintes : portée de {} m au-delà des 10 m de la gamme à faible retombée",
-                    m(travee)
+                    m(portee_poutre)
                 ));
             }
             Plancher {
@@ -236,7 +241,7 @@ pub fn plancher(s: Systeme, d: Densite, portee: f64, travee_rangees: f64, travee
                 retombee: POUTRE_PREFA_RETOMBEE,
                 source: SOURCE_DAP,
                 ossature: Some(Ossature {
-                    sens: Sens::Long,
+                    sens,
                     solive: false,
                     b: POUTRE_PREFA_LARGEUR,
                     h: POUTRE_PREFA_HAUTEUR,
@@ -262,22 +267,23 @@ pub fn plancher(s: Systeme, d: Densite, portee: f64, travee_rangees: f64, travee
                 }
             }
             Densite::Moyenne => {
-                let h = cm_sup(portee / BA_POUTRE);
+                let h = cm_sup(portee_poutre / BA_POUTRE);
                 let b = cm_sup(BA_LARGEUR * h);
-                let e = cm_sup(travee / BA_DALLE);
+                let e = cm_sup(portee_dalle / BA_DALLE);
                 Plancher {
                     code: format!("BA_P{:.0}_D{:.0}", h * 100.0, e * 100.0),
                     court: format!("Poutres {:.0} + dalle {:.0}", h * 100.0, e * 100.0),
                     libelle: format!(
-                        "Poutres BA de {:.0} cm en travers (L/15) et dalle pleine de {:.0} cm (L/30)",
+                        "Poutres BA de {:.0} cm {} (L/15) et dalle pleine de {:.0} cm (L/30)",
                         h * 100.0,
+                        if sens == Sens::Travers { "en travers" } else { "le long des allées" },
                         e * 100.0
                     ),
                     epaisseur: e,
                     retombee: (h - e).max(0.0),
                     source: "BAEL 91 : poutres L/15 à L/10, largeur 0,4 h à 0,7 h ; dalle sur deux appuis L/30 à L/35",
                     ossature: Some(Ossature {
-                        sens: Sens::Travers,
+                        sens,
                         solive: false,
                         b,
                         h,
@@ -317,46 +323,58 @@ mod tests {
     }
 
     #[test]
+    fn poutres_dans_l_autre_sens() {
+        // Coulé, moyenne, poutres le long : 7,50 / 15 = 0,50 ; dalle 11,65 / 30 = 0,388 → 0,39.
+        let p = plancher(Systeme::Coule, Densite::Moyenne, Some(Sens::Long), 11.65, 7.5, 6.95);
+        assert_eq!((p.code.as_str(), p.ossature.as_ref().unwrap().sens), ("BA_P50_D39", Sens::Long));
+        // Préfabriqué, courte, poutres en travers de 8,10 m ≤ 10 ; dalle 7,20 × 1,4 = 10,08 ≤ 11,5 → NVS20.
+        let p = plancher(Systeme::Prefa, Densite::Courte, Some(Sens::Travers), 8.1, 7.2, 2.4);
+        assert!(p.code == "DAP_NVS20+5" && p.alertes.is_empty() && p.ossature.unwrap().sens == Sens::Travers);
+        // En moyenne, la poutre de 11,65 m sort de la gamme.
+        assert!(plancher(Systeme::Prefa, Densite::Moyenne, Some(Sens::Travers), 11.65, 7.2, 2.4).alertes[0].contains("10 m"));
+    }
+
+    #[test]
     fn planchers_a_la_main() {
         // Plateau de deux modules, places de 2,50 m, travée de 3 places (7,50 m) ; portées en
         // travers : longue 15,70, moyenne 11,65, courte 8,10 (voir plateau::densites_a_la_main).
         // Acier-béton, solives tous les 2,50 m : 14 + IPE 400 → étage ≥ max(2,34 ; 2,00 + 0,54) = 2,54.
-        let p = plancher(Systeme::Mixte, Densite::Longue, 15.7, 2.5, 2.5);
+        let p = plancher(Systeme::Mixte, Densite::Longue, None, 15.7, 2.5, 2.5);
         assert!(eq(p.epaisseur, 0.14) && eq(p.retombee, 0.40) && eq(p.hauteur_min(), 2.54) && p.alertes.is_empty());
         // Tous les 5,00 m : IPE 550 (550 × 210) → étage ≥ 2,00 + 0,14 + 0,55 = 2,69 ; extrémités à
         // 6,95 m : bac à étayer.
-        let p = plancher(Systeme::Mixte, Densite::Longue, 15.7, 5.0, 6.95);
+        let p = plancher(Systeme::Mixte, Densite::Longue, None, 15.7, 5.0, 6.95);
         let o = p.ossature.as_ref().unwrap();
         assert!(o.profil == "IPE550" && o.sens == Sens::Travers && eq(o.b, 0.21) && eq(p.hauteur_min(), 2.69));
         assert!(p.alertes.len() == 1 && p.alertes[0].contains("étayer"));
         // 7,50 m : hors guide.
-        assert!(plancher(Systeme::Mixte, Densite::Longue, 15.7, 7.5, 2.5).alertes[0].contains("au-delà"));
-        assert!(!plancher(Systeme::Mixte, Densite::Courte, 8.1, 2.5, 2.5).alertes.is_empty());
+        assert!(plancher(Systeme::Mixte, Densite::Longue, None, 15.7, 7.5, 2.5).alertes[0].contains("au-delà"));
+        assert!(!plancher(Systeme::Mixte, Densite::Courte, None, 8.1, 2.5, 2.5).alertes.is_empty());
         // Préfabriqué, courte : 8,10 × 1,4 = 11,34 ≤ 11,5 → NVS20 + 5 = 0,25 ; étage ≥ max(2,45 ; 2,40).
-        let p = plancher(Systeme::Prefa, Densite::Courte, 8.1, 7.2, 2.4);
+        let p = plancher(Systeme::Prefa, Densite::Courte, None, 8.1, 7.2, 2.4);
         assert_eq!(p.code, "DAP_NVS20+5");
         assert!(eq(p.epaisseur, 0.25) && eq(p.hauteur_min(), 2.45) && p.alertes.is_empty());
         let o = p.ossature.as_ref().unwrap();
         assert!(o.sens == Sens::Long && eq(o.b, 1.10) && eq(o.h, 0.45));
         // Préfabriqué, moyenne : 11,65 × 1,4 = 16,31 ≤ 17 → NSC27 + 5 = 0,32 ; étage ≥ 2,52.
-        let p = plancher(Systeme::Prefa, Densite::Moyenne, 11.65, 7.2, 2.4);
+        let p = plancher(Systeme::Prefa, Densite::Moyenne, None, 11.65, 7.2, 2.4);
         assert_eq!(p.code, "DAP_NSC27+5");
         assert!(eq(p.hauteur_min(), 2.52));
         // Préfabriqué, longue : 15,70 × 1,4 = 21,98 > 19 → NSC40 + 5, à valider (19 ≥ 15,70).
-        let p = plancher(Systeme::Prefa, Densite::Longue, 15.7, 7.2, 2.4);
+        let p = plancher(Systeme::Prefa, Densite::Longue, None, 15.7, 7.2, 2.4);
         assert_eq!(p.code, "DAP_NSC40+5");
         assert!(eq(p.epaisseur, 0.45) && p.alertes.len() == 1);
         // Coulé, longue : post-contrainte 40 cm, étage ≥ 2,60, sans poutre.
-        let p = plancher(Systeme::Coule, Densite::Longue, 15.7, 7.5, 6.95);
+        let p = plancher(Systeme::Coule, Densite::Longue, None, 15.7, 7.5, 6.95);
         assert!(eq(p.hauteur_min(), 2.60) && p.alertes.is_empty() && p.ossature.is_none());
         // Coulé, moyenne : poutres 11,65 / 15 = 0,777 → 0,78, largeur 0,4 × 0,78 = 0,312 → 0,32 ;
         // dalle 7,50 / 30 = 0,25 ; étage ≥ 2,78.
-        let p = plancher(Systeme::Coule, Densite::Moyenne, 11.65, 7.5, 6.95);
+        let p = plancher(Systeme::Coule, Densite::Moyenne, None, 11.65, 7.5, 6.95);
         assert_eq!(p.code, "BA_P78_D25");
         assert!(eq(p.epaisseur, 0.25) && eq(p.retombee, 0.53) && eq(p.hauteur_min(), 2.78));
         assert_eq!(p.ossature.as_ref().unwrap().profil, "BA_32x78");
         // Coulé, courte : 8,10 → 0,22 + 0,1 / 4 × 0,13 = 0,2233 → 0,23 ; étage ≥ 2,43.
-        let p = plancher(Systeme::Coule, Densite::Courte, 8.1, 7.5, 6.95);
+        let p = plancher(Systeme::Coule, Densite::Courte, None, 8.1, 7.5, 6.95);
         assert_eq!(p.code, "PD23");
         assert!(eq(p.epaisseur, 0.23) && eq(p.hauteur_min(), 2.43));
     }

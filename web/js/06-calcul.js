@@ -60,6 +60,8 @@ function updateConf() {
 }
 $("#b-conf").addEventListener("click", () => (PARTIE === "conformite" ? fermerPartie() : ouvrirPartie("conformite")));
 
+// Dit largement ventilé, mais pas assez ouvert (PS 3).
+const ventileKo = (ov) => params.silo_ventile !== false && !!ov.enveloppe && !(ov.enveloppe.ouvert >= 0.5);
 const penteRampes = (ov) => fmt1(100 * Math.max(...ov.rampes.map((r) => r.pente))).replace(/,0$/, "");
 function updateStats(quick) {
   const m = layout && layout.metrics;
@@ -75,6 +77,10 @@ function updateStats(quick) {
   $("#r-dalle").hidden = !ov; $("#k-eff").textContent = ov ? "Dalle par place" : layout.pente ? "Plancher par place" : "Enrobé par place";
   // Tours hors de la dalle : longueur de la dalle seule (l'emprise les comprend).
   if (ov) $("#s-dalle").textContent = `${fmt1(ov.largeur)} × ${fmt1(Math.hypot(ov.dalle[1][0] - ov.dalle[0][0], ov.dalle[1][1] - ov.dalle[0][1]))} m, ${ov.modules}${ov.demi_module ? ",5" : ""} module${ov.modules + (ov.demi_module ? 0.5 : 0) >= 2 ? "s" : ""}`;
+  // Sens des poutres : là où le plancher en a, sauf solives d'un plancher mixte, toujours en travers.
+  const os = ov && ov.plancher.ossature; $("#po-field").hidden = !os || os.solive; if (os) for (const b of $("#po-seg").children) b.setAttribute("aria-pressed", String((b.dataset.p === "travers") === os.travers));
+  const env = ov && ov.enveloppe; $("#vo-field").hidden = $("#r-ouvert").hidden = !env;
+  if (env) $("#s-ouvert").innerHTML = env.ouvert === null ? "façades à 75 m ou plus" : `${fmtInt(100 * env.ouvert)} %${ventileKo(ov) ? '<span class="chip bad">50 % exigés</span>' : ""}`;
   $("#r-trame").hidden = !ov; if (ov) $("#s-trame").textContent = `Portée de ${fmt1(ov.portee)} m`;
   $("#r-niveaux").hidden = !ov || ov.niveaux < 2; if (ov && ov.niveaux > 1) $("#s-niveaux").textContent = ov.demi_niveaux ? `${fmtInt(ov.places_niveau)} par niveau, en deux demi-niveaux` : ov.plateaux_inclines ? `${fmtInt(ov.places_niveau)} par niveau, plateaux inclinés` : `${fmtInt(ov.places_rdc)} au rez, ${ov.niveaux > 2 ? fmtInt(ov.places_niveau) + " par étage, " : ""}${fmtInt(ov.places_dernier)} au dernier`;
   $("#r-controle").hidden = !(ov && ov.controle);

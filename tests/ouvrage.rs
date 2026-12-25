@@ -8,6 +8,8 @@ use parkimo::model::Site;
 use parkimo::ouvrage::plateau::{Densite, Implantation};
 use parkimo::ouvrage::systemes::Systeme;
 use parkimo::ouvrage::noyaux::AscenseursDemi;
+use parkimo::conformite::Statut;
+use parkimo::ouvrage::enveloppe::{Parement, Voiles};
 use parkimo::ouvrage::{bim, ifc, EmpriseIn, Ouvrage};
 use parkimo::region;
 
@@ -771,4 +773,101 @@ fn des_volees_larges_prennent_deux_places() {
             assert!(!b.stalls.iter().any(|s| quad(&s.q).shrink(0.05).overlaps(&quad(&n.q))), "{nom} : place dans une cage");
         }
     }
+}
+
+fn silo(nom: &str, o: Ouvrage) -> parkimo::model::Layout {
+    let mut s = site(nom);
+    s.ouvrage = Some(Ouvrage { actif: true, niveaux: 3, ..o });
+    parkimo::solve(&s)
+}
+
+fn constat(l: &parkimo::model::Layout, code: &str) -> parkimo::conformite::Constat {
+    l.constats.iter().find(|c| c.code == code).unwrap_or_else(|| panic!("{code} absent")).clone()
+}
+
+#[test]
+fn les_voiles_evitent_places_rampes_et_entrees() {
+    for (nom, voiles) in ["rect", "courbe", "ruisseau", "silo"].into_iter().flat_map(|n| [Voiles::Pignons, Voiles::Longs, Voiles::Tous].map(|v| (n, v))) {
+        for imp in [Implantation::Rangee, Implantation::Pignon, Implantation::Helice, Implantation::HeliceFacade] {
+            let (sans, l) = (silo(nom, Ouvrage { implantation: imp, ..Default::default() }), silo(nom, Ouvrage { implantation: imp, voiles, ..Default::default() }));
+            assert_eq!(sans.metrics.stalls, l.metrics.stalls, "{nom} : les voiles ne prennent pas de place");
+            let o = l.ouvrage.as_ref().unwrap();
+            let x = o.enveloppe.as_ref().unwrap();
+            assert!(x.voiles.len() >= if voiles == Voiles::Tous { 4 } else { 2 }, "{nom} {imp:?} {voiles:?} : {}", x.voiles.len());
+            assert_eq!(x.voiles_cles.iter().collect::<std::collections::HashSet<_>>().len(), x.voiles.len());
+            let dalle = quad(&o.dalle);
+            for q in &x.voiles {
+                let v = quad(q);
+                assert!(!l.stalls.iter().any(|s| quad(&s.q).shrink(0.02).overlaps(&v)), "{nom} {imp:?} : voile dans une place");
+                assert!(v.shrink(0.05).overlaps(&dalle));
+                // Au rez, le voile ne ferme pas une entrée : les parois et les voiles laissent un passage.
+                assert!(!x.parois_rdc.iter().any(|p| quad(p).shrink(0.05).overlaps(&v)), "{nom} : façade sur un voile");
+            }
+            let long = |l: &[[[f64; 2]; 4]]| l.iter().map(|q| cotes(q).0.max(cotes(q).1)).sum::<f64>();
+            assert!(long(&x.parois) - long(&x.parois_rdc) > 2.5, "{nom} {imp:?} : pas d'entrée au rez");
+        }
+    }
+}
+
+#[test]
+fn les_ouvertures_decident_du_parc_largement_ventile() {
+    // Façade ouverte : (2,90 − 0,40 − 1,00) / 2,50 = 60 % de vide.
+    let l = silo("ruisseau", Ouvrage::default());
+    let x = l.ouvrage.as_ref().unwrap().enveloppe.clone().unwrap();
+    assert!((x.ouvert.unwrap() - 0.60).abs() < 1e-6);
+    let c = constat(&l, "ps.ventile");
+    assert_eq!((c.statut, c.exige), (Statut::Conforme, Some(50.0)));
+    for (parement, vide, statut) in [(Parement::Ventelles, 0.6, Statut::Conforme), (Parement::Maconnerie, 0.5, Statut::Conforme), (Parement::Maconnerie, 0.3, Statut::Ecart), (Parement::Maconnerie, 0.0, Statut::Ecart)] {
+        let l = silo("ruisseau", Ouvrage { parement, vide, ..Default::default() });
+        let c = constat(&l, "ps.ventile");
+        assert_eq!(c.statut, statut, "{parement:?} {vide} : {c:?}");
+        assert!((c.mesure.unwrap() - 100.0 * vide).abs() < 0.2);
+    }
+    // Un parc que l'on ne dit pas ventilé n'est pas contrôlé là-dessus.
+    let l = silo("ruisseau", Ouvrage { parement: Parement::Maconnerie, vide: 0.0, largement_ventile: false, ..Default::default() });
+    assert!(!l.constats.iter().any(|c| c.code == "ps.ventile"));
+    // Des voiles dans les longues façades réduisent l'ouverture.
+    let l = silo("ruisseau", Ouvrage { voiles: Voiles::Tous, ..Default::default() });
+    assert!(l.ouvrage.unwrap().enveloppe.unwrap().ouvert.unwrap() < 0.60);
+}
+
+#[test]
+fn la_facade_se_dessine_avec_la_part_de_vide_demandee() {
+    for (parement, vide) in [(Parement::Ventelles, 0.6), (Parement::Maconnerie, 0.5), (Parement::Maconnerie, 0.0)] {
+        let mut s = site("ruisseau");
+        s.params.scene = true;
+        s.ouvrage = Some(Ouvrage { actif: true, niveaux: 3, parement, vide, ..Default::default() });
+        let l = parkimo::solve(&s);
+        let (o, scene) = (l.ouvrage.as_ref().unwrap(), l.scene.as_ref().unwrap());
+        let noms = [parkimo::scene::Matiere::Ventelle, parkimo::scene::Matiere::Mur];
+        // Surface pleine vue de face au premier étage, sur le premier côté long.
+        let q = &o.enveloppe.as_ref().unwrap().parois[0];
+        let (a, b) = (q[0], q[1]);
+        let lg = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let u = [(b[0] - a[0]) / lg, (b[1] - a[1]) / lg];
+        let plein: f64 = scene
+            .volumes
+            .iter()
+            .filter(|v| v.niveau == 1 && noms.contains(&v.matiere))
+            .filter_map(|v| {
+                let t: Vec<(f64, f64)> = v.anneaux[0].iter().map(|p| ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1], (p[0] - a[0]) * -u[1] + (p[1] - a[1]) * u[0])).collect();
+                if t.iter().any(|t| t.1.abs() > 0.25) { return None; }
+                let (lo, hi) = t.iter().fold((f64::MAX, f64::MIN), |m, t| (m.0.min(t.0), m.1.max(t.0)));
+                Some((hi - lo) * (v.z1 - v.z0))
+            })
+            .sum();
+        let part = 1.0 - plein / (lg * (o.hauteur_etage - o.dalle_ep));
+        assert!((part - vide).abs() < 0.08, "{parement:?} : {part:.2} de vide pour {vide}");
+        assert!(!scene.volumes.iter().any(|v| v.niveau == 1 && v.matiere == parkimo::scene::Matiere::GardeCorps));
+        assert!(scene.volumes.iter().any(|v| v.niveau == 2 && v.matiere == parkimo::scene::Matiere::GardeCorps));
+    }
+}
+
+#[test]
+fn voiles_et_facades_sortent_en_ifc_et_en_dxf() {
+    let l = silo("ruisseau", Ouvrage { voiles: Voiles::Tous, parement: Parement::Maconnerie, vide: 0.5, ..Default::default() });
+    let m = bim::modele(&l, "graine", 2.5, 5.0, 6.0).unwrap();
+    assert!(m.elements.iter().any(|e| e.classe == "IfcWall" && e.predefini == "SHEAR") && m.elements.iter().any(|e| e.predefini == "SOLIDWALL"));
+    let guids: std::collections::HashSet<_> = m.elements.iter().map(|e| &e.guid).collect();
+    assert_eq!(guids.len(), m.elements.len());
 }
