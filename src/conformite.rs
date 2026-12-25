@@ -446,6 +446,19 @@ fn structure(out: &mut Vec<Constat>, site: &Site, o: &OuvrageOut, reglages: &Ouv
         }
         out.push(c);
     }
+    // Largement ventilé : deux façades opposées ouvertes à moitié, à moins de 75 m, et 5 % du plancher.
+    if let Some(x) = o.enveloppe.as_ref().filter(|_| reglages.largement_ventile) {
+        let mut c = chiffre("ps.ventile", "Ouvertures en façade", Val { unite: POUR_CENT, ..ps::PSLV_OUVERTURE_FACADES }, 100.0 * x.ouvert.unwrap_or(0.0), 100.0 * ps::PSLV_OUVERTURE_FACADES.v, true);
+        if x.ouvert.is_none() {
+            c.detail = "Façades opposées à 75 m ou plus : le parc n'est pas largement ventilé".into();
+        } else if x.surface < ps::PSLV_OUVERTURE_PLANCHER.v * o.surface - 1e-9 {
+            c.statut = Statut::Ecart;
+            c.detail = format!("Ouvertures de {:.0} m² : moins de 5 % de la surface du niveau (PS 3)", x.surface);
+        } else if c.statut == Statut::Ecart {
+            c.detail = "Le parc n'est pas largement ventilé : ouvrir davantage deux façades opposées, ou retenir 40 et 25 m pour les escaliers".into();
+        }
+        out.push(c);
+    }
     let seuil = ps::COMPARTIMENT;
     let mut c = chiffre("ps.compartiment", "Surface d'un niveau", seuil, o.surface, seuil.v, false);
     if c.statut == Statut::Ecart {

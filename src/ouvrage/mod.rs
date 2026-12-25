@@ -8,6 +8,7 @@
 pub mod adaptees;
 pub mod bim;
 pub mod controle;
+pub mod enveloppe;
 pub mod giration;
 pub mod ifc;
 pub mod noyaux;
@@ -45,6 +46,14 @@ pub struct Ouvrage {
     pub retrait: f64,
     /// Système constructif : "coule", "prefa" ou "mixte". Il fixe le plancher (épaisseur, retombée).
     pub systeme: Systeme,
+    /// Sens des poutres : en travers des allées ou le long ; absent = celui du système. Sans effet sur
+    /// une dalle sans poutre ni sur les solives d'un plancher mixte.
+    pub poutres: Option<systemes::Sens>,
+    /// Voiles de contreventement dans les façades.
+    pub voiles: enveloppe::Voiles,
+    /// Nature des façades, et part de vide des ventelles ou du mur (70 % au plus).
+    pub parement: enveloppe::Parement,
+    pub vide: f64,
     /// Direction imposée des allées (degrés) ; absente = optimisée.
     pub angle: Option<f64>,
     /// Emprise dessinée à la main ; absente = plus grand plateau de la zone constructible.
@@ -97,6 +106,10 @@ impl Default for Ouvrage {
             densite: Densite::Longue,
             retrait: 0.65,
             systeme: Systeme::Coule,
+            poutres: None,
+            voiles: enveloppe::Voiles::Aucun,
+            parement: enveloppe::Parement::Ouverte,
+            vide: 0.60,
             angle: None,
             emprise: None,
             hauteur_etage: 2.90,
@@ -299,8 +312,28 @@ pub struct PlancherOut {
     pub ossature: Option<OssatureOut>,
 }
 
+/// Paroi de façade : emprise (nu extérieur d'abord, `q[0]` à `q[1]`) sur la hauteur d'un niveau couvert.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct EnveloppeOut {
+    /// Voiles de contreventement, à tous les niveaux couverts, et leurs clés BIM.
+    pub voiles: Vec<[P2; 4]>,
+    pub voiles_cles: Vec<String>,
+    /// "ouverte", "ventelles" ou "maconnerie", et part de vide des deux dernières.
+    pub parement: String,
+    pub vide: f64,
+    /// Parois aux étages, et au rez où les entrées les coupent.
+    pub parois: Vec<[P2; 4]>,
+    pub parois_rdc: Vec<[P2; 4]>,
+    /// Part ouverte des deux façades opposées les plus ouvertes ; absente quand toutes sont à 75 m ou plus.
+    pub ouvert: Option<f64>,
+    /// Surface ouverte d'un niveau (m²).
+    pub surface: f64,
+}
+
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct OssatureOut {
+    /// Poutres en travers des allées (sinon le long).
+    pub travers: bool,
     pub profil: String,
     pub b: f64,
     pub h: f64,
@@ -362,6 +395,8 @@ pub struct OuvrageOut {
     /// Escaliers et ascenseur (plusieurs niveaux), et le bilan d'évacuation.
     pub noyaux: Vec<NoyauOut>,
     pub evacuation: Option<EvacuationOut>,
+    /// Voiles et façades (plusieurs niveaux).
+    pub enveloppe: Option<EnveloppeOut>,
     pub surface: f64,
     pub m2_place: f64,
     pub hauteur_etage: f64,
@@ -536,11 +571,20 @@ fn plan_milieu(plan: &Plan) -> V2 {
 
 /// Premier accès du site dans le repère du plateau ; `defaut` sans accès.
 fn acces_local(site: &Site, e: &Emprise, defaut: V2) -> V2 {
-    site.entries.first().filter(|en| en.edge < site.parcel.len()).map_or(defaut, |en| {
-        let (a, b) = (site.parcel[en.edge], site.parcel[(en.edge + 1) % site.parcel.len()]);
-        let p = v2(a[0] + (b[0] - a[0]) * en.t, a[1] + (b[1] - a[1]) * en.t) - e.o;
-        v2(p.dot(e.u), p.dot(e.v))
-    })
+    acces_locaux(site, e).first().copied().unwrap_or(defaut)
+}
+
+/// Accès du site dans le repère du plateau.
+fn acces_locaux(site: &Site, e: &Emprise) -> Vec<V2> {
+    site.entries
+        .iter()
+        .filter(|en| en.edge < site.parcel.len())
+        .map(|en| {
+            let (a, b) = (site.parcel[en.edge], site.parcel[(en.edge + 1) % site.parcel.len()]);
+            let p = v2(a[0] + (b[0] - a[0]) * en.t, a[1] + (b[1] - a[1]) * en.t) - e.o;
+            v2(p.dot(e.u), p.dot(e.v))
+        })
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -653,7 +697,7 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
     // extrémités ; poutres ou solives de poteau à poteau.
     let portee = plan.axes_v.windows(2).map(|p| p[1] - p[0]).fold(0.0, f64::max);
     let (t_rangees, t_bouts) = plateau::travees(plan);
-    let pl = systemes::plancher(o.systeme, g.densite, portee, t_rangees, t_bouts);
+    let pl = systemes::plancher(o.systeme, g.densite, o.poutres, portee, t_rangees, t_bouts);
     let poutres = pl.ossature.as_ref().map_or(Vec::new(), |os| plateau::ossature(plan, os.sens, os.b));
     out.warnings.extend(pl.alertes.iter().cloned());
     let h_min = pl.hauteur_min();
@@ -763,6 +807,7 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
             hauteur_min: r3(h_min),
             source: pl.source.into(),
             ossature: pl.ossature.as_ref().map(|os| OssatureOut {
+                travers: os.sens == systemes::Sens::Travers,
                 profil: os.profil.clone(),
                 b: r3(os.b),
                 h: r3(os.h),
@@ -862,6 +907,23 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
             ascenseurs: plan.noyaux.iter().filter(|n| n.ascenseur).count(),
             liaisons: plan.noyaux.iter().filter(|n| n.liaison).count(),
             manuel: ev.manuel,
+        }),
+        enveloppe: (niv > 1).then(|| {
+            let vide = o.vide.clamp(0.0, enveloppe::VIDE_MAX);
+            let voies: Vec<[V2; 4]> = ctrl.as_ref().map_or(Vec::new(), |c| c.voies.iter().map(|v| v.0).collect());
+            let r = enveloppe::Reglages { parement: o.parement, voiles: o.voiles, vide, facade: g.facade, libre: (o.hauteur_etage - pl.epaisseur).max(0.1), entree: p.entry_w };
+            let x = enveloppe::construire(plan, &r, &acces_locaux(site, e), &voies);
+            let murs = |l: &[(enveloppe::Cote, (f64, f64))]| l.iter().map(|(c, t)| quad(&c.boite(*t, (0.0, enveloppe::MUR)))).collect();
+            EnveloppeOut {
+                voiles: x.voiles.iter().map(|v| quad(&v.0)).collect(),
+                voiles_cles: x.voiles.iter().map(|v| v.1.clone()).collect(),
+                parement: o.parement.nom().into(),
+                vide,
+                parois: murs(&x.parois),
+                parois_rdc: murs(&x.parois_rdc),
+                ouvert: x.ouvert.map(r3),
+                surface: r3(x.surface),
+            }
         }),
         surface: r3(surface),
         m2_place: if n > 0 { r3(surface * niv as f64 / n as f64) } else { 0.0 },

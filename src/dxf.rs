@@ -724,6 +724,18 @@ pub fn export(inp: &ExportIn) -> ExportOut {
             w.hatch("STR_POTEAUX", &l, &Fill::Solid);
             w.ring("STR_POTEAUX", q);
         }
+        if let Some(x) = &o.enveloppe {
+            for q in &x.voiles {
+                let l = vec![w.map(q)];
+                w.hatch("STR_MUR", &l, &Fill::Solid);
+                w.ring("STR_MUR", q);
+            }
+            if x.parement != "ouverte" {
+                for q in &x.parois {
+                    w.ring("STR_FACADES", q);
+                }
+            }
+        }
         for a in &o.axes {
             w.file(a.a, a.b, &a.nom);
         }

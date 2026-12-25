@@ -55,6 +55,13 @@ with sync_playwright() as p:
         vus = pg.evaluate("['p-silo_pente', 'p-silo_largeur', 'p-silo_helice'].filter((i) => document.getElementById(i).offsetHeight)"); verifie(name, "réglages d'une hélice", vus == ["p-silo_helice"], str(vus))
         M = "qCentre(layout.ouvrage.rampes.find((r) => r.montee).q)"; a = pg.evaluate(M); pg.click("#p-silo_inverse"); pg.wait_for_timeout(400); c = pg.evaluate(M); verifie(name, "bouts échangés", abs(a[0] - c[0]) > 20, f"{a} {c}")
         pg.click("#p-silo_inverse"); pg.select_option("#ra-sel", "auto"); pg.wait_for_function("layout.ouvrage.implantation === 'rangee'", timeout=8000)
+        # Façades : ventelles ouvertes à 60 %, mur percé à 30 % signalé ; voiles ; sens des poutres seulement s'il y en a.
+        pg.evaluate("ouvrirPartie('facades')"); verifie(name, "vide d'une façade ouverte", not pg.evaluate("document.querySelector('#p-silo_vide').offsetHeight"))
+        pg.select_option("#fa-sel", "ventelles"); pg.wait_for_function("layout.ouvrage.enveloppe.parement === 'ventelles'", timeout=8000); verifie(name, "ventelles à 60 %", pg.evaluate("layout.ouvrage.enveloppe.ouvert >= 0.5 && !document.querySelector('#s-ouvert .chip')"))
+        pg.select_option("#fa-sel", "maconnerie"); pg.fill("#p-silo_vide", "30"); pg.wait_for_function("layout.ouvrage.enveloppe.ouvert < 0.31", timeout=8000); verifie(name, "façade trop fermée", pg.evaluate("!!document.querySelector('#s-ouvert .chip') && layout.constats.some((c) => c.code === 'ps.ventile' && c.statut === 'ecart')"))
+        pg.select_option("#fa-sel", "ouverte"); pg.evaluate("ouvrirPartie('structure')"); verifie(name, "dalle sans poutre", not pg.evaluate("document.querySelector('#po-field').offsetHeight"))
+        pg.click('#d-seg [data-d="moyenne"]'); pg.wait_for_function("layout.ouvrage.plancher.ossature", timeout=8000); pg.click('#po-seg [data-p="long"]'); pg.wait_for_timeout(300); verifie(name, "poutres en long", pg.evaluate("!layout.ouvrage.plancher.ossature.travers"))
+        pg.select_option("#vo-sel", "tous"); pg.wait_for_function("layout.ouvrage.enveloppe.voiles.length >= 4", timeout=8000); pg.select_option("#vo-sel", "aucun"); pg.click('#d-seg [data-d="longue"]'); pg.wait_for_timeout(300)
         # Toucher une place sur le plan ouvre ses réglages ; le lien relie le panneau à la partie (pas sur téléphone).
         pg.evaluate("() => { fermerPartie(); setSel(null); fit(); }"); pg.wait_for_timeout(200)
         x, y = pg.evaluate("() => { const L = nivStalls(), q = L[Math.floor(L.length / 2)].q, c = toS([0, 1].map((k) => (q[0][k] + q[2][k]) / 2)), r = canvas.getBoundingClientRect(); return [c[0] + r.left, c[1] + r.top]; }")

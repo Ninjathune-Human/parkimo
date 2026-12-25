@@ -3,7 +3,7 @@
 // ============================================================================
 // Calque de l'interface → calques AutoCAD correspondants.
 const DXF_LAYERS = {
-  places: ["PRJ_PLACES", "PRJ_PLACES_PMR", "PRJ_PLACES_IRVE", "PRJ_PLACES_IRVE_EQ", "PRJ_PLACES_BAS", "PRJ_PLACES_IRVE_BAS", "PRJ_PLACES_IRVE_EQ_BAS"], pvoirie: ["PRJ_VOIRIE", "PRJ_VOIRIE_BAS", "PRJ_RAMPES"], girations: ["PRJ_GIRATIONS"], noyaux: ["PRJ_NOYAUX"], structure: ["STR_DALLE", "STR_DALLE_BAS", "STR_MUR", "STR_POUTRES", "STR_POTEAUX", "STR_AXES", "STR_REPERES"], sens: ["PRJ_SIGNALISATION"], ilots: ["PRJ_ILOTS", "PRJ_NOUES"],
+  places: ["PRJ_PLACES", "PRJ_PLACES_PMR", "PRJ_PLACES_IRVE", "PRJ_PLACES_IRVE_EQ", "PRJ_PLACES_BAS", "PRJ_PLACES_IRVE_BAS", "PRJ_PLACES_IRVE_EQ_BAS"], pvoirie: ["PRJ_VOIRIE", "PRJ_VOIRIE_BAS", "PRJ_RAMPES"], girations: ["PRJ_GIRATIONS"], noyaux: ["PRJ_NOYAUX"], facades: ["STR_FACADES"], structure: ["STR_DALLE", "STR_DALLE_BAS", "STR_MUR", "STR_POUTRES", "STR_POTEAUX", "STR_AXES", "STR_REPERES"], sens: ["PRJ_SIGNALISATION"], ilots: ["PRJ_ILOTS", "PRJ_NOUES"],
   vehicules: ["HAB_VEHICULES"], arbres: ["HAB_ARBRES"],
   pbati: ["PRJ_BATIMENTS", "PRJ_ESPACES_VERTS", "PRJ_BASSIN_TALUS_HAUT", "PRJ_BASSIN_TALUS_BAS"], servitudes: ["PRJ_SERVITUDES"], recul: ["PRJ_RECUL"],
   courbes: ["TER_COURBES", "TER_COURBES_MAITRESSES", "TER_ALTITUDES"],
@@ -166,6 +166,8 @@ function buildXls() {
       }
     }
     row("Système constructif (silo)", SYSTEMES[params.silo_systeme].nom); row("Portée de la trame (silo)", DENSITE[params.silo_densite]); row("Portée en travers", layout.ouvrage.portee, "m", "N2");
+    const env = ov.enveloppe;
+    if (env) { row("Façades", $("#fa-sel").selectedOptions[0].textContent + (env.parement === "ouverte" ? "" : `, ${fmtInt(100 * env.vide)} % de vide`)); if (env.ouvert !== null) row("Ouvertures de deux façades opposées", 100 * env.ouvert, "% (50 au moins pour un parc largement ventilé, PS 3)", "N1"); row("Voiles de contreventement", env.voiles.length, "par niveau"); }
     row("Plancher", pl.libelle); if (pl.ossature) row(pl.ossature.solive ? "Solives" : "Poutres", `${pl.ossature.profil.replace("_", " ")} : ${layout.ouvrage.poutres.length}`); row("Épaisseur du plancher", pl.epaisseur, "m", "N2"); row("Retombée", pl.retombee, "m", "N2"); row("Hauteur d'étage minimale", pl.hauteur_min, "m (NF P 91-100, § 3.2)", "N2"); row("Source du plancher", pl.source);
   }
   if (!pe) {

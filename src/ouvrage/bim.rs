@@ -196,6 +196,14 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
         let (pre, quoi) = if os.solive { ("JOIST", "Solive") } else { ("BEAM", "Poutre") };
         (ty("IfcBeam", pre, format!("PKM_{quoi}_{}", os.profil)), pre, quoi)
     });
+    // Voiles et façades du niveau courant.
+    let x = o.enveloppe.as_ref();
+    let t_voile = x.filter(|x| !x.voiles.is_empty()).map(|_| ty("IfcWall", "SHEAR", "PKM_Voile_BA_20".into()));
+    let t_paroi = x.and_then(|x| match x.parement.as_str() {
+        "maconnerie" => Some((ty("IfcWall", "SOLIDWALL", "PKM_Facade_Maconnerie_20".into()), "IfcWall", "SOLIDWALL")),
+        "ventelles" => Some((ty("IfcCurtainWall", "NOTDEFINED", "PKM_Facade_Ventelles".into()), "IfcCurtainWall", "NOTDEFINED")),
+        _ => None,
+    });
     let types_final = types;
 
     let g = |cle: &str| guid(graine, &format!("{niveau}/{cle}"));
@@ -244,6 +252,22 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
             h: h_libre,
             props: vec![prop("Pset_ColumnCommon", "LoadBearing", Valeur::Booleen(true))],
         });
+    }
+    if let Some(x) = x {
+        let mut mur = |cle: String, classe: &'static str, predefini: &'static str, type_i: usize, nom: String, q: &[P2; 4], props: Vec<Prop>| {
+            elements.push(Element { guid: g(&cle), cle, classe, predefini, type_i, nom, profil: ccw(q.iter().map(pt).collect()), z0: 0.0, h: h_libre, props })
+        };
+        if let Some(t) = t_voile {
+            for (q, cle) in x.voiles.iter().zip(&x.voiles_cles) {
+                mur(cle.clone(), "IfcWall", "SHEAR", t, format!("Voile {}", cle.trim_start_matches("VO/")), q, vec![prop("Pset_WallCommon", "LoadBearing", Valeur::Booleen(true))]);
+            }
+        }
+        if let Some((t, classe, predefini)) = t_paroi {
+            let pset = if classe == "IfcWall" { "Pset_WallCommon" } else { "Pset_CurtainWallCommon" };
+            for (i, q) in x.parois.iter().enumerate() {
+                mur(format!("FA/{}", i + 1), classe, predefini, t, format!("Façade {}", i + 1), q, vec![prop(pset, "IsExternal", Valeur::Booleen(true)), prop("PKM_Facade", "Vide", Valeur::Texte(format!("{:.0} %", x.vide * 100.0)))]);
+            }
+        }
     }
     // Poutres : la retombée, sous la toiture (le plancher est déjà la dalle).
     if let Some((ti, pre, quoi)) = ossature {

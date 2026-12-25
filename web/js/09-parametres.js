@@ -1,7 +1,7 @@
 // ============================================================================
 // Paramètres.
 // ============================================================================
-const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_cote", "silo_pente", "silo_largeur", "silo_helice", "silo_volee", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
+const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle", "aisle_one", "entry_w", "building_margin", "door_w", "planter_every", "cap", "canopy", "pmr_ratio", "irve_ratio", "irve_equip_ratio", "silo_niveaux", "silo_etage", "silo_cote", "silo_pente", "silo_largeur", "silo_helice", "silo_volee", "silo_pu", "silo_pv", "silo_retrait", "silo_travee", "silo_facade", "silo_vide", "silo_voies", "pente_places", "pente_hauteur", "pente_recul", "pente_etage", "pente_route", "pente_max", "pente_trottoir", "pente_portee", "pente_travee", "pente_poteau"];
 // Champs laissés vides quand le réglage est à zéro : pas de limite.
 const LIBRES = ["pente_places", "pente_hauteur", "pente_etage"];
 // Densité de la trame du silo : libellés du bilan et du tableur.
@@ -69,6 +69,7 @@ function syncParamsUI() {
   $("#sy-sel").value = params.silo_systeme;
   for (const b of $("#d-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.d === params.silo_densite)); b.disabled = !!SYSTEMES[params.silo_systeme].densite && b.dataset.d !== SYSTEMES[params.silo_systeme].densite; }
   for (const b of $("#ascn-seg").children) b.setAttribute("aria-pressed", String(+b.dataset.n === params.silo_ascenseurs));
+  $("#vo-sel").value = params.silo_voiles; $("#fa-sel").value = params.silo_parement; $("#vide-field").hidden = params.silo_parement === "ouverte";
   $("#ra-sel").value = params.silo_rampes; $("#asc-sel").value = params.silo_asc || "deux"; $("#p-silo_ventile").checked = params.silo_ventile !== false;
   $("#ra-field").hidden = $("#pslv-field").hidden = Math.round(params.silo_niveaux) < 2;
   for (const b of $("#sl-seg").children) b.setAttribute("aria-pressed", String(+b.dataset.sl === params.slant));
@@ -105,9 +106,12 @@ $("#p-silo_ventile").addEventListener("change", (ev) => { params.silo_ventile = 
 $("#sy-sel").addEventListener("change", (ev) => {
   const S = SYSTEMES[ev.target.value];
   params.silo_systeme = ev.target.value; params.silo_pu = S.pu; params.silo_pv = S.pv; params.stall_w = S.w; params.silo_travee = S.travee;
-  if (S.densite) params.silo_densite = S.densite;
+  if (S.densite) params.silo_densite = S.densite; params.silo_poutres = "auto";
   syncParamsUI(); lastAngle = null; solve(false); commit();
 });
+$("#po-seg").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-p]"); if (b && b.getAttribute("aria-pressed") !== "true") { params.silo_poutres = b.dataset.p; solve(false); commit(); } });
+$("#vo-sel").addEventListener("change", (ev) => { params.silo_voiles = ev.target.value; solve(false); commit(); });
+$("#fa-sel").addEventListener("change", (ev) => { params.silo_parement = ev.target.value; syncParamsUI(); solve(false); commit(); });
 $("#ra-sel").addEventListener("change", (ev) => {
   params.silo_rampes = ev.target.value; lastAngle = null; solve(false); commit();
 });
