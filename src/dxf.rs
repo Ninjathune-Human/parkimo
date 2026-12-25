@@ -670,23 +670,23 @@ pub fn export(inp: &ExportIn) -> ExportOut {
                 w.axe_flechi("PRJ_PLATEFORME", &[vers(1.5), vers(9.0)], &format!("{:.1} %", 100.0 * p.pente).replace('.', ","));
             }
         }
-        // Entre deux niveaux : les faces des murs et la rampe.
-        for l in &p.liaisons {
-            for m in &l.murs {
-                w.ring("STR_MUR", &crate::terrasses::contour_mur(m));
-                // Sa hauteur, là où elle est la plus grande.
-                let Some(haut) = m.iter().max_by(|a, b| (a[2] - a[3]).total_cmp(&(b[2] - b[3]))) else { continue };
-                let (x, y) = w.map(&[[haut[0], haut[1]]])[0];
-                w.text("STR_MUR", x, y + 0.4, 0.6, &format!("h = {:.2}", haut[2] - haut[3]).replace('.', ","), true);
-            }
-            if let Some(r) = &l.rampe {
-                w.ring("PRJ_RAMPES", &r.q);
-                let axe: Vec<P2> = r.axe.iter().map(|a| [a[0], a[1]]).collect();
-                w.axe_flechi("PRJ_RAMPES", &[axe[0], axe[axe.len() - 1]], &format!("Descente {:.0} %", 100.0 * r.pente));
-                for bout in [r.axe[0], r.axe[r.axe.len() - 1]] {
-                    let (x, y) = w.map(&[[bout[0], bout[1]]])[0];
-                    w.text("PRJ_RAMPES", x, y + 1.2, 0.6, &format!("{:.2}", bout[2]).replace('.', ","), true);
-                }
+        // Entre deux niveaux et depuis la voie : les faces des murs et la rampe.
+        for m in p.liaisons.iter().flat_map(|l| &l.murs).chain(p.acces.iter().flat_map(|a| &a.murs)) {
+            w.ring("STR_MUR", &crate::terrasses::contour_mur(m));
+            // Sa hauteur, là où elle est la plus grande.
+            let Some(haut) = m.iter().max_by(|a, b| (a[2] - a[3]).total_cmp(&(b[2] - b[3]))) else { continue };
+            let (x, y) = w.map(&[[haut[0], haut[1]]])[0];
+            w.text("STR_MUR", x, y + 0.4, 0.6, &format!("h = {:.2}", haut[2] - haut[3]).replace('.', ","), true);
+        }
+        let entre = p.liaisons.iter().filter_map(|l| l.rampe.as_ref()).map(|r| (r.q.to_vec(), &r.axe, r.pente));
+        for (contour, axe, pente) in entre.chain(p.acces.iter().map(|a| (a.contour(), &a.axe, a.pente))) {
+            w.ring("PRJ_RAMPES", &contour);
+            let plan: Vec<P2> = axe.iter().map(|a| [a[0], a[1]]).collect();
+            let (tete, pied) = (axe[0], axe[axe.len() - 1]);
+            w.axe_flechi("PRJ_RAMPES", &plan, &format!("{} {:.0} %", if pied[2] > tete[2] { "Montée" } else { "Descente" }, 100.0 * pente));
+            for bout in [tete, pied] {
+                let (x, y) = w.map(&[[bout[0], bout[1]]])[0];
+                w.text("PRJ_RAMPES", x, y + 1.2, 0.6, &format!("{:.2}", bout[2]).replace('.', ","), true);
             }
         }
     }

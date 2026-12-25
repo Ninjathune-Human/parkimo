@@ -48,10 +48,16 @@ pub struct Site {
     /// Sol nivelé du projet : cote, et pente d'un parc de surface.
     #[serde(default)]
     pub plateforme: crate::plateforme::Plateforme,
-    /// Murs et rampes entre les niveaux d'un parc de surface : ceux d'un plan déjà calculé, à garder ;
-    /// vide, le calcul les cherche (`terrasses`).
+    /// Murs et rampes entre les niveaux d'un parc de surface : ceux d'un plan déjà calculé, si
+    /// `tenir` ; sinon le calcul les cherche (`terrasses`).
     #[serde(default)]
     pub coupes: Vec<crate::terrasses::Coupe>,
+    /// Rampe d'accès à la première entrée, de même.
+    #[serde(default)]
+    pub acces: Option<crate::acces::Acces>,
+    /// Garder ces murs et ces rampes au lieu de les chercher.
+    #[serde(default)]
+    pub tenir: bool,
 }
 
 /// Typologie imposée au tronçon d'axe qui passe par `p` (repère recalé à chaque calcul).
@@ -152,6 +158,9 @@ pub struct Params {
     /// S'arrêter aux places desservies, pour comparer des plans (`terrasses`).
     #[serde(skip)]
     pub compter: bool,
+    /// Retirer les places qu'une voiture n'atteint pas à cause d'un mur. Une recherche ne le fait que pour les meilleurs plans.
+    #[serde(skip)]
+    pub rouler: bool,
 }
 
 /// Programme du parc de stationnement.
@@ -274,6 +283,7 @@ impl Default for Params {
             scene: false,
             programme: Programme::Public,
             compter: false,
+            rouler: true,
         }
     }
 }

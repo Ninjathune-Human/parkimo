@@ -6,158 +6,107 @@ use crate::model::Params;
 use crate::terrasses::{niveau, Coupe};
 use std::collections::{HashMap, VecDeque};
 
-const CELL: f64 = 0.5;
+pub const CELL: f64 = 0.5;
+
+/// Grille posée sur la zone circulable.
+pub struct Grille {
+    lo: V2,
+    pas: f64,
+    pub nx: usize,
+    pub ny: usize,
+    /// 0 bloqué, 1 circulable, 2 atteint.
+    pub g: Vec<u8>,
+}
+
+impl Grille {
+    /// `drive` : anneaux (pair-impair) de la zone circulable ; `autour` : à couvrir aussi.
+    pub fn new(drive: &[Vec<V2>], autour: &[Quad], pas: f64) -> Option<Grille> {
+        let points = || drive.iter().flatten().chain(autour.iter().flat_map(|q| &q.0));
+        let lo = points().fold(V2 { x: f64::MAX, y: f64::MAX }, |m, p| V2 { x: m.x.min(p.x), y: m.y.min(p.y) });
+        let hi = points().fold(V2 { x: f64::MIN, y: f64::MIN }, |m, p| V2 { x: m.x.max(p.x), y: m.y.max(p.y) });
+        let [nx, ny] = [hi.x - lo.x, hi.y - lo.y].map(|l| (l / pas).ceil() as i64 + 1);
+        if nx <= 0 || ny <= 0 || nx * ny > 6_000_000 {
+            return None;
+        }
+        let mut s = Grille { lo, pas, nx: nx as usize, ny: ny as usize, g: vec![0; (nx * ny) as usize] };
+        let mut xs: Vec<f64> = Vec::new();
+        for j in 0..s.ny {
+            let y = s.centre(0, j).y;
+            xs.clear();
+            for r in drive {
+                for i in 0..r.len() {
+                    let (a, b) = (r[i], r[(i + 1) % r.len()]);
+                    if (a.y > y) != (b.y > y) {
+                        xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+                    }
+                }
+            }
+            xs.sort_by(f64::total_cmp);
+            for pair in xs.chunks_exact(2) {
+                let i0 = (((pair[0] - lo.x) / pas) - 0.5).ceil().max(0.0) as usize;
+                let i1 = ((((pair[1] - lo.x) / pas) - 0.5).floor() as i64).min(nx - 1);
+                (i0 as i64..=i1).for_each(|i| s.g[j * s.nx + i as usize] = 1);
+            }
+        }
+        Some(s)
+    }
+
+    pub fn centre(&self, i: usize, j: usize) -> V2 {
+        V2 { x: self.lo.x + (i as f64 + 0.5) * self.pas, y: self.lo.y + (j as f64 + 0.5) * self.pas }
+    }
+
+    pub fn rang(&self, p: V2) -> Option<usize> {
+        let (i, j) = (((p.x - self.lo.x) / self.pas).floor(), ((p.y - self.lo.y) / self.pas).floor());
+        (i >= 0.0 && j >= 0.0 && (i as usize) < self.nx && (j as usize) < self.ny).then(|| j as usize * self.nx + i as usize)
+    }
+
+    /// Cases dont le centre est dans `q`.
+    pub fn cases(&self, q: &Quad) -> Vec<usize> {
+        let (a, b) = q.bbox();
+        let bornes = |a: f64, b: f64, o: f64, n: usize| ((((a - o) / self.pas) - 0.5).floor().max(0.0) as usize, ((((b - o) / self.pas) - 0.5).ceil().max(0.0) as usize).min(n - 1));
+        let ((i0, i1), (j0, j1)) = (bornes(a.x, b.x, self.lo.x, self.nx), bornes(a.y, b.y, self.lo.y, self.ny));
+        (j0..=j1).flat_map(|j| (i0..=i1).map(move |i| (i, j))).filter(|&(i, j)| q.contains(self.centre(i, j))).map(|(i, j)| j * self.nx + i).collect()
+    }
+
+    pub fn remplir(&mut self, q: &Quad, v: u8) {
+        for k in self.cases(q) {
+            self.g[k] = v;
+        }
+    }
+}
 
 /// Retire les places dont la zone d'accès n'est pas reliée à une entrée.
 /// `drive` : anneaux (pair-impair) de la zone circulable ; `blockers` : emprises à exclure.
-pub fn keep_reachable(
-    stalls: &mut Vec<Stall>,
-    drive: &[Vec<V2>],
-    entries: &[Quad],
-    blockers: &[Quad],
-) -> usize {
+pub fn keep_reachable(stalls: &mut Vec<Stall>, drive: &[Vec<V2>], entries: &[Quad], blockers: &[Quad]) -> usize {
     if entries.is_empty() || stalls.is_empty() {
         return 0;
     }
-    let (mut lo, mut hi) = (
-        V2 {
-            x: f64::MAX,
-            y: f64::MAX,
-        },
-        V2 {
-            x: f64::MIN,
-            y: f64::MIN,
-        },
-    );
-    let mut grow = |p: V2| {
-        lo = V2 {
-            x: lo.x.min(p.x),
-            y: lo.y.min(p.y),
-        };
-        hi = V2 {
-            x: hi.x.max(p.x),
-            y: hi.y.max(p.y),
-        };
-    };
-    for r in drive {
-        for &p in r {
-            grow(p);
-        }
+    let Some(mut s) = Grille::new(drive, entries, CELL) else { return 0 };
+    entries.iter().for_each(|e| s.remplir(e, 1));
+    blockers.iter().for_each(|b| s.remplir(b, 0));
+    for t in stalls.iter().filter(|s| s.perimeter) {
+        s.remplir(&t.q.shrink(0.05), 0);
     }
-    for e in entries {
-        for &p in &e.0 {
-            grow(p);
-        }
-    }
-    let nx = ((hi.x - lo.x) / CELL).ceil() as i64 + 1;
-    let ny = ((hi.y - lo.y) / CELL).ceil() as i64 + 1;
-    if nx <= 0 || ny <= 0 || nx * ny > 6_000_000 {
-        return 0;
-    }
-    let (nx, ny) = (nx as usize, ny as usize);
-    let mut g = vec![0u8; nx * ny]; // 0 bloqué, 1 circulable, 2 atteint
-    let cx = |i: usize| lo.x + (i as f64 + 0.5) * CELL;
-    let cy = |j: usize| lo.y + (j as f64 + 0.5) * CELL;
-
-    let mut xs: Vec<f64> = Vec::new();
-    for j in 0..ny {
-        let y = cy(j);
-        xs.clear();
-        for r in drive {
-            let n = r.len();
-            for i in 0..n {
-                let (a, b) = (r[i], r[(i + 1) % n]);
-                if (a.y > y) != (b.y > y) {
-                    xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
-                }
-            }
-        }
-        xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        for pair in xs.chunks(2) {
-            if pair.len() < 2 {
-                break;
-            }
-            let i0 = (((pair[0] - lo.x) / CELL) - 0.5).ceil().max(0.0) as usize;
-            let i1 = ((((pair[1] - lo.x) / CELL) - 0.5).floor() as i64).min(nx as i64 - 1);
-            if i1 < 0 {
-                continue;
-            }
-            for i in i0..=(i1 as usize) {
-                g[j * nx + i] = 1;
-            }
-        }
-    }
-    let fill = |q: &Quad, val: u8, g: &mut Vec<u8>| {
-        let (a, b) = q.bbox();
-        let i0 = (((a.x - lo.x) / CELL) - 0.5).floor().max(0.0) as usize;
-        let i1 = ((((b.x - lo.x) / CELL) - 0.5).ceil() as usize).min(nx - 1);
-        let j0 = (((a.y - lo.y) / CELL) - 0.5).floor().max(0.0) as usize;
-        let j1 = ((((b.y - lo.y) / CELL) - 0.5).ceil() as usize).min(ny - 1);
-        for j in j0..=j1 {
-            for i in i0..=i1 {
-                if q.contains(V2 { x: cx(i), y: cy(j) }) {
-                    g[j * nx + i] = val;
-                }
-            }
+    let mut queue: VecDeque<usize> = VecDeque::new();
+    let atteindre = |k: usize, g: &mut Vec<u8>, queue: &mut VecDeque<usize>| {
+        if g[k] == 1 {
+            g[k] = 2;
+            queue.push_back(k);
         }
     };
-    for e in entries {
-        fill(e, 1, &mut g);
-    }
-    for b in blockers {
-        fill(b, 0, &mut g);
-    }
-    for s in stalls.iter().filter(|s| s.perimeter) {
-        fill(&s.q.shrink(0.05), 0, &mut g);
-    }
-    let mut queue = VecDeque::new();
-    for e in entries {
-        let (a, b) = e.bbox();
-        let i0 = (((a.x - lo.x) / CELL).floor().max(0.0) as usize).min(nx - 1);
-        let i1 = (((b.x - lo.x) / CELL).ceil() as usize).min(nx - 1);
-        let j0 = (((a.y - lo.y) / CELL).floor().max(0.0) as usize).min(ny - 1);
-        let j1 = (((b.y - lo.y) / CELL).ceil() as usize).min(ny - 1);
-        for j in j0..=j1 {
-            for i in i0..=i1 {
-                let k = j * nx + i;
-                if g[k] == 1 && e.contains(V2 { x: cx(i), y: cy(j) }) {
-                    g[k] = 2;
-                    queue.push_back(k);
-                }
-            }
-        }
+    for k in entries.iter().flat_map(|e| s.cases(e)).collect::<Vec<_>>() {
+        atteindre(k, &mut s.g, &mut queue);
     }
     while let Some(k) = queue.pop_front() {
-        let (i, j) = (k % nx, k / nx);
-        let mut push = |kk: usize, g: &mut Vec<u8>| {
-            if g[kk] == 1 {
-                g[kk] = 2;
-                queue.push_back(kk);
+        let (i, j) = (k % s.nx, k / s.nx);
+        for (ok, v) in [(i > 0, k.wrapping_sub(1)), (i + 1 < s.nx, k + 1), (j > 0, k.wrapping_sub(s.nx)), (j + 1 < s.ny, k + s.nx)] {
+            if ok {
+                atteindre(v, &mut s.g, &mut queue);
             }
-        };
-        if i > 0 {
-            push(k - 1, &mut g);
-        }
-        if i + 1 < nx {
-            push(k + 1, &mut g);
-        }
-        if j > 0 {
-            push(k - nx, &mut g);
-        }
-        if j + 1 < ny {
-            push(k + nx, &mut g);
         }
     }
-    let reached = |p: V2| -> bool {
-        let i = ((p.x - lo.x) / CELL).floor();
-        let j = ((p.y - lo.y) / CELL).floor();
-        if i < 0.0 || j < 0.0 || i as usize >= nx || j as usize >= ny {
-            return false;
-        }
-        g[j as usize * nx + i as usize] == 2
-    };
     let before = stalls.len();
-    stalls.retain(|s| [1.0, 2.0, 3.0].iter().any(|&t| reached(s.access_point(t))));
+    stalls.retain(|t| [1.0, 2.0, 3.0].iter().any(|&d| s.rang(t.access_point(d)).is_some_and(|k| s.g[k] == 2)));
     before - stalls.len()
 }
 

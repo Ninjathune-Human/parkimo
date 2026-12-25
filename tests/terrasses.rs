@@ -40,7 +40,7 @@ fn en(niveaux: u32) -> Plateforme {
 
 /// Le plan et le site qui porte ses murs et ses rampes.
 fn plan(s: &Site) -> (Site, Layout, PlateformeOut) {
-    let mut pose = Site { coupes: chercher(s).unwrap_or_default(), ..s.clone() };
+    let mut pose = Site { coupes: chercher(s).coupes, tenir: true, ..s.clone() };
     pose.params.turns = false;
     let lay = parkimo::solve(&pose);
     let p = lay.plateforme.clone().unwrap();
@@ -131,7 +131,7 @@ fn cotes_des_niveaux() {
 
     // Imposée : les deux cotes saisies, même si la rampe devient trop raide ; une seule, et l'autre s'équilibre.
     let impose = |cotes: [Option<f64>; 2]| {
-        let lay = parkimo::solve(&Site { plateforme: Plateforme { calage: Calage::Imposee, cote: p.niveaux[0].cote, cotes, ..en(2) }, ..pose.clone() });
+        let lay = parkimo::solve(&Site { plateforme: Plateforme { calage: Calage::Imposee, cote: p.niveaux[0].cote, cotes, ..en(2) }, tenir: true, ..pose.clone() });
         let cotes: Vec<f64> = lay.plateforme.as_ref().unwrap().niveaux.iter().map(|n| n.cote).collect();
         (lay, cotes)
     };
@@ -158,9 +158,9 @@ fn une_entree_par_niveau() {
 #[test]
 fn sans_objet() {
     let s = site("rect", 0.12, 90.0, en(2));
-    assert!(chercher(&Site { relief: None, ..s.clone() }).unwrap().is_empty());
+    assert!(chercher(&Site { relief: None, ..s.clone() }).coupes.is_empty());
     let ouvrage = Some(parkimo::ouvrage::Ouvrage { actif: true, ..Default::default() });
-    assert!(chercher(&Site { ouvrage, ..s.clone() }).unwrap().is_empty());
+    assert!(chercher(&Site { ouvrage, ..s.clone() }).coupes.is_empty());
     // Une parcelle trop petite reste sur un seul niveau, et le dit.
     let petite = Site { parcel: vec![[0.0, 0.0], [24.0, 0.0], [24.0, 24.0], [0.0, 24.0]], ..s };
     let lay = parkimo::solve(&petite);

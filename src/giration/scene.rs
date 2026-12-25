@@ -274,6 +274,12 @@ impl Scene {
             }
         }
 
+        for m in site.acces.and_then(|a| crate::acces::Trace::new(site, a)).iter().flat_map(|t| t.murs()) {
+            let mut pts = crate::terrasses::contour_mur(&m.iter().map(|(p, _)| [p.x, p.y, 0.0, 0.0]).collect::<Vec<_>>());
+            pts.push(pts[0]);
+            obstacles.push(Obstacle { kind: ObstacleKind::Wall, height: f64::INFINITY, pts });
+        }
+
         // Limite de parcelle, bouches d'accès retirées.
         let entries: Vec<[V2; 4]> = lay
             .entries

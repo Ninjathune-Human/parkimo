@@ -145,6 +145,7 @@ pub fn resume(projet: &Projet, plan: &PlanVu) -> Value {
             "terre_a_retenir_en_limite": { "amont": x["amont"], "aval": x["aval"] },
             "niveaux": liste(x, "niveaux").iter().map(|n| json!({ "altitude_ngf": n["cote"], "places": n["places"] })).collect::<Vec<_>>(),
             "entre_niveaux": liste(x, "liaisons").iter().map(|l| json!({ "hauteur_du_mur": l["hauteur"], "rampe": { "pente": l["rampe"]["pente"], "longueur": l["rampe"]["longueur"] } })).collect::<Vec<_>>(),
+            "rampe_d_acces": x.get("acces").map(|a| json!({ "pente": a["pente"], "longueur": a["l"], "hauteur_du_mur": a["hauteur"] })),
             "hauteur_au_dessus_de_la_voie_aux_entrees": liste(x, "entrees").iter().map(|e| e["ecart"].clone()).collect::<Vec<_>>(),
         });
     }

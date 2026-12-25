@@ -1,6 +1,7 @@
 //! Contrôle de conformité : le plan fini est confronté au référentiel (`normes`) et chaque règle
 //! rend un constat. Le contrôle observe : il ne modifie ni les places ni la circulation.
 
+use crate::geom::{v2, Quad};
 use crate::layout::adaptee;
 use crate::model::{Layout, Programme, Site, P2};
 use crate::normes::{accessibilite, irve, nf, ps, urbanisme, Val};
@@ -143,16 +144,21 @@ fn raccord(out: &mut Vec<Constat>, lay: &Layout) {
 
 const POUR_CENT: &str = "%";
 
-/// Parc de surface en niveaux : pente des rampes, et ce que le plan laisse à étudier le long des murs.
+/// Parc de surface : pente des rampes, et ce que le plan laisse à étudier le long des murs.
 fn entre_niveaux(out: &mut Vec<Constat>, lay: &Layout) {
     let liaisons = || lay.plateforme.iter().flat_map(|x| &x.liaisons);
-    if let Some(pente) = liaisons().filter_map(|l| l.rampe.as_ref()).map(|r| r.pente).reduce(f64::max) {
+    let acces = lay.plateforme.iter().filter_map(|x| x.acces.as_ref()).map(|a| a.pente);
+    if let Some(pente) = liaisons().filter_map(|l| l.rampe.as_ref()).map(|r| r.pente).chain(acces).reduce(f64::max) {
         let max = nf::PENTE_RAMPE_MAX;
-        out.push(chiffre("nf.rampe.pente", "Pente de la rampe", Val { unite: POUR_CENT, ..max }, 100.0 * pente, 100.0 * max.v, false));
+        out.push(chiffre("nf.rampe.pente", "Pente des rampes", Val { unite: POUR_CENT, ..max }, 100.0 * pente, 100.0 * max.v, false));
     }
     if let Some(h) = liaisons().map(|l| l.hauteur).reduce(f64::max) {
         let detail = "Mur, garde-corps et escalier à étudier ; les places adaptées restent au niveau de l'entrée";
         out.push(Constat { mesure: Some(r3(h)), unite: "m".into(), ..info("projet.niveaux", "Dénivelé entre niveaux", "Projet", detail) });
+    }
+    if let Some(h) = lay.plateforme.iter().filter_map(|x| x.acces.as_ref()).map(|a| a.hauteur).find(|h| *h > 0.5) {
+        let detail = "Mur, garde-corps et cheminement piéton depuis la voie à étudier";
+        out.push(Constat { mesure: Some(r3(h)), unite: "m".into(), ..info("projet.rampe_acces", "Mur le long de la rampe d'accès", "Projet", detail) });
     }
 }
 
@@ -292,7 +298,10 @@ fn dimensions(out: &mut Vec<Constat>, site: &Site, lay: &Layout, ouvrage: bool) 
         d.long + d.allee,
         true,
     ));
-    let etroite = lay.circulation.axes.iter().filter(|a| a.sens == 2).map(|a| a.w).fold(f64::MAX, f64::min);
+    // Une rampe n'est pas une allée : sa largeur suit une autre règle (§ 3.3), que son tracé respecte.
+    let rampes: Vec<Quad> = lay.plateforme.iter().flat_map(|x| x.liaisons.iter().filter_map(|l| Some(l.rampe.as_ref()?.q)).chain(x.acces.iter().flat_map(|a| a.troncons()))).map(|q| Quad(q.map(|p| v2(p[0], p[1])))).collect();
+    let sur_rampe = |pts: &[P2]| pts.windows(2).any(|w| (1..8).any(|k| { let f = k as f64 / 8.0; let p = v2(w[0][0] + (w[1][0] - w[0][0]) * f, w[0][1] + (w[1][1] - w[0][1]) * f); rampes.iter().any(|q| q.contains(p)) }));
+    let etroite = lay.circulation.axes.iter().filter(|a| a.sens == 2 && !sur_rampe(&a.pts)).map(|a| a.w).fold(f64::MAX, f64::min);
     if etroite < f64::MAX {
         out.push(chiffre(
             "nf.allee.double_sens",

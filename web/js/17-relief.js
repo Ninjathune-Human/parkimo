@@ -74,11 +74,13 @@ function updatePlateforme() {
   $("#r-tient").hidden = ouv() || params.pf_niveaux === N.length; $("#r-entre").hidden = !L.length;
   if (L.length) { $("#s-entre").textContent = enListe(L.map((l) => m(l.hauteur))); $("#s-parniveau").textContent = enListe(N.map((n) => fmtInt(n.places))); }
   $("#s-parniveau").parentElement.hidden = !L.length;
-  const R = L.filter((l) => l.rampe).map((l) => l.rampe); $("#s-rampesurface").textContent = R.length ? enListe(R.map((r) => `${pour100(r.pente)} % sur ${fmt1(r.longueur).replace(/,0$/, "")} m`)) : "Aucune, chaque niveau a son entrée";
+  const R = L.filter((l) => l.rampe).map((l) => l.rampe), A = p.acces, sur = (r, l) => `${pour100(r.pente)} % sur ${fmt1(l).replace(/,0$/, "")} m`;
+  $("#s-rampesurface").parentElement.hidden = !L.length; $("#s-rampesurface").textContent = R.length ? enListe(R.map((r) => sur(r, r.longueur))) : "Aucune, chaque niveau a son entrée";
+  $("#s-accessurface").parentElement.hidden = !A; if (A) $("#s-accessurface").textContent = `${sur(A, A.l)}, mur de ${m(A.hauteur)}`; $("#r-accestient").hidden = !(params.pf_acces && sansAcces());
   for (const b of $("#cal-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.c === params.pf_calage)); b.disabled = b.dataset.c === "entree" && !p.entrees.length; }
   if (params.pf_calage !== "imposee") $("#p-pf_cote").value = m2c(p.cote);
   $("#p-pf_pente").placeholder = `Auto, ${pour100(p.pente)}`; $("#s-altitudes").parentElement.hidden = !p.pente; $("#s-altitudes").textContent = `${m2c(p.bas)} à ${m2c(p.haut)} m`;
-  const e = [...p.entrees].sort((a, b) => Math.abs(b.ecart) - b.rattrapable - Math.abs(a.ecart) + a.rattrapable)[0];
+  const e = p.entrees.map((x, i) => (A && !i ? { ...x, ecart: A.axe[A.axe.length - 1][2] - A.axe[0][2] } : x)).sort((a, b) => Math.abs(b.ecart) - b.rattrapable - Math.abs(a.ecart) + a.rattrapable)[0];
   $("#s-voie").parentElement.hidden = !e; if (e) $("#s-voie").textContent = Math.abs(e.ecart) < 0.005 ? "Au même niveau" : `${m(Math.abs(e.ecart))} plus ${e.ecart > 0 ? "bas" : "haut"}`;
   $("#s-deblai").textContent = `${fmtInt(p.deblai)} m³`; $("#s-remblai").textContent = `${fmtInt(p.remblai)} m³`;
   $("#s-retenue").textContent = `${fmt1(p.amont)} m en amont, ${fmt1(p.aval)} m en aval`;
@@ -101,15 +103,40 @@ function drawPlateforme() {
   ecrire(m2c(n.cote), x, y + (p.montee[1] < 0 ? 20 : -12)); ctx.restore(); // du côté opposé à la flèche
   }
 }
-// Entre deux niveaux : la rampe, puis les murs, à leur épaisseur.
-const rampesSurface = () => ((plateforme() && plateforme().liaisons) || []).filter((l) => l.rampe).map((l) => ({ contour: l.rampe.q, axe: l.rampe.axe, forme: "droite", pente: l.rampe.pente }));
+// Première entrée que rien ne relie à la voie : l'écart dépasse ce que l'accès rattrape.
+const sansAcces = () => { const p = plateforme(), e = !ouv() && p && !p.acces && p.entrees[0]; return !!e && Math.abs(e.ecart) > e.rattrapable; };
+// Entre deux niveaux et depuis la voie : les rampes, puis les murs, à leur épaisseur.
+function rampesSurface() {
+  const p = plateforme(), A = p && p.acces, R = ((p && p.liaisons) || []).filter((l) => l.rampe).map((l) => ({ contour: l.rampe.q, axe: l.rampe.axe, forme: "droite", pente: l.rampe.pente }));
+  return A ? [...R, { contour: bordsAcces(A, A.demi), axe: A.axe, forme: "droite", pente: A.pente, montee: A.axe[A.axe.length - 1][2] > A.axe[0][2] }] : R;
+}
+const bordsAcces = (a, large) => { const b = (i, y) => [a.axe[i][0] - a.dir[i][1] * y, a.axe[i][1] + a.dir[i][0] * y], I = a.axe.map((_, i) => i); return [...I.map((i) => b(i, large[i][0])), ...I.reverse().map((i) => b(i, -large[i][1]))]; };
+const mursSurface = (p) => (p ? [...(p.liaisons || []).flatMap((l) => l.murs), ...(p.acces ? p.acces.murs : [])] : []);
 function drawMurs() {
-  const p = plateforme(); if (!p || !p.liaisons) return;
-  ctx.save(); ctx.beginPath(); for (const l of p.liaisons) for (const M of l.murs) { ctx.moveTo(...toS(M[0])); ctx.lineTo(...toS(M[M.length - 1])); }
+  const murs = mursSurface(plateforme()); if (!murs.length) return;
+  ctx.save(); ctx.beginPath(); for (const M of murs) M.forEach((q, i) => (i ? ctx.lineTo(...toS(q)) : ctx.moveTo(...toS(q))));
   ctx.lineCap = "butt"; ctx.strokeStyle = C.building; ctx.lineWidth = Math.max(2.5, 0.3 * view.s); ctx.stroke(); ctx.restore();
 }
-// Hauteur du sol fini en un point : celle de son niveau, ou de la rampe. `m` : un point du même niveau, quand le premier est sur une limite.
+// Hauteur sur la rampe d'accès, ou sur ce qui la suit jusqu'à la limite ; null ailleurs. `m` choisit le tronçon.
+function surAcces(p, x, y, m) {
+  const { axe: A, dir: D, demi, sol } = p.acces, n = A.length - 1, mur = (i, k) => demi[i][k] + 0.15, large = (i, k) => sol[i][k] > demi[i][k] + 0.31;
+  const fond = (i, k) => { const e = (large(i, k) ? sol[i][k] : mur(i, k)) * (k ? -1 : 1); return [A[i][0] - D[i][1] * e, A[i][1] + D[i][0] * e]; };
+  const sur = (i, [a, b]) => { // entre les deux travers du tronçon, qui ne sont pas parallèles dans une courbe
+    const u = (a - A[i - 1][0]) * D[i - 1][0] + (b - A[i - 1][1]) * D[i - 1][1], v = (A[i][0] - a) * D[i][0] + (A[i][1] - b) * D[i][1], t = Math.max(0, Math.min(1, u / Math.max(1e-9, u + v)));
+    const o = [0, 1, 2].map((k) => A[i - 1][k] + (A[i][k] - A[i - 1][k]) * t), dx = a - o[0], dy = b - o[1]; return { u, v, t, o, dx, dy, e: D[i][0] * dy - D[i][1] * dx };
+  };
+  // Jusqu'au milieu du mur, puis, là où la limite est proche, jusqu'à elle.
+  const dedans = (i, r, q) => {
+    const k = r.e > 0 ? 0 : 1; if (Math.abs(r.e) <= mur(i - 1, k) + (mur(i, k) - mur(i - 1, k)) * r.t + 0.01) return true; if (!large(i - 1, k) && !large(i, k)) return false;
+    const [a, b] = [fond(i - 1, k), fond(i, k)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / l * (k ? 1 : -1) > -0.01;
+  };
+  let rang = 0, mieux = Infinity; const q = m || [x, y];
+  for (let i = 1; i <= n; i++) { const r = sur(i, q), e = Math.abs(r.e); if (r.u > -0.005 && r.v > -0.005 && e < mieux && dedans(i, r, q)) { rang = i; mieux = e; } }
+  if (!rang) return null; const r = sur(rang, [x, y]); return r.o[2] + (p.montee[0] * r.dx + p.montee[1] * r.dy) * (rang - 1 + r.t) / n;
+}
+// Hauteur du sol fini en un point : celle de son niveau, ou d'une rampe. `m` : un point du même niveau, quand le premier est sur une limite.
 function solFini(p, x, y, m) {
+  const acces = p.acces ? surAcces(p, x, y, m) : null; if (acces !== null) return acces;
   const plan = (n) => n.cote + (x - n.repere[0]) * p.montee[0] + (y - n.repere[1]) * p.montee[1]; if (!p.liaisons) return plan(p);
   const vers = (d, l, [a, b]) => (a - l.o[0]) * d[0] + (b - l.o[1]) * d[1]; let k = 0;
   for (const l of p.liaisons) {

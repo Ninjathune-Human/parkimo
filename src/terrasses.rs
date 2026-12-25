@@ -4,7 +4,8 @@
 //! Le décroché laisse chaque bout de la rampe s'ouvrir de plain-pied : sa tête sur le niveau haut, son
 //! pied sur le niveau bas. L'implantation est cherchée en comptant les places de chaque plan.
 
-use crate::geom::{rotate_rings, strip_intervals, v2, Quad, V2};
+use crate::acces::{self, Acces, Trace};
+use crate::geom::{rotate_rings, strip_intervals, v2, Quad, Region, V2};
 use crate::model::{Params, Site, P2};
 use crate::normes::{longueur_rampe, nf, pente_rampe};
 use crate::plateforme::Terrain;
@@ -22,6 +23,10 @@ const PALIER: [f64; 2] = [9.0, 7.0];
 const DEMI_TOUR: f64 = 13.0;
 /// Places qu'on accepte de perdre pour que le trafic d'une rampe ne fasse pas demi-tour.
 const PRIX_DEMI_TOUR: usize = 2;
+/// Terre déplacée en plus ou en moins qu'une place justifie (m³) : hypothèse, de l'ordre du coût d'une place de surface.
+const PRIX_PLACE: f64 = 250.0;
+/// Surface d'une place avec sa part d'allée (m²).
+const SURFACE_PLACE: f64 = 25.0;
 /// En dessous de ce dénivelé, une rampe ne vaut pas la place qu'elle prend.
 const DENIVELE_MIN: f64 = 1.0;
 /// Demi-largeur d'une rampe à double sens, entre murs.
@@ -184,12 +189,15 @@ impl Coupe {
 
 /// Zone de circulation et cœur d'un parc en niveaux : la zone stationnable moins la profondeur des
 /// places, sauf le long des murs que longe une voie.
-pub fn bande(b: &MultiPolygon<f64>, coupes: &[Coupe], d: f64) -> MultiPolygon<f64> {
+pub fn bande(b: &MultiPolygon<f64>, coupes: &[Coupe], acces: Option<&Trace>, d: f64) -> MultiPolygon<f64> {
     let morceaux = b.0.iter().flat_map(|p| {
         let seul = MultiPolygon::new(vec![p.clone()]);
         let k = p.exterior().0.first().map_or(0, |c| niveau(coupes, v2(c.x, c.y)));
         let voisins = [k.checked_sub(1).map(|i| (i, false)), (k < coupes.len()).then_some((k, true))];
-        let ouverts: Vec<Quad> = voisins.into_iter().flatten().filter(|&(i, dessus)| coupes[i].voies[!dessus as usize]).flat_map(|(i, dessus)| coupes[i].au_dela(dessus, d)).collect();
+        let mut ouverts: Vec<Quad> = voisins.into_iter().flatten().filter(|&(i, dessus)| coupes[i].voies[!dessus as usize]).flat_map(|(i, dessus)| coupes[i].au_dela(dessus, d)).collect();
+        if let Some(t) = acces.filter(|t| t.acces.voie && niveau(coupes, t.bout()) == k) {
+            ouverts.extend(t.emprise(MUR + 0.01));
+        }
         if ouverts.is_empty() {
             return region::erode(&seul, d).0;
         }
@@ -200,9 +208,13 @@ pub fn bande(b: &MultiPolygon<f64>, coupes: &[Coupe], d: f64) -> MultiPolygon<f6
 
 /// Contour en plan d'un mur, de part et d'autre de son axe.
 pub fn contour_mur(axe: &[[f64; 4]]) -> Vec<P2> {
-    let [Some(a), Some(b)] = [axe.first(), axe.last()].map(|x| x.map(|p| v2(p[0], p[1]))) else { return Vec::new() };
-    let n = (b - a).norm().left() * (MUR / 2.0);
-    [a + n, b + n, b - n, a - n].map(|p| [p.x, p.y]).to_vec()
+    let p: Vec<V2> = axe.iter().map(|p| v2(p[0], p[1])).collect();
+    let n = p.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    let normale = |i: usize| (p[(i + 1).min(n - 1)] - p[i.saturating_sub(1)]).norm().left() * (MUR / 2.0);
+    (0..n).map(|i| p[i] + normale(i)).chain((0..n).rev().map(|i| p[i] - normale(i))).map(|p| [p.x, p.y]).collect()
 }
 
 fn denivele(l: f64, p: f64) -> f64 {
@@ -236,6 +248,9 @@ struct Recherche<'a> {
     /// Zone stationnable, dans ce repère.
     zone: Vec<Vec<V2>>,
     entrees: Vec<Quad>,
+    /// La même zone dans le repère du plan, et la parcelle.
+    dedans: Region,
+    parcelle: Region,
 }
 
 impl Recherche<'_> {
@@ -270,8 +285,8 @@ impl Recherche<'_> {
             coupes.push(coupe);
         }
         // La longueur de chaque rampe suit du dénivelé entre ses deux niveaux.
-        let naturel = self.terrain.bases(g, &coupes, false);
-        let bases = self.terrain.bases(g, &coupes, true);
+        let naturel = self.terrain.bases(g, &coupes, None, false);
+        let bases = self.terrain.bases(g, &coupes, None, true);
         let chutes: Vec<[f64; 2]> = coupes.iter().enumerate().map(|(k, c)| [&bases, &naturel].map(|b| self.terrain.chute(b, c, k).abs())).collect();
         for (((c, [h, voulu]), (a, b)), choix) in coupes.iter_mut().zip(chutes).zip(jeux).zip(choix).filter(|x| x.0 .0 .0.a_rampe()) {
             if h < DENIVELE_MIN.min(voulu - 0.02) {
@@ -286,14 +301,93 @@ impl Recherche<'_> {
         (!coupes.iter().enumerate().any(gene)).then_some(coupes)
     }
 
-    fn valeur(&mut self, coupes: &[Coupe]) -> Valeur {
+    /// Hauteur de la voie au-dessus du niveau de l'entrée, sans rampe d'accès.
+    fn ecart_a_la_voie(&self, coupes: &[Coupe]) -> Option<f64> {
+        let (p, voie) = *self.terrain.acces.first()?;
+        let bases = self.terrain.bases(&self.site.plateforme, coupes, None, true);
+        Some(voie - bases[niveau(coupes, p)] - self.terrain.montee.dot(p))
+    }
+
+    /// Un écart que l'entrée ne rattrape pas avant la voie du parc : 5 % sur 4 m, puis 18 %.
+    fn acces_requis(&self, coupes: &[Coupe]) -> bool {
+        let p = &self.site.params;
+        let s = self.site.entries.first().and_then(|e| self.site.setbacks.get(e.edge)).copied().unwrap_or(0.0) + if p.perimeter { p.row_d() } else { 0.0 };
+        let rattrape = nf::PENTE_DEBOUCHE_MAX.v * s.min(nf::LONGUEUR_DEBOUCHE.v) + nf::PENTE_RAMPE_MAX.v * (s - nf::LONGUEUR_DEBOUCHE.v).max(0.0);
+        self.ecart_a_la_voie(coupes).is_some_and(|h| h.abs() > rattrape)
+    }
+
+    /// Rampes d'accès qui tiennent avec ce découpage, et ce que chacune laisse à rattraper en relevant ou en baissant le niveau (m).
+    fn acces(&self, coupes: &[Coupe]) -> Vec<(Acces, f64)> {
+        let (g, params) = (&self.site.plateforme, &self.site.params);
+        let Some((_, d0)) = acces::entree(&self.site) else { return Vec::new() };
+        let bases = self.terrain.bases(g, coupes, None, true);
+        // Directions : tout droit, le long des murs, le long des grands côtés de la parcelle.
+        let mut sens = vec![d0, self.e, -self.e];
+        let contour = &self.site.parcel;
+        for i in 0..contour.len() {
+            let c = pt(contour[(i + 1) % contour.len()]) - pt(contour[i]);
+            if c.len() > 10.0 {
+                sens.extend([c.norm(), -c.norm()]);
+            }
+        }
+        let mut uniques: Vec<V2> = Vec::new();
+        for d in sens {
+            if d.dot(d0) > -0.3 && uniques.iter().all(|v| v.dot(d) < 0.995) {
+                uniques.push(d);
+            }
+        }
+        let emprises: Vec<Quad> = coupes.iter().flat_map(|c| c.emprises().into_iter().chain(c.paliers(params))).collect();
+        let gene = |q: &Quad| emprises.iter().any(|e| e.overlaps(q));
+        let recul = self.site.entries.first().and_then(|e| self.site.setbacks.get(e.edge)).copied().unwrap_or(0.0);
+        let trace = |l1: f64, d: V2, l: f64, cote: f64, voie: bool| Trace::new(&self.site, Acces { l1, sens: [d.x, d.y], l, cote, voie });
+        let montant = |t: &Trace| self.terrain.montant(&bases, t, niveau(coupes, t.bout()));
+        let mut out = Vec::new();
+        for (i, d) in uniques.iter().enumerate() {
+            let virage = d0.cross(*d).atan2(d0.dot(*d)).abs();
+            let arc = if virage < 0.02 { 0.0 } else { acces::RAYON * virage };
+            for l1 in (0..if i == 0 { 1 } else { 12 }).map(|k| 4.0 + 2.0 * k as f64) {
+                // La longueur suit l'écart au bout de la rampe.
+                let Some((h, perte)) = trace(l1, *d, l1 + arc + 20.0, 1.0, true).map(|t| (montant(&t), t.acces.l - t.portee())) else { continue };
+                let voulue = ((acces::longueur(h.abs(), g.rampe, h < 0.0) + perte) * 2.0).ceil() / 2.0;
+                let Some(t) = trace(l1, *d, voulue.max(l1 + arc), 1.0, true) else { continue };
+                // Elle s'arrête avant ce qui la gêne ; à l'entrée, elle traverse le recul.
+                let tient = |(i, q): (usize, &Quad)| {
+                    let s = t.pas * i as f64;
+                    let dans = if s <= recul + 1.0 { s < 1.5 || self.parcelle.contains_quad(q, 0.05) } else { self.dedans.contains_quad(q, 0.05) };
+                    dans && !gene(q)
+                };
+                let libre = t.pas * t.emprise(MUR).iter().enumerate().take_while(|x| tient(*x)).count() as f64;
+                for (cote, voie) in [(1.0, true), (1.0, false), (-1.0, true), (-1.0, false)] {
+                    let mut l = if libre >= voulue - 1e-6 { voulue } else { libre.floor() };
+                    while l >= (l1 + arc).max(8.0) {
+                        let Some(t) = trace(l1, *d, l, cote, voie) else { break };
+                        let palier = t.palier(params);
+                        if self.dedans.contains_quad(&palier, 0.05) && !gene(&palier) {
+                            let h = montant(&t);
+                            out.push((t.acces, (h.abs() - acces::denivele(t.portee(), g.rampe, h < 0.0)).max(0.0)));
+                            break;
+                        }
+                        l -= 1.0;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// `sure` : sans les places qu'une voiture n'atteint pas ; plus long, et jamais plus.
+    fn valeur(&mut self, coupes: &[Coupe], sure: bool) -> Valeur {
+        self.site.params.rouler = sure;
         self.site.coupes = coupes.to_vec();
         let lay = crate::solve_flow(&self.site, None, Vec::new());
         let milieu = |q: &[P2; 4]| q.iter().fold(v2(0.0, 0.0), |s, p| s + pt(*p) * 0.25);
         let mut garnis = vec![false; coupes.len() + 1];
         lay.stalls.iter().for_each(|s| garnis[niveau(coupes, milieu(&s.q))] = true);
         // On arrive par une entrée, puis par la rampe d'avant. À côté de la rampe, il faut faire demi-tour.
-        let entree = self.entrees.first().map(|q| (q.0[0] + q.0[1]) * 0.5);
+        let entree = match self.site.acces.and_then(|a| Trace::new(&self.site, a)) {
+            Some(t) => Some(t.bout()),
+            None => self.entrees.first().map(|q| (q.0[0] + q.0[1]) * 0.5),
+        };
         let rang = entree.map_or(0, |p| niveau(coupes, p));
         let a_cote = |k: usize| {
             let descend = k >= rang;
@@ -306,45 +400,123 @@ impl Recherche<'_> {
     }
 }
 
-/// Murs et rampes d'un parc de surface en niveaux ; vide pour un seul niveau.
-pub fn chercher(site: &Site) -> Result<Vec<Coupe>, &'static str> {
-    let n = site.plateforme.niveaux.clamp(1, 3) as usize;
+/// Ce que le calcul pose avant le plan : murs et rampes entre niveaux, rampe d'accès, et ce qui n'a pas tenu.
+#[derive(Default)]
+pub struct Pose {
+    pub coupes: Vec<Coupe>,
+    pub acces: Option<Acces>,
+    pub avis: Vec<&'static str>,
+}
+
+/// Murs et rampes d'un parc de surface ; rien pour un ouvrage, ou sans relief.
+pub fn chercher(site: &Site) -> Pose {
+    let g = &site.plateforme;
+    let n = g.niveaux.clamp(1, 3) as usize;
     let ouvrage = site.ouvrage.as_ref().is_some_and(|o| o.actif) || site.pente.as_ref().is_some_and(|o| o.actif);
-    let terrain = site.relief.as_ref().filter(|_| n > 1 && !ouvrage).and_then(|r| Terrain::nouveau(site, r, site.params.angle.unwrap_or(0.0)));
-    let Some(terrain) = terrain else { return Ok(Vec::new()) };
-    if site.coupes.len() + 1 == n {
-        return Ok(site.coupes.clone());
+    let terrain = site.relief.as_ref().filter(|_| (n > 1 || g.acces) && !ouvrage).and_then(|r| Terrain::nouveau(site, r, site.params.angle.unwrap_or(0.0)));
+    let Some(terrain) = terrain else { return Pose::default() };
+    if site.tenir && site.coupes.len() + 1 == n {
+        return Pose { coupes: site.coupes.clone(), acces: site.acces.filter(|_| g.acces), avis: Vec::new() };
     }
     let u = if terrain.pente.len() > 1e-6 { terrain.pente.norm() } else { v2(0.0, 1.0) };
     let e = v2(u.y, -u.x);
     // Calcul rapide pour comparer : rangées cherchées autour de la direction du mur.
-    let mut nu = Site { relief: None, coupes: Vec::new(), ..site.clone() };
-    (nu.params.quick, nu.params.compter) = (true, true);
+    let mut nu = Site { relief: None, coupes: Vec::new(), acces: None, ..site.clone() };
+    (nu.params.quick, nu.params.compter, nu.params.rouler) = (true, true, false);
     nu.params.angle_hint = Some(e.y.atan2(e.x).to_degrees());
-    let z = region::build(&nu).ok_or("Parcelle invalide")?;
+    let Some(z) = region::build(&nu) else { return Pose::default() };
     let entrees = crate::entry_quads(&nu, &z.parcel, z.parcel_sign);
-    let zone = rotate_rings(&region::rings_of(&z.b, 15.0), e.x, -e.y);
-    let (bas, haut) = zone.iter().flatten().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.y), b.max(p.y)));
-    let mut r = Recherche { site: nu, terrain, e, u, zone, entrees };
+    let libre = region::rings_of(&z.b, 15.0);
+    let zone = rotate_rings(&libre, e.x, -e.y);
+    let mut r = Recherche { site: nu, terrain, e, u, zone, entrees, dedans: Region::new(libre), parcelle: Region::new(vec![z.parcel.clone()]) };
+    let aire = region::mp_area(&z.b);
+    let mut avis = Vec::new();
+    let mut plans = if n > 1 { niveaux(&mut r, n, aire) } else { Vec::new() };
+    if plans.is_empty() {
+        if n > 1 {
+            avis.push("Pas la place de ces niveaux et de leurs rampes : la parcelle reste sur un seul");
+        }
+        plans.push(Vec::new());
+    }
+    if !(g.acces && r.acces_requis(&plans[0])) {
+        return Pose { coupes: plans.swap_remove(0), acces: None, avis };
+    }
+    // La rampe d'accès prend de la place au plan ; trop courte, elle oblige à relever ou à baisser le niveau.
+    let sans = r.valeur(&plans[0], false).1 as f64;
+    let prix = |manque: f64| manque * aire / PRIX_PLACE;
+    // Le mieux qu'on puisse attendre : la terre en plus, et la moitié au moins des places que couvre la rampe.
+    let espoir = |manque: f64, a: &Acces| sans - prix(manque) - 0.5 * a.l * nf::VOIE_DROITE_DOUBLE_SENS.v / SURFACE_PLACE;
+    // Une rampe par découpage, celle qui promet le plus, puis les autres pour les trois où elle a le mieux réussi.
+    plans.truncate(40);
+    let mut essais: Vec<Vec<(f64, Acces, f64)>> = plans.iter().map(|c| r.acces(c).into_iter().map(|(a, m)| (espoir(m, &a), a, prix(m))).collect()).collect();
+    essais.iter_mut().for_each(|e| e.sort_by(|a, b| b.0.total_cmp(&a.0)));
+    let mut mieux: Option<((bool, f64), usize, Acces)> = None;
+    let mut essayer = |k: usize, e: &(f64, Acces, f64), mieux: &mut Option<((bool, f64), usize, Acces)>| {
+        let mut v = (false, f64::MIN);
+        // Rien à attendre d'un espoir déjà dépassé.
+        if mieux.as_ref().is_some_and(|x| x.0 .0 && e.0 < x.0 .1) {
+            return v;
+        }
+        r.site.acces = Some(e.1);
+        for sure in [false, true] {
+            let x = r.valeur(&plans[k], sure);
+            v = (x.0, x.1 as f64 - e.2);
+            if !mieux.as_ref().is_none_or(|m| (v.0 && !m.0 .0) || (v.0 == m.0 .0 && v.1 > m.0 .1 + 1e-9)) {
+                break;
+            }
+            if sure {
+                *mieux = Some((v, k, e.1));
+            }
+        }
+        v
+    };
+    let mut premiers: Vec<((bool, f64), usize)> = essais.iter().enumerate().filter_map(|(k, e)| Some((essayer(k, e.first()?, &mut mieux), k))).collect();
+    premiers.sort_by(|a, b| b.0 .0.cmp(&a.0 .0).then(b.0 .1.total_cmp(&a.0 .1)));
+    for &(_, k) in premiers.iter().take(3) {
+        for e in essais[k].iter().skip(1).take(40) {
+            essayer(k, e, &mut mieux);
+        }
+    }
+    match mieux.filter(|m| m.0 .0) {
+        Some((_, k, acces)) => Pose { coupes: plans.swap_remove(k), acces: Some(acces), avis },
+        None => {
+            avis.push("Pas la place d'une rampe d'accès : l'écart avec la voie reste à rattraper");
+            Pose { coupes: plans.swap_remove(0), acces: None, avis }
+        }
+    }
+}
 
+/// Découpages en `n` niveaux, du meilleur au moins bon.
+fn niveaux(r: &mut Recherche, n: usize, aire: f64) -> Vec<Vec<Coupe>> {
+    let (bas, haut) = r.zone.iter().flatten().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.y), b.max(p.y)));
     // Autour d'un partage égal de la pente, un mur après l'autre : d'abord à grands pas, puis autour du
     // meilleur. À places égales, le partage le plus régulier.
     let part = (haut - bas) / n as f64;
     let egal = |k: usize| haut - part * (k + 1) as f64;
     let pas = (part / 12.0).min(1.0);
     let depart: Vec<Choix> = (0..n - 1).map(|k| Choix { y: egal(k), sens: if k == 0 { 1.0 } else { -1.0 }, part: 0.0, voies: [true; 2] }).collect();
-    let mut mieux: Option<((Valeur, f64), Vec<Choix>, Vec<Coupe>)> = None;
-    let mut essayer = |choix: Vec<Choix>, mieux: &mut Option<((Valeur, f64), Vec<Choix>, Vec<Coupe>)>| {
+    type Vu = ((Valeur, f64), Vec<Choix>, Vec<Coupe>);
+    let mut vus: Vec<Vu> = Vec::new();
+    let mut essayer = |choix: Vec<Choix>, mieux: &mut Option<Vu>| {
         let coupes = r.monter(&choix)?;
         let decale: f64 = choix.iter().enumerate().map(|(k, c)| (c.y - egal(k)).abs()).sum();
-        let valeur = r.valeur(&coupes);
-        if mieux.as_ref().is_none_or(|m| valeur > m.0 .0 || (valeur == m.0 .0 && decale < m.0 .1 - 1e-9)) {
-            *mieux = Some(((valeur, decale), choix, coupes));
+        let devant = |v: Valeur| mieux.as_ref().is_none_or(|m| v > m.0 .0 || (v == m.0 .0 && decale < m.0 .1 - 1e-9));
+        let mut valeur = r.valeur(&coupes, false);
+        let mut gagne = devant(valeur);
+        if gagne {
+            valeur = r.valeur(&coupes, true);
+            gagne = devant(valeur);
         }
+        let vu = ((valeur, decale), choix, coupes);
+        if gagne {
+            *mieux = Some(vu.clone());
+        }
+        vus.push(vu);
         Some(valeur)
     };
+    let mut mieux: Option<Vu> = None;
     // Une petite parcelle se calcule vite, et un mètre y change plus de choses.
-    let (retenues, passes) = match region::mp_area(&z.b) {
+    let (retenues, passes) = match aire {
         a if a < 6000.0 => (16, 2),
         a if a < 12000.0 => (8, 2),
         _ => (5, 1),
@@ -379,5 +551,13 @@ pub fn chercher(site: &Site) -> Result<Vec<Coupe>, &'static str> {
             essayer(c, &mut mieux);
         }
     }
-    mieux.filter(|m| m.0 .0 .0).map(|m| m.2).ok_or("Pas la place de ces niveaux et de leurs rampes : la parcelle reste sur un seul")
+    vus.retain(|m| m.0 .0 .0);
+    vus.sort_by(|a, b| b.0 .0.cmp(&a.0 .0).then(a.0 .1.total_cmp(&b.0 .1)));
+    let mut plans: Vec<Vec<Coupe>> = Vec::new();
+    for (.., coupes) in vus {
+        if !plans.contains(&coupes) {
+            plans.push(coupes);
+        }
+    }
+    plans
 }

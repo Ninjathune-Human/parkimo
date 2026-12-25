@@ -4,6 +4,7 @@
 //! → places périphériques (bords droits et courbes) → anneau de circulation → rangées doubles
 //! optimisées (orientation × décalage) → accès, connectivité, PMR, IRVE → métriques.
 
+pub mod acces;
 pub mod circulation;
 pub mod commandes;
 pub mod conformite;
@@ -24,6 +25,7 @@ pub mod plateforme;
 pub mod proj;
 pub mod projet;
 pub mod region;
+pub mod roulage;
 pub mod relief;
 pub mod resume;
 pub mod rows;
@@ -71,6 +73,37 @@ fn entry_quads(site: &Site, parcel: &[V2], sign: f64) -> Vec<Quad> {
         .collect()
 }
 
+/// Dans une pointe de la parcelle, un accès s'arrête avant l'allée ou n'en touche qu'un coin. Il se
+/// prolonge alors jusqu'à la trouver sur toute sa largeur ; à défaut, un tronçon en biais le relie au
+/// point le plus proche où elle est large. Renvoie ces tronçons.
+fn raccorder(entries: &mut [Quad], z: &region::Zones, p: &model::Params) -> Vec<Quad> {
+    let large = Region::new(region::rings_of(&region::erode(&z.band, p.aisle.min(p.row_aisle()) * 0.5 - 0.3), 0.0));
+    let libre = Region::new(region::rings_of(&z.b, 0.0));
+    let mut biais = Vec::new();
+    for q in entries.iter_mut().filter(|_| !large.is_empty()) {
+        let (o, n) = ((q.0[0] + q.0[1]) * 0.5, (q.0[3] - q.0[0]).norm());
+        let (fond, bord) = ((q.0[3] - q.0[0]).len(), (q.0[1] - q.0[0]) * 0.5);
+        let pas = |k: usize| k as f64 * 0.25;
+        if (0..).map(pas).take_while(|t| *t <= fond).any(|t| large.contains(o + n * t)) {
+            continue;
+        }
+        let tout_droit = (1..=60).map(|k| fond + pas(k)).take_while(|t| [bord, -bord].iter().all(|b| libre.contains(o + n * *t + *b))).find(|t| large.contains(o + n * *t));
+        if let Some(t) = tout_droit {
+            *q = Quad([q.0[0], q.0[1], q.0[1] + n * t, q.0[0] + n * t]);
+            continue;
+        }
+        let bout = o + n * (fond - bord.len());
+        let sur = |a: V2, b: V2| a + (b - a) * ((bout - a).dot(b - a) / (b - a).dot(b - a).max(1e-9)).clamp(0.0, 1.0);
+        let plus_pres = |a: &V2, b: &V2| (*a - bout).len().total_cmp(&(*b - bout).len());
+        let points = large.rings.iter().flat_map(|r| (0..r.len()).map(|i| sur(r[i], r[(i + 1) % r.len()])));
+        if let Some(c) = points.min_by(plus_pres).filter(|c| (*c - bout).len() < 20.0) {
+            let d = (c - bout).norm();
+            biais.push(Quad::on_base(bout - d.left() * bord.len(), bout + d.left() * bord.len(), d, (c - bout).len()));
+        }
+    }
+    biais
+}
+
 /// Cheminements devant les portes : largeur de la porte, du mur jusqu'à la chaussée.
 fn door_walks(site: &Site) -> Vec<Quad> {
     let p = &site.params;
@@ -100,12 +133,17 @@ pub fn entry_turns(site: &Site, parcel: &[V2], entries: &[Quad]) -> (Vec<Quad>, 
     let r = ENTRY_RADIUS;
     let n = parcel.len();
     let (mut keep, mut fillets) = (Vec::new(), Vec::new());
-    for (e, q) in site.entries.iter().filter(|e| e.edge < n).zip(entries) {
+    // Au bout d'une rampe d'accès, c'est le palier qui rejoint l'allée.
+    let rampe = usize::from(site.acces.is_some());
+    for (e, q) in site.entries.iter().filter(|e| e.edge < n).zip(entries).skip(rampe) {
         let (a, b) = (q.0[0], q.0[1]);
         let u = (b - a).norm();
         let nn = (q.0[3] - q.0[0]).norm();
         let s = site.setbacks.get(e.edge).copied().unwrap_or(0.0);
         let depth = s + if p.perimeter { p.row_d() } else { 0.0 };
+        if (q.0[3] - q.0[0]).len() > depth + p.row_aisle() * 0.6 + 0.1 {
+            continue; // prolongé dans une pointe : il n'y a pas de front d'allée à cet endroit
+        }
         for (corner, side) in [(a, -u), (b, u)] {
             let k = corner + nn * depth;
             keep.push(Quad([k, k + side * r, k + side * r - nn * r, k - nn * r]));
@@ -218,11 +256,11 @@ pub(crate) fn mp_of_quads(qs: &[Quad]) -> MultiPolygon<f64> {
 
 pub fn solve(site: &Site) -> Layout {
     // Plusieurs niveaux : murs et rampes sont posés d'abord, le plan se calcule autour.
-    let (coupes, avis) = terrasses::chercher(site).map_or_else(|e| (Vec::new(), Some(e)), |c| (c, None));
-    let pose = (coupes != site.coupes).then(|| Site { coupes, ..site.clone() });
+    let terrasses::Pose { coupes, acces, avis } = terrasses::chercher(site);
+    let pose = (coupes != site.coupes || acces != site.acces).then(|| Site { coupes, acces, ..site.clone() });
     let site = pose.as_ref().unwrap_or(site);
     let mut lay = solve_plan(site);
-    lay.warnings.extend(avis.map(String::from));
+    lay.warnings.extend(avis.into_iter().map(String::from));
     ombrage::couvrir(site, &mut lay);
     lay.plateforme = plateforme::calculer(site, &lay);
     if let Some(o) = &mut lay.ouvrage {
@@ -296,7 +334,10 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
         out.warnings.push("Parcelle invalide".into());
         return out;
     };
-    let entries = entry_quads(site, &z.parcel, z.parcel_sign);
+    let mut entries = entry_quads(site, &z.parcel, z.parcel_sign);
+    // Au bout d'une rampe d'accès, c'est le palier qui rejoint l'allée.
+    let rampe = usize::from(site.acces.is_some());
+    let biais = raccorder(&mut entries[rampe..], &z, p);
     let (turn_keep, turn_fillets) = entry_turns(site, &z.parcel, &entries);
     let mut keepout = entries.clone();
     keepout.extend(turn_keep.iter().copied());
@@ -305,9 +346,21 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
     let walks = door_walks(site);
     keepout.extend(walks.iter().copied());
     // Entre deux niveaux : une rampe et ses paliers, sans place.
-    let rampes: Vec<Quad> = site.coupes.iter().flat_map(|c| c.rampe().into_iter().chain(c.paliers(p))).collect();
-    keepout.extend(rampes.iter().copied());
+    let mut murs: Vec<[V2; 2]> = site.coupes.iter().flat_map(|c| c.murs(&z.parcel)).collect();
+    let mut rampes = biais;
+    rampes.extend(site.coupes.iter().flat_map(|c| c.rampe().into_iter().chain(c.paliers(p))));
     keepout.extend(site.coupes.iter().flat_map(|c| c.bords()));
+    // Rampe d'accès : elle prolonge l'entrée jusqu'à son palier.
+    if let Some(t) = site.acces.and_then(|a| acces::Trace::new(site, a)) {
+        murs.extend(t.murs().iter().flat_map(|m| m.windows(2).map(|w| [w[0].0, w[1].0]).collect::<Vec<_>>()));
+        rampes.extend(t.chaussee());
+        rampes.push(t.palier(p));
+        entries[0] = t.seuil();
+        if t.acces.voie {
+            keepout.extend(t.emprise(terrasses::MUR + 0.5));
+        }
+    }
+    keepout.extend(rampes.iter().copied());
 
     let b_rings = region::rings_of(&z.b, 15.0);
     let b_region = Region::new(b_rings.clone());
@@ -383,8 +436,8 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
     };
     // Pointes : la chaussée plus étroite que l'allée (angles aigus, effilements) est retirée,
     // sauf l'aire de manœuvre devant les places périphériques. Au relâchement seulement : pendant
-    // un glisser, le calcul direct reste léger, sauf en niveaux : un passage trop étroit y coupe la voie.
-    let paved = if p.quick && site.coupes.is_empty() {
+    // un glisser, le calcul direct reste léger, sauf avec des rampes : un passage trop étroit y coupe la voie.
+    let paved = if p.quick && site.coupes.is_empty() && site.acces.is_none() {
         paved
     } else {
         let mut w = if narrowed { one } else { p.aisle };
@@ -408,7 +461,7 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
         }
     };
     // Arrondis d'entrée : la chaussée gagne l'angle de part et d'autre de chaque accès.
-    let paved = if turn_fillets.is_empty() {
+    let mut paved = if turn_fillets.is_empty() {
         paved
     } else {
         let f: Vec<MultiPolygon<f64>> = turn_fillets
@@ -421,19 +474,33 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
     // Connectivité depuis les accès.
     let mut blockers = acc.blockers.clone();
     blockers.extend(acc.islands.iter().copied());
+    // Un mur ne se traverse pas : assez épais ici pour la grille du contrôle.
+    blockers.extend(murs.iter().map(|&[a, b]| { let n = (b - a).norm().left() * finish::CELL; Quad([a - n, b - n, b + n, a + n]) }));
     let mut stalls = acc.stalls;
-    let removed = finish::keep_reachable(
-        &mut stalls,
-        &drive_with_cross(&paved, &acc.cross),
-        &entries,
-        &blockers,
-    );
+    let circulable = drive_with_cross(&paved, &acc.cross);
+    let mut removed = finish::keep_reachable(&mut stalls, &circulable, &entries, &blockers);
+    if p.rouler && !murs.is_empty() && !entries.is_empty() {
+        let mut obstacles: Vec<Quad> = acc.blockers.iter().chain(&acc.islands).copied().collect();
+        obstacles.extend(stalls.iter().filter(|s| s.perimeter).map(|s| s.q.shrink(0.05)));
+        obstacles.extend(murs.iter().map(|&[a, b]| { let n = (b - a).norm().left() * (terrasses::MUR / 2.0); Quad([a - n, b - n, b + n, a + n]) }));
+        let mut ok = roulage::desservies(&stalls, &circulable, &entries, &obstacles, p.row_aisle() < 5.0).into_iter();
+        let n = stalls.len();
+        stalls.retain(|_| ok.next().unwrap());
+        removed += n - stalls.len();
+        // Un reste de chaussée qu'aucune place n'utilise et que rien ne relie redevient un espace planté.
+        let routes: Vec<V2> = stalls.iter().flat_map(|s| [1.0, 2.0, 3.0].map(|t| s.access_point(t))).collect();
+        let liens = mp_of_quads(&acc.cross.iter().chain(&entries).copied().collect::<Vec<_>>());
+        paved.0.retain(|m| {
+            let r = Region::new(region::rings_of(&MultiPolygon::new(vec![m.clone()]), 0.0));
+            routes.iter().any(|q| r.contains(*q)) || !MultiPolygon::new(vec![m.clone()]).intersection(&liens).0.is_empty()
+        });
+    }
     if site.entries.is_empty() {
         out.warnings
             .push("Aucun accès : connectivité non vérifiée".into());
     } else if removed > 0 {
         out.warnings
-            .push(format!("{removed} places sans accès retirées"));
+            .push(if removed > 1 { format!("{removed} places sans accès retirées") } else { "1 place sans accès retirée".into() });
     }
 
     if p.compter {
@@ -522,7 +589,7 @@ fn solve_flow(site: &Site, flow: Option<(circulation::Flow, circulation::Circula
             Some(c) => c,
             None => {
                 let hints = if p.oblique() { aisle_hints(&rows, &paved_rings, p, &stalls) } else { Vec::new() };
-                circulation::analyse(&paved_rings, &lanes, &entries, p.aisle, one, &rules, &hints)
+                circulation::analyse(&paved_rings, &lanes, &entries, &murs, p.aisle, one, &rules, &hints)
             }
         };
         for &(i, regular, actual) in &rows.narrowed {
