@@ -724,6 +724,15 @@ pub fn export(inp: &ExportIn) -> ExportOut {
             w.hatch("STR_POTEAUX", &l, &Fill::Solid);
             w.ring("STR_POTEAUX", q);
         }
+        if let Some(x) = &o.pietons {
+            for q in &x.bandes {
+                w.ring("PRJ_PIETONS", q);
+            }
+            for q in x.passages.iter().flat_map(crate::ouvrage::pietons::rayures) {
+                let l = vec![w.map(&q)];
+                w.hatch("PRJ_PIETONS", &l, &Fill::Solid);
+            }
+        }
         if let Some(x) = &o.enveloppe {
             for q in &x.voiles {
                 let l = vec![w.map(q)];

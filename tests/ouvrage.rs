@@ -871,3 +871,44 @@ fn voiles_et_facades_sortent_en_ifc_et_en_dxf() {
     let guids: std::collections::HashSet<_> = m.elements.iter().map(|e| &e.guid).collect();
     assert_eq!(guids.len(), m.elements.len());
 }
+
+#[test]
+fn le_reseau_pieton_est_d_un_seul_tenant_et_touche_chaque_porte() {
+    let implantations = [Implantation::Rangee, Implantation::Pignon, Implantation::Helice, Implantation::HeliceDouble, Implantation::HeliceAnneau, Implantation::HeliceFacade];
+    for (nom, imp) in ["rect", "courbe", "ruisseau"].into_iter().flat_map(|n| implantations.map(|i| (n, i))) {
+        let l = silo(nom, Ouvrage { implantation: imp, pietons: 0.8, ..Default::default() });
+        let o = l.ouvrage.as_ref().unwrap();
+        let p = o.pietons.as_ref().unwrap();
+        let tout: Vec<Quad> = p.bandes.iter().chain(&p.passages).map(quad).collect();
+        // Deux éléments se touchent si l'un, élargi de 2 cm, recouvre l'autre.
+        let mut vus = vec![false; tout.len()];
+        let mut pile = vec![0];
+        while let Some(i) = pile.pop() {
+            if std::mem::replace(&mut vus[i], true) { continue; }
+            pile.extend((0..tout.len()).filter(|&j| !vus[j] && tout[i].shrink(-0.02).overlaps(&tout[j])));
+        }
+        assert!(vus.iter().all(|v| *v), "{nom} {imp:?} : réseau en morceaux");
+        for q in &tout {
+            assert!(!l.stalls.iter().any(|s| quad(&s.q).shrink(0.03).overlaps(q)), "{nom} {imp:?} : bande dans une place");
+        }
+        for n in &o.noyaux {
+            let porte = [(n.q[2][0] + n.q[3][0]) / 2.0, (n.q[2][1] + n.q[3][1]) / 2.0];
+            let autour = Quad([v2(porte[0] - 0.05, porte[1] - 0.05), v2(porte[0] + 0.05, porte[1] - 0.05), v2(porte[0] + 0.05, porte[1] + 0.05), v2(porte[0] - 0.05, porte[1] + 0.05)]);
+            assert!(tout.iter().any(|q| q.shrink(-0.02).overlaps(&autour)), "{nom} {imp:?} : {} sans accès piéton", n.cle);
+        }
+        for r in &o.rampes {
+            let contour = Region::new(vec![r.contour.iter().map(|q| v2(q[0], q[1])).collect()]);
+            assert!(!p.bandes.iter().map(quad).any(|q| (0..4).any(|i| contour.contains(q.shrink(0.05).0[i]))), "{nom} {imp:?} : bande dans une rampe");
+        }
+        // Une bande dans chaque allée le long des rangées.
+        assert!(p.bandes.len() >= o.allees_cles.iter().filter(|c| c.starts_with("AL/M") || c.starts_with("AL/D")).count());
+    }
+}
+
+#[test]
+fn une_bande_pietonne_laisse_cinq_metres_a_la_manoeuvre() {
+    let avec = |allee: f64| { let mut s = site("ruisseau"); s.params.aisle = allee; s.ouvrage = Some(Ouvrage { actif: true, niveaux: 3, pietons: 0.8, ..Default::default() }); parkimo::solve(&s) };
+    assert_eq!(constat(&avec(6.0), "nf.allee.bande").statut, Statut::Conforme);
+    assert_eq!(constat(&avec(5.5), "nf.allee.bande").statut, Statut::Ecart);
+    assert!(!silo("ruisseau", Ouvrage::default()).constats.iter().any(|c| c.code == "nf.allee.bande"));
+}

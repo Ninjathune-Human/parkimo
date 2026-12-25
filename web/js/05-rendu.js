@@ -225,6 +225,7 @@ function draw() {
       if (layout.ouvrage && layout.ouvrage.controle && nivActif() === "rdc") drawControle(layout.ouvrage.controle);
     }
     if (layout.ouvrage && VIS.noyaux) drawNoyaux(layout.ouvrage.noyaux);
+    if (layout.ouvrage && layout.ouvrage.pietons && VIS.pietons) drawPietons(layout.ouvrage.pietons);
     if (layout.ouvrage && VIS.structure) drawStructure(layout.ouvrage);
     if (layout.ouvrage && layout.ouvrage.enveloppe && VIS.facades) drawFacades(layout.ouvrage.enveloppe);
     if (layout.ouvrage && VIS.rampes && VIS.girations) drawGirations(nivGirations());
@@ -507,6 +508,16 @@ function drawStructure(o) {
     }
   }
   ctx.fillStyle = C.building; ctx.beginPath(); for (const q of [...o.poteaux, ...(o.enveloppe ? o.enveloppe.voiles : [])]) pathPoly(q); ctx.fill();
+}
+// Bandes et passages piétons (rayures de 0,50 m tous les mètres, d'équerre sur la marche).
+function drawPietons(p) {
+  ctx.save(); ctx.fillStyle = ctx.strokeStyle = C.stripe; ctx.globalAlpha = 0.28; ctx.beginPath(); for (const q of p.bandes) pathPoly(q); ctx.fill();
+  ctx.globalAlpha = 1; ctx.beginPath();
+  for (const q of p.passages) {
+    const l = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), n = Math.max(1, Math.floor(l - 0.25)), d = (l - (n - 0.5)) / 2, mi = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    for (let i = 0; i < n; i++) { const a = (d + i) / l, b = (d + i + 0.5) / l; pathPoly([mi(q[0], q[1], a), mi(q[0], q[1], b), mi(q[3], q[2], b), mi(q[3], q[2], a)]); }
+  }
+  ctx.fill(); ctx.restore();
 }
 // Façades du niveau montré : mur plein, ou lames en trait double.
 function drawFacades(e) {

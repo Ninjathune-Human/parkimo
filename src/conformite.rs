@@ -446,6 +446,10 @@ fn structure(out: &mut Vec<Constat>, site: &Site, o: &OuvrageOut, reglages: &Ouv
         }
         out.push(c);
     }
+    // Une bande piétonne se prend dans l'allée : ce qui reste doit suffire à la manœuvre.
+    if let Some((x, d)) = o.pietons.as_ref().zip(nf::dims_angle(90.0)) {
+        out.push(chiffre("nf.allee.bande", "Allée hors bande piétonne", metres(nf::SOURCE_TAB2), p.aisle - x.largeur, d.allee, true));
+    }
     // Largement ventilé : deux façades opposées ouvertes à moitié, à moins de 75 m, et 5 % du plancher.
     if let Some(x) = o.enveloppe.as_ref().filter(|_| reglages.largement_ventile) {
         let mut c = chiffre("ps.ventile", "Ouvertures en façade", Val { unite: POUR_CENT, ..ps::PSLV_OUVERTURE_FACADES }, 100.0 * x.ouvert.unwrap_or(0.0), 100.0 * ps::PSLV_OUVERTURE_FACADES.v, true);

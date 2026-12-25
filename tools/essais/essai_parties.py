@@ -62,6 +62,9 @@ with sync_playwright() as p:
         pg.select_option("#fa-sel", "ouverte"); pg.evaluate("ouvrirPartie('structure')"); verifie(name, "dalle sans poutre", not pg.evaluate("document.querySelector('#po-field').offsetHeight"))
         pg.click('#d-seg [data-d="moyenne"]'); pg.wait_for_function("layout.ouvrage.plancher.ossature", timeout=8000); pg.click('#po-seg [data-p="long"]'); pg.wait_for_timeout(300); verifie(name, "poutres en long", pg.evaluate("!layout.ouvrage.plancher.ossature.travers"))
         pg.select_option("#vo-sel", "tous"); pg.wait_for_function("layout.ouvrage.enveloppe.voiles.length >= 4", timeout=8000); pg.select_option("#vo-sel", "aucun"); pg.click('#d-seg [data-d="longue"]'); pg.wait_for_timeout(300)
+        # Bande piétonne : prise dans l'allée, sans perdre de place.
+        n = pg.evaluate("layout.metrics.stalls"); pg.evaluate("ouvrirPartie('voies')"); pg.fill("#p-silo_pietons", "0,8"); pg.wait_for_function("layout.ouvrage.pietons", timeout=8000)
+        verifie(name, "bande piétonne", pg.evaluate("layout.ouvrage.pietons.bandes.length >= 3 && layout.ouvrage.pietons.passages.length >= 1") and pg.evaluate("layout.metrics.stalls") == n); pg.fill("#p-silo_pietons", ""); pg.wait_for_function("!layout.ouvrage.pietons", timeout=8000)
         # Toucher une place sur le plan ouvre ses réglages ; le lien relie le panneau à la partie (pas sur téléphone).
         pg.evaluate("() => { fermerPartie(); setSel(null); fit(); }"); pg.wait_for_timeout(200)
         x, y = pg.evaluate("() => { const L = nivStalls(), q = L[Math.floor(L.length / 2)].q, c = toS([0, 1].map((k) => (q[0][k] + q[2][k]) / 2)), r = canvas.getBoundingClientRect(); return [c[0] + r.left, c[1] + r.top]; }")

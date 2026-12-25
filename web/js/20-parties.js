@@ -11,7 +11,7 @@ const PARTIES = [
   { id: "niveaux", nom: "Niveaux", pour: "silo", res: () => `${ouv() ? ouv().niveaux : params.silo_niveaux}, étage de ${m2c(params.silo_etage)} m`, mats: ["dalle"], geo: () => [ouv().dalle] },
   { id: "plateaux", nom: "Plateaux", pour: "pente", res: () => (pte() ? pte().nom : ""), mats: ["dalle"], geo: () => pte().niveaux.map((n) => n.dalle) },
   { id: "rangees", nom: "Rangées", pour: "surface", res: () => `${params.slant}°, ${params.angle === null ? "optimisées" : "imposées"}`, mats: ["place"], geo: () => layout.stalls.map((s) => s.q) },
-  { id: "voies", nom: "Voies", pour: "surface silo", calques: ["pvoirie", "sens"], res: () => `Allée de ${m2c((!params.silo && lay() && layout.row_aisle) || params.aisle)} m`, mats: ["enrobe"], geo: () => (ouv() ? ouv().allees : layout.circulation.axes.map((a) => bande(a.pts, a.w))) },
+  { id: "voies", nom: "Voies", pour: "surface silo", calques: ["pvoirie", "sens", "pietons"], res: () => `Allée de ${m2c((!params.silo && lay() && layout.row_aisle) || params.aisle)} m`, mats: ["enrobe"], geo: () => (ouv() ? ouv().allees : layout.circulation.axes.map((a) => bande(a.pts, a.w))) },
   { id: "voies", nom: "Voies et places", pour: "pente", calques: ["pvoirie", "places"], res: () => `Allée de ${m2c(params.aisle)} m`, mats: ["place"], geo: () => penteNiveau().voies },
   { id: "places", nom: "Places", pour: "surface silo", calques: ["places"], res: () => `${m2c(params.stall_w)} × ${m2c(params.stall_d)} m`, mats: ["place"], geo: () => nivStalls().map((s) => s.q) },
   { id: "route", nom: "Route", pour: "pente", res: () => `${m2c(params.pente_route)} m`, geo: () => [pte().elargissement] },
@@ -134,7 +134,7 @@ const ORDRE = ["escaliers", "escalier", "rampes", "rampe", "structure", "control
 function partieSous(w) { const L = parties().filter((p) => !p.muet); for (const id of ORDRE) { const p = L.find((x) => x.id === id); if (p && (!p.calques || visible(p)) && contours(p).some((q) => pointInPoly(w, q))) return id; } return null; }
 const partieDe = (mat) => (parties().find((p) => p.mats && p.mats.includes(mat) && !p.muet && p.id !== "rangees") || {}).id || null;
 // Ce que l'œil masque sur le plan disparaît aussi de la 3D.
-const CALQUE_3D = { noyau: "noyaux", poteau: "structure", poutre: "structure", plante: "ilots", noue: "ilots", batiment: "pbati", acrotere: "pbati", porte: "pbati", auvent: "pbati", trottoir: "pbati", rampe: "rampes", voile: "structure", garde_corps: "facades", mur: "facades", ventelle: "facades" };
+const CALQUE_3D = { noyau: "noyaux", poteau: "structure", poutre: "structure", plante: "ilots", noue: "ilots", batiment: "pbati", acrotere: "pbati", porte: "pbati", auvent: "pbati", trottoir: "pbati", rampe: "rampes", voile: "structure", pieton: "pietons", garde_corps: "facades", mur: "facades", ventelle: "facades" };
 const masque3D = (mat) => CALQUE_3D[mat] && !(params.pente && ["rampe", "mur"].includes(mat)) && !VIS[CALQUE_3D[mat]]; // la rampe et le mur d'un parc en pente n'ont pas d'œil
 
 // ---------------------------------------------------------------- vues : plan, 3D, coupe
