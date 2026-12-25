@@ -226,6 +226,7 @@ function draw() {
       ctx.stroke();
       if (layout.ouvrage && layout.ouvrage.controle && nivActif() === "rdc") drawControle(layout.ouvrage.controle);
     }
+    if (layout.ouvrage && layout.ouvrage.arrivee) drawArrivee(layout.ouvrage);
     if (layout.ouvrage && VIS.noyaux) drawNoyaux(layout.ouvrage.noyaux);
     if (layout.ouvrage && layout.ouvrage.pietons && VIS.pietons && !surface) drawPietons(layout.ouvrage.pietons);
     if (layout.ouvrage && VIS.structure && !surface) drawStructure(layout.ouvrage);
@@ -307,6 +308,15 @@ function draw() {
 
 // Rampes du niveau affiché : à R-1 et en surface, celles d'un parc enterré montent jusqu'au sol, à la pente de l'accès.
 function rampesVues(o) { const e = o.enterre; return e && !e.acces.dehors && ["dernier", "surface"].includes(nivActif()) ? o.rampes.map((r) => ({ ...r, pente: e.acces.pente })) : o.rampes; }
+// Arrivée par un étage : la passerelle au niveau qu'elle dessert, et le mur contre la terre qui dépasse le niveau montré.
+function drawArrivee(o) {
+  const a = o.arrivee, sol = a.cote + (etage().de || 0) * o.hauteur_etage;
+  if (auNiveauEntree() && VIS.pvoirie) { fillPoly(a.seuil, C.asphalt); drawRampes([{ contour: a.contour, axe: a.axe, forme: "droite", nom: "Passerelle", pente: a.pente }]); }
+  if (!VIS.structure) return;
+  ctx.save(); ctx.beginPath(); let trait = false;
+  for (let i = 0; i <= a.pied.length; i++) { const p = a.pied[i % a.pied.length], terre = p[2] > sol + 0.05; if (terre) { if (trait) ctx.lineTo(...toS(p)); else ctx.moveTo(...toS(p)); } trait = terre; }
+  ctx.lineCap = "butt"; ctx.strokeStyle = C.building; ctx.lineWidth = Math.max(2.5, 0.3 * view.s); ctx.stroke(); ctx.restore();
+}
 // Rampe d'accès dehors : murs, voie, palier, axe dans le sens de la descente.
 function drawAcces(e) {
   const a = e.acces; if (!a.dehors || !VIS.rampes) return;
@@ -571,7 +581,7 @@ function drawPietons(p) {
 // Façades du niveau montré : mur plein, ou lames en trait double.
 function drawFacades(e) {
   if (e.parement === "ouverte") return;
-  ctx.beginPath(); for (const q of nivActif() === "rdc" ? e.parois_rdc : e.parois) pathPoly(q);
+  ctx.beginPath(); for (const q of auNiveauEntree() ? e.parois_entree : e.parois) pathPoly(q);
   if (e.parement === "maconnerie") { ctx.save(); ctx.globalAlpha = 0.55; ctx.fillStyle = C.building; ctx.fill(); ctx.restore(); }
   ctx.strokeStyle = C.building; ctx.lineWidth = 1; ctx.stroke();
 }

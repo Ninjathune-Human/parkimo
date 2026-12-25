@@ -801,10 +801,10 @@ fn les_voiles_evitent_places_rampes_et_entrees() {
                 assert!(!l.stalls.iter().any(|s| quad(&s.q).shrink(0.02).overlaps(&v)), "{nom} {imp:?} : voile dans une place");
                 assert!(v.shrink(0.05).overlaps(&dalle));
                 // Au rez, le voile ne ferme pas une entrée : les parois et les voiles laissent un passage.
-                assert!(!x.parois_rdc.iter().any(|p| quad(p).shrink(0.05).overlaps(&v)), "{nom} : façade sur un voile");
+                assert!(!x.parois_entree.iter().any(|p| quad(p).shrink(0.05).overlaps(&v)), "{nom} : façade sur un voile");
             }
             let long = |l: &[[[f64; 2]; 4]]| l.iter().map(|q| cotes(q).0.max(cotes(q).1)).sum::<f64>();
-            assert!(long(&x.parois) - long(&x.parois_rdc) > 2.5, "{nom} {imp:?} : pas d'entrée au rez");
+            assert!(long(&x.parois) - long(&x.parois_entree) > 2.5, "{nom} {imp:?} : pas d'entrée au rez");
         }
     }
 }

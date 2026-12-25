@@ -183,7 +183,7 @@ fn au_bord(p: V2, c: &[V2]) -> f64 {
 }
 
 /// Altitude de la voie devant une entrée : médiane entre 1 et 4 m hors de la parcelle.
-fn voie(r: &Relief, p: V2, dehors: V2) -> Option<f64> {
+pub(crate) fn voie(r: &Relief, p: V2, dehors: V2) -> Option<f64> {
     let mut z: Vec<f64> = (1..=4).filter_map(|k| r.altitude(xy(p + dehors * k as f64))).collect();
     z.sort_by(f64::total_cmp);
     z.get(z.len() / 2).copied().or_else(|| r.altitude(xy(p)))
@@ -300,9 +300,34 @@ impl<'a> Terrain<'a> {
     }
 }
 
+/// On arrive par un étage : le rez se pose sur la pente, le reste de la parcelle garde son sol naturel.
+fn sous_un_ouvrage(o: &crate::ouvrage::OuvrageOut, a: &crate::ouvrage::arrivee::ArriveeOut) -> PlateformeOut {
+    let plancher = a.cote + a.niveau as f64 * o.hauteur_etage;
+    let ecart = plancher - a.voie;
+    PlateformeOut {
+        cote: a.cote,
+        bas: a.cote,
+        haut: a.cote,
+        pente: 0.0,
+        montee: [0.0, 0.0],
+        repere: [0, 1].map(|i| r3(o.dalle.iter().map(|p| p[i]).sum::<f64>() / 4.0)),
+        deblai: a.deblai,
+        remblai: 0.0,
+        amont: a.amont,
+        aval: 0.0,
+        entrees: vec![EntreeOut { voie: a.voie, ecart: r3(ecart), rattrapable: r3(crate::acces::denivele(a.longueur, nf::PENTE_DEBOUCHE_MAX.v, ecart < 0.0) + 0.02) }],
+        niveaux: Vec::new(),
+        liaisons: Vec::new(),
+        acces: None,
+    }
+}
+
 /// Plate-forme d'un parc de surface ou d'un ouvrage, si le relief est connu.
 pub fn calculer(site: &Site, lay: &Layout) -> Option<PlateformeOut> {
     let r = site.relief.as_ref().filter(|_| lay.pente.is_none())?;
+    if let Some(a) = lay.ouvrage.as_ref().and_then(|o| o.arrivee.as_ref().map(|a| (o, a))) {
+        return Some(sous_un_ouvrage(a.0, a.1));
+    }
     let g = &site.plateforme;
     let mut t = Terrain::nouveau(site, r, lay.angle)?;
     let (n, surface, nb) = (t.parcelle.len(), signed_area(&t.parcelle), t.noeuds.len() as f64);

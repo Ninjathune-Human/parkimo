@@ -170,6 +170,7 @@ function buildXls() {
     }
     if (ov.niveaux > 1 || en) {
       if (!en) { row("Niveaux", ov.niveaux, ov.demi_niveaux ? `niveaux (${2 * ov.niveaux} demi-niveaux)` : "niveaux"); row("Places au rez", ov.places_rdc, "places"); if (ov.niveaux > 2) row("Places par niveau courant", ov.places_niveau, "places"); row("Places au dernier niveau", ov.places_dernier, "places"); }
+      if (ov.arrivee) { const a = ov.arrivee; row("Entrée", `R+${a.niveau}`, "par une passerelle depuis la voie"); row("Passerelle", a.longueur, `m, à ${pour100(a.pente)} %, ${m2(a.largeur)} m entre garde-corps`, "N2"); row("Places prises par le passage", nivEntree(ov).retirees.length, "places"); row("Vide sous le rez, en aval", a.aval, "m au plus", "N2"); }
       row("Implantation des rampes", ov.rampes.length ? IMPLANTATION[ov.implantation] : "aucune");
       const pc = (r) => `${(r.pente * 100).toFixed(1).replace(".", ",")} %`;
       for (const r of ov.rampes) {

@@ -75,7 +75,7 @@ function fit(animate) {
   const cx = W / 2, cy = H / 2, from = toW(cx, cy), to = [(cx - target.ox) / target.s, (target.oy - cy) / target.s];
   const s0 = Math.log(view.s), s1 = Math.log(target.s), t0 = performance.now(), D = 320;
   const step = (now) => {
-    const k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3), sc = Math.exp(s0 + (s1 - s0) * e);
+    const k = Math.max(0, Math.min(1, (now - t0) / D)), e = 1 - Math.pow(1 - k, 3), sc = Math.exp(s0 + (s1 - s0) * e);
     const wx = from[0] + (to[0] - from[0]) * e, wy = from[1] + (to[1] - from[1]) * e;
     view.s = sc; view.ox = cx - wx * sc; view.oy = cy + wy * sc; redraw();
     if (k < 1) viewAnim = requestAnimationFrame(step);

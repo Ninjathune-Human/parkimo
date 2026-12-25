@@ -59,7 +59,8 @@ pub fn bilan(site: &Site) -> Bilan {
                 b.mur = Some(b.mur.unwrap_or(0.0).max(e.profondeur_totale));
                 b.tient &= e.acces.pente > 0.0;
             } else {
-                b.hauteur = Some((o.niveaux - 1) as f64 * o.hauteur_etage);
+                // Posé sur la pente, il se voit depuis le bas du terrain.
+                b.hauteur = Some((o.niveaux - 1) as f64 * o.hauteur_etage + o.arrivee.as_ref().map_or(0.0, |a| a.aval));
             }
             // Au-delà d'un niveau, il faut des rampes.
             b.tient &= o.niveaux < 2 || !o.implantation.is_empty();

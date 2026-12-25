@@ -83,7 +83,9 @@ function updatePlateforme() {
   const e = p.entrees.map((x, i) => (A && !i ? { ...x, ecart: A.axe[A.axe.length - 1][2] - A.axe[0][2] } : x)).sort((a, b) => Math.abs(b.ecart) - b.rattrapable - Math.abs(a.ecart) + a.rattrapable)[0];
   $("#s-voie").parentElement.hidden = !e; if (e) $("#s-voie").textContent = Math.abs(e.ecart) < 0.005 ? "Au même niveau" : `${m(Math.abs(e.ecart))} plus ${e.ecart > 0 ? "bas" : "haut"}`;
   $("#s-deblai").textContent = `${fmtInt(p.deblai)} m³`; $("#s-remblai").textContent = `${fmtInt(p.remblai)} m³`;
-  $("#s-retenue").textContent = `${fmt1(p.amont)} m en amont, ${fmt1(p.aval)} m en aval`;
+  const h = ouv() && ouv().arrivee; $("#s-remblai").parentElement.hidden = !!h; $("#s-passerelle").parentElement.hidden = $("#s-vide").parentElement.hidden = !h;
+  $("#s-retenue").textContent = h ? `${fmt1(p.amont)} m contre les façades` : `${fmt1(p.amont)} m en amont, ${fmt1(p.aval)} m en aval`;
+  if (h) { $("#s-passerelle").textContent = `${h.pente < 0.0005 ? "À plat" : `${pour100(h.pente)} %`} sur ${fmt1(h.longueur)} m`; $("#s-vide").textContent = `${fmt1(h.aval)} m au plus`; }
   if (layout.pentes) $("#trop-field").hidden = !layout.pentes.hors.length;
 }
 // Sur le plan : sa cote, et sa pente vers le bas.
@@ -91,6 +93,8 @@ function drawPlateforme() {
   const p = plateforme(); if (!p || view.s < 2) return; const font = getComputedStyle(document.body).fontFamily;
   const tracer = (f) => { ctx.beginPath(); f(); ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = C.label; ctx.lineWidth = 1.4; ctx.stroke(); };
   const ecrire = (t, a, b) => { ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 3; ctx.strokeText(t, a, b); ctx.fillStyle = C.label; ctx.fillText(t, a, b); };
+  // Posé sur la pente, un silo montre l'altitude du niveau affiché.
+  const h = ouv() && ouv().arrivee ? (etage().de || 0) * ouv().hauteur_etage : 0;
   for (const n of nivPlateforme(p)) {
   const [x, y] = toS(n.repere);
   ctx.save(); ctx.lineCap = ctx.lineJoin = "round"; ctx.font = `600 11px ${font}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
@@ -100,7 +104,7 @@ function drawPlateforme() {
     tracer(() => { ctx.moveTo(14, 0); ctx.lineTo(58, 0); ctx.moveTo(51, -5); ctx.lineTo(58, 0); ctx.lineTo(51, 5); });
     ctx.translate(36, 0); ctx.rotate(lisible(a) - a); ecrire(`${pour100(p.pente)} %`, 0, -6); ctx.restore();
   }
-  ecrire(m2c(n.cote), x, y + (p.montee[1] < 0 ? 20 : -12)); ctx.restore(); // du côté opposé à la flèche
+  ecrire(m2c(n.cote + h), x, y + (p.montee[1] < 0 ? 20 : -12)); ctx.restore(); // du côté opposé à la flèche
   }
 }
 // Première entrée que rien ne relie à la voie : l'écart dépasse ce que l'accès rattrape.

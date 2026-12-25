@@ -89,10 +89,17 @@ function syncParamsUI() {
   $("#o-range").hidden = auto; if (!auto) $("#o-range").value = Math.round(params.angle);
   updateParties(); majVues();
 }
+// Niveau par lequel on entre dans un silo sur un terrain connu ; en automatique, celui que le calcul a retenu.
+function champEntree() {
+  const n = Math.round(params.silo_niveaux), s = $("#en-sel"), a = ouv() && ouv().arrivee, nom = (k) => (k ? `R+${k}` : "Rez");
+  $("#en-field").hidden = !!params.silo_enterre || n < 2 || !plateforme(); if ($("#en-field").hidden) return;
+  s.replaceChildren(new Option(params.silo_entree === null ? `Auto, ${nom(a ? a.niveau : 0).toLowerCase().replace("r+", "R+")}` : "Auto", ""), ...Array.from({ length: n }, (_, k) => new Option(nom(k), k)));
+  s.value = params.silo_entree === null ? "" : String(Math.min(n - 1, params.silo_entree));
+}
 // Ce que le nombre de niveaux décide : largement ventilé, sprinkleurs d'office au-delà de deux sous-sols.
 function champsNiveaux() {
   const n = Math.round(params.silo_niveaux), exiges = n > 2;
-  $("#pslv-field").hidden = n < 2; $("#p-silo_sprinkleurs").checked = !!params.silo_sprinkleurs; $("#psp-field").hidden = exiges; $("#r-sprinkleurs").hidden = !exiges;
+  champEntree(); $("#pslv-field").hidden = n < 2; $("#p-silo_sprinkleurs").checked = !!params.silo_sprinkleurs; $("#psp-field").hidden = exiges; $("#r-sprinkleurs").hidden = !exiges;
 }
 function choisirType(t) { COUPE = COUPE && t === "pente"; params.silo = t === "silo"; params.pente = t === "pente"; if (params.pente) NIV = "dernier"; setSel(null); }
 let paramTimer = null;
@@ -150,6 +157,7 @@ $("#sy-sel").addEventListener("change", (ev) => {
 $("#po-seg").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-p]"); if (b && b.getAttribute("aria-pressed") !== "true") { params.silo_poutres = b.dataset.p; solve(false); commit(); } });
 $("#vo-sel").addEventListener("change", (ev) => { params.silo_voiles = ev.target.value; solve(false); commit(); });
 $("#fa-sel").addEventListener("change", (ev) => { params.silo_parement = ev.target.value; syncParamsUI(); solve(false); commit(); });
+$("#en-sel").addEventListener("change", (ev) => { params.silo_entree = ev.target.value === "" ? null : +ev.target.value; NIV = EN3D ? "dernier" : ""; lastAngle = null; solve(false); commit(); });
 $("#ra-sel").addEventListener("change", (ev) => {
   params.silo_rampes = ev.target.value; lastAngle = null; solve(false); commit();
 });

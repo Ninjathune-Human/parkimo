@@ -267,9 +267,20 @@ fn pente_des_places(out: &mut Vec<Constat>, lay: &Layout) {
 /// Le calcul d'un ouvrage pose la dalle sur un sol plat : le dénivelé du terrain est signalé.
 fn sous_la_dalle(out: &mut Vec<Constat>, site: &Site, o: &OuvrageOut) {
     let Some((r, [bas, haut])) = site.relief.as_ref().and_then(|r| Some((r, r.extremes(&o.dalle)?))) else { return };
-    let mut c = info("ouvrage.terrain", "Dénivelé du terrain sous la dalle", &format!("{} (IGN)", r.source), "Le calcul suppose un terrain plat");
+    let detail = if o.arrivee.is_some() { "Le rez est creusé en amont et porté en aval" } else { "Le calcul suppose un terrain plat" };
+    let mut c = info("ouvrage.terrain", "Dénivelé du terrain sous la dalle", &format!("{} (IGN)", r.source), detail);
     (c.mesure, c.unite) = (Some(r3(haut - bas)), "m".into());
     out.push(c);
+    let Some(a) = &o.arrivee else { return };
+    let max = Val { unite: POUR_CENT, ..nf::PENTE_DEBOUCHE_MAX };
+    out.push(chiffre("nf.passerelle.pente", "Pente de la passerelle", max, 100.0 * a.pente, 100.0 * max.v, false));
+    let mesure = |code: &str, libelle: &str, h: f64, detail: &str| Constat { mesure: Some(h), unite: "m".into(), ..info(code, libelle, "Projet", detail) };
+    if a.amont > 0.5 {
+        out.push(mesure("projet.mur_amont", "Mur contre la terre", a.amont, "Soutènement à étudier, façade amont sans ouverture sur cette hauteur"));
+    }
+    if a.aval > 0.5 {
+        out.push(mesure("projet.vide_aval", "Vide sous le rez, en aval", a.aval, "Poteaux longs, contreventement et accès des secours à étudier"));
+    }
 }
 
 /// Places et allées : tableau 2 de la NF P 91-100 pour l'inclinaison du plan (90° en ouvrage).

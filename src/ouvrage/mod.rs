@@ -6,6 +6,7 @@
 //! courte (poteaux en tête de place), plancher du système constructif retenu (`systemes`).
 
 pub mod adaptees;
+pub mod arrivee;
 pub mod bim;
 pub mod controle;
 pub mod enterre;
@@ -67,6 +68,9 @@ pub struct Ouvrage {
     pub hauteur_etage: f64,
     /// Nombre de niveaux (rez-de-chaussée compris). Au-delà d'un, rampes droites.
     pub niveaux: u32,
+    /// Niveau par lequel on entre dans un parc hors sol, 0 au rez ; absent : le rez, ou l'étage qui fait face à
+    /// la voie quand elle est trop haute pour lui (voir `arrivee`).
+    pub entree: Option<u32>,
     /// Parc enterré : tous les niveaux sous une dalle plantée (voir `enterre`).
     pub enterre: bool,
     /// Terre sur la dalle de couverture, et paroi périphérique (m).
@@ -128,6 +132,7 @@ impl Default for Ouvrage {
             emprise: None,
             hauteur_etage: 2.90,
             niveaux: 1,
+            entree: None,
             enterre: false,
             terre: 0.30,
             paroi: 0.60,
@@ -319,7 +324,8 @@ impl NoyauOut {
 /// Niveau, ou niveaux identiques, du plus haut au plus bas.
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct EtageOut {
-    /// "surface" (dessus d'un parc enterré), "dernier" (le plus haut), "courant" ou "rdc" (le plus bas).
+    /// "surface" (dessus d'un parc enterré), "dernier" (le plus haut), "courant" ou "rdc" (le plus bas) ;
+    /// "entree" et "dessous" : niveau d'une passerelle, et ceux qui le séparent du rez.
     pub id: &'static str,
     pub nom: String,
     /// Premier et dernier niveau du groupe, comptés depuis le plus bas.
@@ -436,9 +442,9 @@ pub struct EnveloppeOut {
     /// "ouverte", "ventelles" ou "maconnerie", et part de vide des deux dernières.
     pub parement: String,
     pub vide: f64,
-    /// Parois aux étages, et au rez où les entrées les coupent.
+    /// Parois d'un niveau courant, et de celui par lequel on entre, où les entrées les coupent.
     pub parois: Vec<[P2; 4]>,
-    pub parois_rdc: Vec<[P2; 4]>,
+    pub parois_entree: Vec<[P2; 4]>,
     /// Part ouverte des deux façades opposées les plus ouvertes ; absente quand toutes sont à 75 m ou plus.
     pub ouvert: Option<f64>,
     /// Surface ouverte d'un niveau (m²).
@@ -522,6 +528,9 @@ pub struct OuvrageOut {
     pub enveloppe: Option<EnveloppeOut>,
     pub pietons: Option<PietonsOut>,
     pub etages: Vec<EtageOut>,
+    /// Arrivée par un étage : passerelle et pose sur la pente.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrivee: Option<arrivee::ArriveeOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enterre: Option<EnterreOut>,
     pub surface: f64,
@@ -569,10 +578,10 @@ fn angles_candidats(rings: &[Vec<V2>]) -> Vec<f64> {
 /// Parc en ouvrage. Enterré, sa rampe d'accès est dehors ou dans le parc : celle demandée, sinon l'autre.
 pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
     if !o.enterre {
-        return resoudre(site, o).0;
+        return hors_sol(site, o);
     }
     let regle = enterre::regles(o, site.params.stall_w);
-    let avec = |acces: Acces| resoudre(site, &Ouvrage { acces, ..regle.clone() });
+    let avec = |acces: Acces| resoudre(site, &Ouvrage { acces, ..regle.clone() }, None);
     let dehors_d_abord = o.acces == Acces::Dehors || (o.acces == Acces::Auto && regle.niveaux == 1);
     let (premier, second) = if dehors_d_abord { (Acces::Dehors, Acces::Dedans) } else { (Acces::Dedans, Acces::Dehors) };
     let (mut out, pose) = avec(premier);
@@ -593,6 +602,44 @@ pub fn solve(site: &Site, o: &Ouvrage) -> Layout {
     out
 }
 
+/// Silo : on y entre par le rez, ou par un étage quand la voie est trop haute pour lui.
+fn hors_sol(site: &Site, o: &Ouvrage) -> Layout {
+    let lieu = || region::build(site).and_then(|z| arrivee::Lieu::new(site, o, &z));
+    // Par l'entrée du projet, sinon par un autre point de la limite que longe la même voie.
+    let par_un_etage = |l: arrivee::Lieu| match resoudre(site, o, Some(&l)) {
+        (out, Pose::Bonne) => Some(out),
+        _ => {
+            let (out, Pose::Bonne) = resoudre(site, o, Some(&l.le_long())) else { return None };
+            let a = out.ouvrage.as_ref()?.arrivee.as_ref()?;
+            // Le parc de cette entrée-là, seule : le calcul suivant, entrée déplacée, redonne le même.
+            let ailleurs = a.site(site);
+            let seul = region::build(&ailleurs).and_then(|z| arrivee::Lieu::new(&ailleurs, o, &z)).map(|l| resoudre(&ailleurs, o, Some(&l)));
+            let avis = format!("Entrée déplacée de {:.0} m le long de la voie, pour que la passerelle rejoigne le parc", a.glisse);
+            let mut out = seul.filter(|x| x.1 == Pose::Bonne).map_or(out, |x| x.0);
+            out.warnings.insert(0, avis);
+            Some(out)
+        }
+    };
+    if o.entree.is_some_and(|k| k > 0) {
+        let Some(l) = lieu() else { return resoudre(site, o, None).0 };
+        let refus = arrivee::refus(&l);
+        return par_un_etage(l).unwrap_or_else(|| {
+            let mut out = resoudre(site, o, None).0;
+            out.warnings.insert(0, refus);
+            out
+        });
+    }
+    let out = resoudre(site, o, None).0;
+    // Aucune entrée praticable, et la première sous la voie : la rejoindre d'en haut.
+    let trop_haute = || crate::plateforme::calculer(site, &out).is_some_and(|p| p.entrees.iter().all(|e| e.depassement() > 0.0) && p.entrees.first().is_some_and(|e| e.ecart < 0.0));
+    if o.entree.is_none() && out.ouvrage.is_some() && trop_haute() {
+        if let Some(haut) = lieu().and_then(par_un_etage) {
+            return haut;
+        }
+    }
+    out
+}
+
 /// Rampe d'accès d'un parc enterré : sans place, posée mais mal reliée à l'entrée, ou bien reliée.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pose {
@@ -601,8 +648,9 @@ enum Pose {
     Bonne,
 }
 
-/// Plateau d'un niveau : emprise optimisée dans la zone stationnable, puis construction.
-fn resoudre(site: &Site, o: &Ouvrage) -> (Layout, Pose) {
+/// Plateau d'un niveau : emprise optimisée dans la zone stationnable, puis construction. `lieu` : on y entre
+/// par un étage ; sans passerelle possible, la pose est `Aucune`.
+fn resoudre(site: &Site, o: &Ouvrage, lieu: Option<&arrivee::Lieu>) -> (Layout, Pose) {
     let p = &site.params;
     let mut out = Layout::default();
     let Some(z) = region::build(site) else {
@@ -661,6 +709,9 @@ fn resoudre(site: &Site, o: &Ouvrage) -> (Layout, Pose) {
                 .push("La dalle sort de la zone constructible (reculs, bâtiments, servitudes, espaces verts)".into());
         }
         e
+    } else if let Some(l) = lieu {
+        let Some(e) = l.chercher(&g, o, &rings, &angles, impose) else { return (out, Pose::Aucune) };
+        e
     } else {
         let Some((e, _)) = plateau::chercher(&g, &rings, &angles, 0.5, impose) else {
             out.warnings.push("Emprise trop petite pour une rangée de places et son allée".into());
@@ -700,7 +751,16 @@ fn resoudre(site: &Site, o: &Ouvrage) -> (Layout, Pose) {
         }
         None => noyaux::placer(&mut plan, &g, o.largement_ventile, o.ascenseurs_demi, o.ascenseurs, o.volee),
     });
-    let acces = acces_local(site, &e, plan_milieu(&plan));
+    let haut = lieu.map(|l| l.arrivee(&e, &plan, &g));
+    if let Some(None) = haut {
+        return (out, Pose::Aucune);
+    }
+    let haut = haut.flatten();
+    // Les places adaptées se groupent près de l'entrée.
+    let acces = match &haut {
+        Some(a) => { let q = a.axe[a.axe.len() - 1]; let d = v2(q[0], q[1]) - e.o; v2(d.dot(e.u), d.dot(e.v)) }
+        None => acces_local(site, &e, plan_milieu(&plan)),
+    };
     // Parc enterré : rampe d'accès dehors, puis recoupements et désenfumage dans ce qui reste.
     let sous_sol = o.enterre.then(|| {
         let passage = (o.acces == Acces::Dehors).then(|| choisir_passage(site, &z, o, &g, &e, &plan)).flatten();
@@ -715,9 +775,9 @@ fn resoudre(site: &Site, o: &Ouvrage) -> (Layout, Pose) {
     };
     let niveaux = o.niveaux.max(1) as usize;
     let en_plus = if o.monte_au_sol() { plan.places_rdc.len() } else if niveaux > 1 { plan.places_rdc.len() + plan.places_dernier.len() } else { 0 };
-    let retirees = sous_sol.as_ref().map_or(&[][..], |s| &s.retirees);
+    let retirees = sous_sol.as_ref().map(|s| &s.retirees[..]).or(haut.as_ref().map(|a| &a.retirees[..])).unwrap_or_default();
     let usages = adaptees::placer(&mut plan, &site.params, niveaux, en_plus, retirees, acces);
-    remplir(&mut out, site, o, &g, &e, &plan, &usages, evac.as_ref(), sous_sol.as_ref(), &z);
+    remplir(&mut out, site, o, &g, &e, &plan, &usages, evac.as_ref(), sous_sol.as_ref(), haut, &z);
     // Tour hors de la dalle en travers (tour en façade) : la recherche ne voit que la dalle.
     let hors_dalle = |q: &V2| q.y < -1e-6 || q.y > plan.largeur() + 1e-6;
     if plan.rampes.iter().filter(|r| r.contour.iter().any(hors_dalle)).any(|r| {
@@ -835,7 +895,7 @@ fn acces_locaux(site: &Site, e: &Emprise) -> Vec<V2> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise, plan: &Plan, usages: &adaptees::Usages, evac: Option<&noyaux::Evacuation>, sous_sol: Option<&SousSol>, z: &region::Zones) {
+fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise, plan: &Plan, usages: &adaptees::Usages, evac: Option<&noyaux::Evacuation>, sous_sol: Option<&SousSol>, haut: Option<arrivee::ArriveeOut>, z: &region::Zones) {
     let p = &site.params;
     let w = |q: V2| e.monde(q);
     let quad = |q: &[V2; 4]| [p2(w(q[0])), p2(w(q[1])), p2(w(q[2])), p2(w(q[3]))];
@@ -865,14 +925,19 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
     let rives = |v: &[plateau::PlaceLoc]| v.iter().filter(|pl| pl.rive).count();
     let n_niv = out.stalls.len();
     // Rez payant : contrôle d'accès au plus près de l'accès du site.
-    let ctrl = o.controle.then(|| {
+    let ctrl = (o.controle && haut.is_none()).then(|| {
         controle::placer(plan, o.poteau, acces_local(site, e, plan_milieu(plan)), o.voies_controle)
     });
     let ctrl = ctrl.flatten();
-    if o.controle && ctrl.is_none() {
+    if o.controle && haut.is_some() {
+        out.warnings.push("Contrôle d'accès : au rez seulement, on entre ici par un étage".into());
+    } else if o.controle && ctrl.is_none() {
         out.warnings.push("Rez payant : aucune rangée de façade ne peut recevoir le contrôle d'accès et son local".into());
     }
     let moins = ctrl.as_ref().map_or(0, |c| c.retirees.len() - c.elargies.len());
+    // Une passerelle traverse une rangée : ces places manquent au niveau par lequel on entre.
+    let passage: Option<(u32, Vec<usize>)> = haut.as_ref().map(|a| (a.niveau, (0..n_niv).filter(|&i| a.retirees.contains(&plan.places[i].cle)).collect()));
+    let perdues = passage.as_ref().map_or(0, |p| p.1.len());
     // Enterré : R-1 perd les places du passage de la rampe et des locaux de ventilateurs ; il ne gagne
     // celles des épures du bas que si aucune rampe n'en part.
     let retirees_haut: Vec<usize> = sous_sol.map_or(Vec::new(), |s| (0..n_niv).filter(|&i| s.retirees.contains(&plan.places[i].cle)).collect());
@@ -881,16 +946,17 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
             let haut = n_niv - retirees_haut.len() + if au_sol { 0 } else { plan.places_dernier.len() };
             if niv > 1 { (n_niv + plan.places_rdc.len(), haut) } else { let n = haut + if au_sol { plan.places_rdc.len() } else { 0 }; (n, n) }
         }
-        None => (n_niv + plan.places_rdc.len() - moins, n_niv + plan.places_dernier.len()),
+        None => (n_niv + plan.places_rdc.len() - moins, n_niv + plan.places_dernier.len() - if passage.as_ref().is_some_and(|p| p.0 as usize == niv - 1) { perdues } else { 0 }),
     };
     let rive_niv = rives(&plan.places);
     let (n, rive) = if sous_sol.is_some() {
         let n = if niv > 1 { n_rdc + (niv - 2) * n_niv + n_dernier } else { n_dernier };
         (n, (niv * rive_niv).saturating_sub(retirees_haut.iter().filter(|&&i| plan.places[i].rive).count()))
     } else if niv > 1 {
+        let au_dernier = passage.as_ref().is_some_and(|p| p.0 as usize == niv - 1);
         (
-            n_rdc + (niv - 2) * n_niv + n_dernier,
-            niv * rive_niv + rives(&plan.places_rdc) + rives(&plan.places_dernier),
+            n_rdc + (niv - 2) * n_niv + n_dernier - if au_dernier { 0 } else { perdues },
+            niv * rive_niv + rives(&plan.places_rdc) + rives(&plan.places_dernier) - passage.iter().flat_map(|p| &p.1).filter(|&&i| plan.places[i].rive).count(),
         )
     } else {
         (n_niv - moins, rive_niv)
@@ -1184,7 +1250,8 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
             liaisons: plan.noyaux.iter().filter(|n| n.liaison).count(),
             manuel: ev.manuel,
         }),
-        etages: etages(plan, niv, &quad, ctrl.as_ref(), sous_sol.map(|_| (au_sol, &retirees_haut)), [n_rdc, n_niv, n_dernier]),
+        arrivee: haut.clone(),
+        etages: etages(plan, niv, &quad, ctrl.as_ref(), sous_sol.map(|_| (au_sol, &retirees_haut)), passage.as_ref(), [n_rdc, n_niv, n_dernier]),
         enterre: sous_sol.zip(couverture).map(|(s, c)| {
             let x = &s.equipement;
             let air = |l: &[([V2; 4], bool)]| l.iter().map(|(q, extraction)| AirOut { q: quad(q), extraction: *extraction }).collect();
@@ -1236,7 +1303,7 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
             let vide = o.vide.clamp(0.0, enveloppe::VIDE_MAX);
             let voies: Vec<[V2; 4]> = ctrl.as_ref().map_or(Vec::new(), |c| c.voies.iter().map(|v| v.0).collect());
             let r = enveloppe::Reglages { parement: o.parement, voiles: o.voiles, vide, facade: g.facade, libre: (o.hauteur_etage - pl.epaisseur).max(0.1), entree: p.entry_w };
-            let x = enveloppe::construire(plan, &r, &acces_locaux(site, e), &voies);
+            let x = enveloppe::construire(plan, &r, &acces_locaux(site, e), &voies, haut.as_ref().map(|a| a.baie), &haut.as_ref().map(|a| a.terre.clone()).unwrap_or_default());
             let murs = |l: &[(enveloppe::Cote, (f64, f64))]| l.iter().map(|(c, t)| quad(&c.boite(*t, (0.0, enveloppe::MUR)))).collect();
             EnveloppeOut {
                 voiles: x.voiles.iter().map(|v| quad(&v.0)).collect(),
@@ -1244,7 +1311,7 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
                 parement: o.parement.nom().into(),
                 vide,
                 parois: murs(&x.parois),
-                parois_rdc: murs(&x.parois_rdc),
+                parois_entree: murs(&x.parois_entree),
                 ouvert: x.ouvert.map(r3),
                 surface: r3(x.surface),
             }
@@ -1263,8 +1330,9 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
 }
 
 /// Niveaux distincts, du plus haut au plus bas. `sous_sol` : la rampe d'accès est dans le parc, places
-/// absentes de R-1 ; `n` : places du plus bas, d'un niveau courant et du plus haut.
-fn etages(plan: &Plan, niv: usize, quad: &dyn Fn(&[V2; 4]) -> [P2; 4], ctrl: Option<&controle::Controle>, sous_sol: Option<(bool, &Vec<usize>)>, n: [usize; 3]) -> Vec<EtageOut> {
+/// absentes de R-1 ; `passage` : niveau d'une passerelle, places qu'elle lui prend ; `n` : places du plus
+/// bas, d'un niveau courant et du plus haut.
+fn etages(plan: &Plan, niv: usize, quad: &dyn Fn(&[V2; 4]) -> [P2; 4], ctrl: Option<&controle::Controle>, sous_sol: Option<(bool, &Vec<usize>)>, passage: Option<&(u32, Vec<usize>)>, n: [usize; 3]) -> Vec<EtageOut> {
     let q = |l: &[plateau::PlaceLoc]| -> Vec<[P2; 4]> { l.iter().map(|p| quad(&p.q)).collect() };
     let haut = niv as u32 - 1;
     // Un parc enterré se compte depuis le sol : R-1 en haut.
@@ -1274,7 +1342,7 @@ fn etages(plan: &Plan, niv: usize, quad: &dyn Fn(&[V2; 4]) -> [P2; 4], ctrl: Opt
         None => format!("R+{k}"),
     };
     let au_sol = sous_sol.is_some_and(|s| s.0);
-    let retirees_haut = sous_sol.map_or(Vec::new(), |s| s.1.clone());
+    let retirees_haut = sous_sol.map(|s| s.1.clone()).or(passage.filter(|p| p.0 == haut).map(|p| p.1.clone())).unwrap_or_default();
     let mut out = Vec::new();
     if sous_sol.is_some() {
         out.push(EtageOut { id: "surface", nom: "Surface".into(), de: niv as u32, a: niv as u32, ..Default::default() });
@@ -1289,10 +1357,16 @@ fn etages(plan: &Plan, niv: usize, quad: &dyn Fn(&[V2; 4]) -> [P2; 4], ctrl: Opt
         out.push(EtageOut { id: "dernier", nom: nom(haut), de: haut, a: haut, places: n[2], seules, retirees: retirees_haut, bas: au_sol, haut: true });
     }
     if niv > 2 {
-        let (de, a) = (1, haut - 1);
-        let (premier, second) = if sous_sol.is_some() { (a, de) } else { (de, a) };
-        let nom = if de == a { nom(a) } else { format!("{} à {}", nom(premier), nom(second)) };
-        out.push(EtageOut { id: "courant", nom, de, a, places: n[1], bas: true, haut: true, ..Default::default() });
+        // Le niveau d'une passerelle se montre à part, entre ceux du dessus et ceux du dessous.
+        let suites = match passage.filter(|p| p.0 < haut) {
+            Some((k, prises)) => vec![("courant", k + 1, haut - 1, &[][..]), ("entree", *k, *k, &prises[..]), ("dessous", 1, k - 1, &[][..])],
+            None => vec![("courant", 1, haut - 1, &[][..])],
+        };
+        for (id, de, a, prises) in suites.into_iter().filter(|s| s.1 <= s.2) {
+            let (premier, second) = if sous_sol.is_some() { (a, de) } else { (de, a) };
+            let nom = if de == a { nom(a) } else { format!("{} à {}", nom(premier), nom(second)) };
+            out.push(EtageOut { id, nom, de, a, places: n[1] - prises.len(), retirees: prises.to_vec(), bas: true, haut: true, ..Default::default() });
+        }
     }
     let seules = q(&plan.places_rdc).into_iter().chain(ctrl.iter().flat_map(|c| c.elargies.iter().map(quad))).collect();
     out.push(EtageOut { id: "rdc", nom: nom(0), places: n[0], seules, retirees: ctrl.map(|c| c.retirees.clone()).unwrap_or_default(), bas: niv > 1, ..Default::default() });

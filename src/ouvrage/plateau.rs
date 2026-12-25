@@ -409,15 +409,15 @@ pub fn compte(g: &Gabarit, larg: f64, l: f64) -> Option<(usize, Travers, Long)> 
     Some((n, t, lo))
 }
 
-type Evaluation = Option<(bool, usize, Travers, Long)>;
+pub type Evaluation = Option<(bool, usize, Travers, Long)>;
 
 /// Pour la recherche : rampes placées (ou inutiles), places d'un niveau courant. Un plateau où les
 /// rampes demandées ne tiennent pas passe après tous ceux où elles tiennent. Avec des rampes, le
 /// plateau ne dépend que des modules et des places par rangée (des deux implantations) : un même
 /// découpage n'est construit qu'une fois.
-type Cle = (u32, bool, [u32; 6], bool);
+pub type Cle = (u32, bool, [u32; 6], bool);
 
-fn evalue(g: &Gabarit, larg: f64, l: f64, memo: &mut std::collections::HashMap<Cle, Evaluation>) -> Evaluation {
+pub fn evalue(g: &Gabarit, larg: f64, l: f64, memo: &mut std::collections::HashMap<Cle, Evaluation>) -> Evaluation {
     if g.rampe.is_none() {
         return compte(g, larg, l).map(|(n, t, lo)| (true, n, t, lo));
     }
@@ -1813,6 +1813,75 @@ impl Emprise {
     pub fn monde(&self, p: V2) -> V2 {
         self.o + self.u * p.x + self.v * p.y
     }
+    /// Distance d'un point du site à la dalle ; 0 dedans.
+    pub fn distance(&self, p: V2) -> f64 {
+        let d = p - self.o;
+        let hors = |x: f64, l: f64| (-x).max(x - l).max(0.0);
+        hors(d.dot(self.u), self.longueur).hypot(hors(d.dot(self.v), self.largeur))
+    }
+}
+
+/// Plus grands rectangles libres de la région `rings` (pair-impair) tournée de `deg` degrés, sur une trame au
+/// pas `pas` (m) : centre dans le repère tourné, étendue en x et en y.
+pub fn rectangles(rings: &[Vec<V2>], deg: f64, pas: f64, mut vu: impl FnMut(V2, f64, f64)) {
+    let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin());
+    let rr = rotate_rings(rings, c, -s);
+    let (mut lo, mut hi) = (v2(f64::MAX, f64::MAX), v2(f64::MIN, f64::MIN));
+    for p in rr.iter().flatten() {
+        lo = v2(lo.x.min(p.x), lo.y.min(p.y));
+        hi = v2(hi.x.max(p.x), hi.y.max(p.y));
+    }
+    if hi.x <= lo.x || hi.y <= lo.y {
+        return;
+    }
+    let nx = ((hi.x - lo.x) / pas).ceil() as usize;
+    let ny = ((hi.y - lo.y) / pas).ceil() as usize;
+    let mut iv: Vec<(f64, f64)> = Vec::new();
+    let mut haut = vec![0u32; nx];
+    let mut pile: Vec<(usize, u32)> = Vec::with_capacity(nx);
+    let mut ligne = vec![false; nx];
+    for j in 0..ny {
+        let (ya, yb) = (lo.y + j as f64 * pas, lo.y + (j + 1) as f64 * pas);
+        strip_intervals(&rr, ya, yb, &mut iv);
+        ligne.iter_mut().for_each(|x| *x = false);
+        for &(a, b) in &iv {
+            let i0 = (((a - lo.x) / pas) - 1e-9).ceil().max(0.0) as usize;
+            let i1 = ((((b - lo.x) / pas) + 1e-9).floor() as usize).min(nx);
+            for x in ligne.iter_mut().take(i1).skip(i0) {
+                *x = true;
+            }
+        }
+        for i in 0..nx {
+            haut[i] = if ligne[i] { haut[i] + 1 } else { 0 };
+        }
+        // Rectangles maximaux dont le bas est la rangée j (histogramme et pile).
+        pile.clear();
+        for i in 0..=nx {
+            let h = if i < nx { haut[i] } else { 0 };
+            let mut debut = i;
+            while let Some(&(s0, h0)) = pile.last() {
+                if h0 <= h {
+                    break;
+                }
+                pile.pop();
+                let centre = v2(lo.x + (s0 as f64 + (i - s0) as f64 / 2.0) * pas, lo.y + (j as f64 + 1.0 - h0 as f64 / 2.0) * pas);
+                vu(centre, (i - s0) as f64 * pas, h0 as f64 * pas);
+                debut = s0;
+            }
+            if h > 0 && pile.last().map_or(true, |&(_, h0)| h0 < h) {
+                pile.push((debut, h));
+            }
+        }
+    }
+}
+
+/// Emprise de centre `centre` (repère tourné de `deg` degrés), allées selon x ou selon y de ce repère.
+pub fn emprise_tournee(centre: V2, deg: f64, le_long_de_x: bool, largeur: f64, longueur: f64) -> Emprise {
+    let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin());
+    // Repère : u le long des allées, v à sa gauche ; rotation inverse vers le plan.
+    let (ul, vl) = if le_long_de_x { (v2(1.0, 0.0), v2(0.0, 1.0)) } else { (v2(0.0, 1.0), v2(-1.0, 0.0)) };
+    let (u, v) = (ul.rot(c, s), vl.rot(c, s));
+    Emprise { o: centre.rot(c, s) - u * (longueur / 2.0) - v * (largeur / 2.0), u, v, largeur, longueur }
 }
 
 /// Cherche, parmi les orientations `angles` (degrés), le plateau qui contient le plus de places
@@ -1830,92 +1899,20 @@ pub fn chercher(
     let mut best: Option<(bool, usize, f64, Emprise)> = None;
     let mut memo = std::collections::HashMap::new();
     let densite = 2.0 / (g.w * g.module());
-    let mut iv: Vec<(f64, f64)> = Vec::new();
     for &deg in angles {
-        let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin());
-        let rr = rotate_rings(rings, c, -s);
-        let (mut lo, mut hi) = (v2(f64::MAX, f64::MAX), v2(f64::MIN, f64::MIN));
-        for p in rr.iter().flatten() {
-            lo = v2(lo.x.min(p.x), lo.y.min(p.y));
-            hi = v2(hi.x.max(p.x), hi.y.max(p.y));
-        }
-        if hi.x <= lo.x || hi.y <= lo.y {
-            continue;
-        }
-        let nx = ((hi.x - lo.x) / pas).ceil() as usize;
-        let ny = ((hi.y - lo.y) / pas).ceil() as usize;
-        let mut haut = vec![0u32; nx];
-        let mut pile: Vec<(usize, u32)> = Vec::with_capacity(nx);
-        let mut ligne = vec![false; nx];
-        for j in 0..ny {
-            let (ya, yb) = (lo.y + j as f64 * pas, lo.y + (j + 1) as f64 * pas);
-            strip_intervals(&rr, ya, yb, &mut iv);
-            ligne.iter_mut().for_each(|x| *x = false);
-            for &(a, b) in &iv {
-                let i0 = (((a - lo.x) / pas) - 1e-9).ceil().max(0.0) as usize;
-                let i1 = ((((b - lo.x) / pas) + 1e-9).floor() as usize).min(nx);
-                for x in ligne.iter_mut().take(i1).skip(i0) {
-                    *x = true;
+        rectangles(rings, deg, pas, |centre, wx, hy| {
+            let borne = (wx * hy * densite) as usize + 1;
+            if best.is_some_and(|b| b.0 && borne < b.1) {
+                return;
+            }
+            for (larg, l, le_long_de_x) in [(hy, wx, true), (wx, hy, false)].into_iter().take(if sens_impose { 1 } else { 2 }) {
+                let Some((ok, n, t, lg)) = evalue(g, larg, l, &mut memo) else { continue };
+                let aire = t.largeur * lg.longueur;
+                if best.map_or(true, |b| (ok, n) > (b.0, b.1) || (ok == b.0 && n == b.1 && aire < b.2 - 1e-6)) {
+                    best = Some((ok, n, aire, emprise_tournee(centre, deg, le_long_de_x, t.largeur, lg.longueur)));
                 }
             }
-            for i in 0..nx {
-                haut[i] = if ligne[i] { haut[i] + 1 } else { 0 };
-            }
-            // Rectangles maximaux dont le bas est la rangée j (histogramme et pile).
-            pile.clear();
-            for i in 0..=nx {
-                let h = if i < nx { haut[i] } else { 0 };
-                let mut debut = i;
-                while let Some(&(s0, h0)) = pile.last() {
-                    if h0 <= h {
-                        break;
-                    }
-                    pile.pop();
-                    let (wx, hy) = ((i - s0) as f64 * pas, h0 as f64 * pas);
-                    let borne = (wx * hy * densite) as usize + 1;
-                    if best.map_or(true, |b| !b.0 || borne >= b.1) {
-                        let cx = lo.x + (s0 as f64 + (i - s0) as f64 / 2.0) * pas;
-                        let cy = lo.y + (j as f64 + 1.0 - h0 as f64 / 2.0) * pas;
-                        let opts: &[(f64, f64, bool)] = if sens_impose {
-                            &[(hy, wx, true)]
-                        } else {
-                            &[(hy, wx, true), (wx, hy, false)]
-                        };
-                        for &(larg, l, le_long_de_x) in opts {
-                            let Some((ok, n, t, lg)) = evalue(g, larg, l, &mut memo) else { continue };
-                            let aire = t.largeur * lg.longueur;
-                            if best.map_or(true, |b| (ok, n) > (b.0, b.1) || (ok == b.0 && n == b.1 && aire < b.2 - 1e-6)) {
-                                // Repère : u le long des allées, v à sa gauche ; rotation inverse vers le plan.
-                                let (ul, vl) = if le_long_de_x {
-                                    (v2(1.0, 0.0), v2(0.0, 1.0))
-                                } else {
-                                    (v2(0.0, 1.0), v2(-1.0, 0.0))
-                                };
-                                let (u, v) = (ul.rot(c, s), vl.rot(c, s));
-                                let centre = v2(cx, cy).rot(c, s);
-                                let o = centre - u * (lg.longueur / 2.0) - v * (t.largeur / 2.0);
-                                best = Some((
-                                    ok,
-                                    n,
-                                    aire,
-                                    Emprise {
-                                        o,
-                                        u,
-                                        v,
-                                        largeur: t.largeur,
-                                        longueur: lg.longueur,
-                                    },
-                                ));
-                            }
-                        }
-                    }
-                    debut = s0;
-                }
-                if h > 0 && pile.last().map_or(true, |&(_, h0)| h0 < h) {
-                    pile.push((debut, h));
-                }
-            }
-        }
+        });
     }
     best.map(|(_, n, _, e)| (e, n))
 }

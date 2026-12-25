@@ -90,6 +90,7 @@ __STYLE__
       <div data-ou="silo:niveaux"><div class="field"><label id="pos-lab">Position</label><span class="seg" role="group" aria-labelledby="pos-lab" id="pos-seg"><button data-e="0" aria-pressed="true">Hors sol</button><button data-e="1" aria-pressed="false">Enterré</button></span></div></div>
       <div data-ou="silo:niveaux"><div class="field"><label for="p-silo_niveaux">Nombre</label><span class="unit"><input id="p-silo_niveaux" type="text" inputmode="numeric" autocomplete="off"></span></div></div>
       <div data-ou="silo:niveaux"><div class="field"><label for="p-silo_etage">Hauteur d'étage</label><span class="unit"><input id="p-silo_etage" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
+      <div data-ou="silo:niveaux"><div class="field" id="en-field"><label for="en-sel">Entrée par</label><span class="pop"><select id="en-sel"></select></span></div></div>
       <div data-ou="silo:niveaux"><div class="field" id="terre-field"><label for="p-silo_terre">Terre sur la dalle</label><span class="unit"><input id="p-silo_terre" type="text" inputmode="decimal" autocomplete="off">m</span></div></div>
       <div data-ou="silo:niveaux"><div class="row" id="r-niveaux" hidden><span class="k">Places</span><span class="v" id="s-niveaux"></span></div></div>
       <div data-ou="silo:niveaux"><div class="row" id="r-dalle" hidden><span class="k">Dalle</span><span class="v" id="s-dalle"></span></div></div>
@@ -109,6 +110,8 @@ __STYLE__
       <div data-ou="surface:plateforme silo:plateforme"><div class="row pf" title="Terre en place, hors fouille d'un parc enterré"><span class="k">Déblai</span><span class="v" id="s-deblai"></span></div></div>
       <div data-ou="surface:plateforme silo:plateforme"><div class="row pf" title="Terre en place"><span class="k">Remblai</span><span class="v" id="s-remblai"></span></div></div>
       <div data-ou="surface:plateforme silo:plateforme"><div class="row pf" title="En limite de parcelle, sans talus"><span class="k">Terre retenue</span><span class="v" id="s-retenue"></span></div></div>
+      <div data-ou="silo:plateforme"><div class="row pf"><span class="k">Vide sous le rez</span><span class="v" id="s-vide"></span></div></div>
+      <div data-ou="silo:plateforme"><div class="row pf"><span class="k">Passerelle</span><span class="v" id="s-passerelle"></span></div></div>
       <div data-ou="pente:plateaux"><div id="partis" role="radiogroup" aria-label="Parti"></div></div>
       <div data-ou="pente:plateaux"><div class="field"><label for="p-pente_hauteur">Hauteur à l'égout</label><span class="unit"><input id="p-pente_hauteur" type="text" inputmode="decimal" autocomplete="off" placeholder="Libre">m</span></div></div>
       <div data-ou="pente:plateaux"><div class="field"><label for="p-pente_etage">Hauteur d'étage</label><span class="unit"><input id="p-pente_etage" type="text" inputmode="decimal" autocomplete="off" placeholder="La plus basse">m</span></div></div>

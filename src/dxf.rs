@@ -812,6 +812,22 @@ pub fn export(inp: &ExportIn) -> ExportOut {
             let pts = w.map(&gi.axe);
             w.lwpoly("PRJ_GIRATIONS", &pts, false);
         }
+        // Arrivée par un étage : passerelle, ses altitudes, et mur contre la terre en amont.
+        if let Some(a) = &o.arrivee {
+            w.ring("PRJ_RAMPES", &a.contour);
+            let plan: Vec<P2> = a.axe.iter().map(|q| [q[0], q[1]]).collect();
+            w.axe_flechi("PRJ_RAMPES", &plan, &format!("Passerelle {} %", format!("{:.1}", 100.0 * a.pente).replace('.', ",")));
+            for q in [a.axe[0], a.axe[a.axe.len() - 1]] {
+                let (x, y) = w.map(&[[q[0], q[1]]])[0];
+                w.text("PRJ_RAMPES", x, y + 1.2, 0.6, &format!("{:.2}", q[2]).replace('.', ","), true);
+            }
+            for m in a.murs() {
+                w.lwpoly("STR_MUR", &w.map(&m.iter().map(|q| [q[0], q[1]]).collect::<Vec<P2>>()), false);
+                let haut = m.iter().copied().max_by(|a, b| a[2].total_cmp(&b[2])).unwrap();
+                let (x, y) = w.map(&[[haut[0], haut[1]]])[0];
+                w.text("STR_MUR", x, y + 0.4, 0.6, &format!("h = {:.2}", haut[2] - a.cote).replace('.', ","), true);
+            }
+        }
         // Parc enterré : nu intérieur de la paroi, recoupements, désenfumage, rampe d'accès et voie de surface.
         if let Some(e) = &o.enterre {
             for r in crate::region::rings_of(&crate::region::erode(&geo::MultiPolygon::new(vec![crate::ombrage::poly(&o.dalle)]), e.paroi), 0.5) {

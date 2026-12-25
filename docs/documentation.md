@@ -113,7 +113,7 @@ Première ligne de la liste, **Comparer** (`src/comparatif.rs`, `web/js/21-compa
 - **Places** : celles du plan complet, contrôle des virages compris.
 - **Terre** : déblai et remblai de la plate-forme, plus la fouille d'un parc enterré (emprise, parois comprises, sur toute sa profondeur). Sans relief, elle n'est pas donnée.
 - **Mur** : terre retenue par le plus haut des murs, en limite, entre niveaux, le long d'une rampe d'accès ou autour d'un sous-sol, comme si aucun talus ne l'adoucissait.
-- **Hauteur** : du plus haut plancher au sol fini ; elle n'a pas d'objet pour un parc de surface ou enterré.
+- **Hauteur** : du plus haut plancher au sol fini, ou au point le plus bas du terrain pour un parc posé sur la pente ; elle n'a pas d'objet pour un parc de surface ou enterré.
 - **En rouge, ce qui reste à résoudre** : une voie que rien ne rejoint, la surface prise aux parcelles voisines, les écarts de conformité. Un parc qui n'entre pas dans la parcelle est montré comme tel.
 - Structure et Enterré prennent le nombre de niveaux réglé, deux au moins. Pas de coût : le barème ne vaut que pour un parc de surface.
 - Le tableur reprend le comparatif une fois calculé.
@@ -236,6 +236,12 @@ Type d'étude **Structure**. Le lot 1 dessine le plateau dans la zone constructi
   - **Pente** (Surface) : de 0 à 10 % ; vide, celle du terrain, 2 % au plus pour que les places adaptées soient admises partout. Elle descend avec le terrain, dans sa direction, le long des rangées ou en travers. Sous un ouvrage, la plate-forme est horizontale.
   - **Bilan** : déblai et remblai en place, sans foisonnement ni la fouille d'un parc enterré ; terre à retenir en limite de parcelle, au plus haut, comme si aucun talus ne l'adoucissait.
   - **Voie à l'entrée** : l'écart d'altitude avec la plate-forme. Au-delà de ce que l'accès rattrape avant la dalle ou les premières places (5 % sur 4 m puis 18 %, NF P 91-100 § 3.4), une rampe d'accès le reprend en Surface (voir « Rampe d'accès ») ; ailleurs, il est à justifier.
+- **Arrivée par un étage** (Niveaux, « Entrée par » ; `src/ouvrage/arrivee.rs`) : sur un versant, quand la voie est trop haute pour rejoindre le rez, une passerelle la relie au niveau qui lui fait face. **Auto** ne s'en sert que dans ce cas ; on peut aussi choisir le niveau, ou garder le rez.
+  - **Passerelle** : 5,50 m entre garde-corps (deux voies, NF P 91-100 § 3.3), 5 % au plus pour servir aussi aux personnes en fauteuil, rayon de 8,50 m si elle tourne. Elle entre au bout d'une allée ou à travers une rangée ; les places du passage manquent à ce niveau seulement.
+  - **Sol** : la parcelle n'est pas nivelée. Le terrain est creusé sous la dalle en amont, avec un mur au nu des façades ; en aval, les poteaux descendent jusqu'au sol naturel. Le bilan donne la terre à creuser, la terre retenue et le vide sous le rez.
+  - **Implantation** : celle qui vaut le plus, une place comptant pour 300 m³ de terre ; s'en déduisent la terre, les murs, le vide porté, la passerelle et la hauteur, deux fois pour ce qui dépasse de la voie. Ces poids classent des positions entre elles, ce ne sont pas des coûts. Même calage que la plate-forme : *Entrée* met l'étage au niveau de la voie, *Imposé* fixe le rez.
+  - **Entrée** : si aucune passerelle ne passe par l'entrée posée, le moteur la fait glisser le long de la voie, suivie sur le relief : sol presque plat de 1 à 4 m au-delà de la limite, sans marche.
+  - **Contrôles** : pente de la passerelle ; façades fermées par la terre au rez (PS 3) ; mur et vide à justifier. Un demi-niveau est montré à plat : l'autre demi-plateau est à un demi-étage de la cote donnée. Le contrôle d'accès n'est pas proposé, il se place au rez.
 - **Parc enterré** (Niveaux, « Position » ; `src/ouvrage/enterre.rs`) : un à quatre niveaux sous une dalle plantée au niveau du sol, sans étage au-dessus. Les niveaux se comptent depuis le sol, R-1 en haut ; la surface se montre aussi, en plan et en 3D. Demi-niveaux, plateaux inclinés, tours hors de la dalle et rez payant n'y sont pas proposés.
   - **Rampe d'accès** (Rampes, « Accès ») : **dehors**, droite, à double sens, de 6,50 m entre murs (Neufert ; 5,50 m au moins, NF P 91-100 § 3.3), du nu de la paroi jusqu'à un palier de 4,00 m avant la voirie (NF P 91-100 § 3.4) ; elle prend une suite de places à R-1. **Dans le parc**, les deux rampes entre niveaux montent jusqu'au sol, à l'aplomb les unes des autres. **Auto** la met dehors pour un seul niveau, si le terrain la reçoit et si elle rejoint l'entrée sans virage serré ; sinon dans le parc. Longueur : même formule que les autres rampes, terre comprise ; 23,21 m à 15 % pour 3,20 m, plus le palier.
   - **Voie de surface** : de la tête de rampe à l'entrée du terrain, au rayon extérieur de 8,50 m (NF P 91-100 § 3.3), hors des bâtiments, espaces verts, bassins, trémies et cages. Un virage plus serré ou une rampe isolée est signalé. Aucune cage ni gaine sous le demi-tour devant une rampe.
@@ -337,7 +343,8 @@ src/dxf.rs        export DXF AutoCAD 2010 géoréférencé ; dxf/pente.rs : plan
 src/giration/     simulateur de giration : véhicule (vehicle.rs), cinématique (kinematics.rs), bordures, murs et
                   limites (scene.rs), suivi de trajectoire (epure.rs), traces, enveloppes et conflits (sweep.rs),
                   A* hybride (planner.rs), test des places (places.rs), trait libre (sketch.rs), contrat JSON (api.rs)
-src/ouvrage/      parking en ouvrage : normes sourcées, plateau et densité de trame, systèmes constructifs, modèle BIM, écriture IFC4
+src/ouvrage/      parking en ouvrage : normes sourcées, plateau et densité de trame, systèmes constructifs, arrivée par un étage
+                  sur un versant, modèle BIM, écriture IFC4
 src/scene.rs      scène 3D : le plan décrit en volumes typés, pour la vue 3D
 src/pente/        parc en pente : lieu (terrain, route, limites), recherche de la position, parc (places, rampe, structure,
                   terre, hauteur), coupe, volumes de la vue 3D
@@ -367,6 +374,7 @@ tests/conformite.rs constats de conformité, surface et ouvrage
 tests/relief.rs   altitudes, courbes sur des terrains connus (versant, butte, col), limites de pente
 tests/plateforme.rs calage, pente, volumes et hauteurs connus sur un versant régulier, anciens projets
 tests/comparatif.rs bilans comparés d'un type de parc à l'autre
+tests/arrivee.rs  silo sur un versant : passerelle, terre, niveau d'entrée, entrée qui glisse le long de la voie, scène
 tests/acces.rs    rampe d'accès : profil, tracé, cotes, scène, exports, girations depuis la voie jusqu'aux allées
 tests/roulage.rs  places derrière un mur ou un passage étroit, entrée dans une pointe
 tests/terrasses.rs parcelles et pentes variées en deux et trois niveaux, cotes, places adaptées, girations sur la rampe

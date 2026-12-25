@@ -165,6 +165,9 @@ pub struct Scene {
     /// Profondeur montrée sous le terrain d'un parc enterré.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fond: Option<f64>,
+    /// Autour de l'ouvrage, posé sur la pente, le terrain naturel reste en place.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub naturel: bool,
     /// Parties du terrain naturel que l'ouvrage remplace.
     pub vides: Vec<Vec<P2>>,
     pub volumes: Vec<Volume>,
@@ -247,7 +250,8 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
 
     // Terrain : la parcelle, ouverte au droit des bassins et d'un parc enterré.
     let enterre = lay.ouvrage.as_ref().and_then(|o| o.enterre.as_ref().map(|e| (o, e)));
-    if site.parcel.len() >= 3 {
+    let pose = lay.ouvrage.as_ref().and_then(|o| o.arrivee.as_ref().map(|a| (o, a)));
+    if site.parcel.len() >= 3 && pose.is_none() {
         let fouille = enterre.map_or(MultiPolygon::new(vec![]), |(o, e)| {
             let coffre = region::grow(&MultiPolygon::new(vec![poly(&o.dalle)]), COFFRE);
             e.acces.tranchee.iter().fold(coffre, |m, q| m.union(&MultiPolygon::new(vec![poly(q)])))
@@ -360,7 +364,10 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
                 }
                 sol_enterre(&mut s, o, e);
             }
-            ouvrage(&mut s, lay, o)
+            ouvrage(&mut s, lay, o);
+            if let Some(t) = pose.and(site.relief.as_ref()).and_then(crate::pente::lieu::Terrain::new) {
+                sur_la_pente(&mut s, o, &t);
+            }
         }
         None => {
             s.places = lay.stalls.iter().map(|st| Place { q: st.q, z: [ENROBE; 4], k: st.k, borne: st.e, niveau: 0 }).collect();
@@ -369,7 +376,9 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
     }
 
     ombrieres(&mut s, lay);
-    if site.parcel.len() >= 3 {
+    if let Some((o, _)) = pose {
+        (s.naturel, s.vides) = (true, vec![o.dalle.to_vec()]);
+    } else if site.parcel.len() >= 3 {
         s.vides.push(site.parcel.clone());
     }
     s.borner();
@@ -466,6 +475,78 @@ fn sol_enterre(s: &mut Scene, o: &crate::ouvrage::OuvrageOut, e: &crate::ouvrage
     s.rampes.push(Rampe { axe, largeur: r3((q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1])), demi: Vec::new(), niveau: sol, cle: "RA/A".into() });
 }
 
+/// Parc où l'on arrive par un étage : sol sous le rez, mur contre la terre en amont, poteaux et cages
+/// prolongés en aval, garde-corps du rez au-dessus du vide. Hauteurs comptées depuis le rez.
+fn sur_la_pente(s: &mut Scene, o: &crate::ouvrage::OuvrageOut, t: &crate::pente::lieu::Terrain) {
+    let Some(a) = &o.arrivee else { return };
+    let sol = |p: V2| t.z(p) - a.cote;
+    let v = |p: P2| v2(p[0], p[1]);
+    let d = o.dalle.map(v);
+    let centre = (d[0] + d[2]) * 0.5;
+    // Sol sous le rez : le terrain, creusé là où il dépasse.
+    let n = [(d[1] - d[0]).len(), (d[3] - d[0]).len()].map(|l| l.ceil().max(1.0) as usize);
+    let points = (0..=n[1])
+        .flat_map(|j| (0..=n[0]).map(move |i| (i, j)))
+        .map(|(i, j)| { let p = d[0] + (d[1] - d[0]) * (i as f64 / n[0] as f64) + (d[3] - d[0]) * (j as f64 / n[1] as f64); [r3(p.x), r3(p.y), r3(sol(p).min(-DALLAGE))] })
+        .collect();
+    s.nappes.push(Nappe { matiere: Matiere::Terre, nx: n[0] + 1, points, niveau: 0 });
+    // Le long de chaque façade : mur au nu extérieur tant que la terre dépasse le rez, garde-corps ailleurs.
+    let ouverte = o.enveloppe.as_ref().is_none_or(|x| x.parement == "ouverte");
+    for i in 0..4 {
+        let (p, q) = (d[i], d[(i + 1) % 4]);
+        let u = (q - p).norm();
+        let hors = { let w = u.left(); if w.dot(centre - p) > 0.0 { -w } else { w } };
+        let m = (q - p).len().ceil() as usize;
+        let l: Vec<(V2, f64)> = (0..=m).map(|k| p + (q - p) * (k as f64 / m as f64)).map(|x| (x, sol(x))).collect();
+        let garde = |s: &mut Scene, de: V2, a: V2| {
+            let e = hors * -0.15;
+            s.prisme(&[de, a, a + e, de + e].map(|x| [r3(x.x), r3(x.y)]), Matiere::GardeCorps, 0.0, GARDE_CORPS, 0, "");
+        };
+        let mut vide: Option<V2> = None;
+        for w in l.windows(2) {
+            let haut = w[0].1.max(w[1].1);
+            if haut > 0.0 {
+                let e = hors * crate::ouvrage::enterre::MUR_RAMPE;
+                let coin = |x: V2, z: f64| [r3(x.x), r3(x.y), r3(z)];
+                let base = [w[0].0, w[1].0, w[1].0 + e, w[0].0 + e];
+                let z = [w[0].1, w[1].1, w[1].1, w[0].1];
+                s.blocs.push(Bloc { matiere: Matiere::Mur, niveau: 0, bas: base.map(|x| coin(x, -DALLAGE - 0.3)), haut: [0, 1, 2, 3].map(|k| coin(base[k], z[k].max(0.0) + 0.10)) });
+            }
+            match (haut < 0.5, vide) {
+                (true, None) => vide = Some(w[0].0),
+                (false, Some(de)) => {
+                    if ouverte { garde(s, de, w[0].0) }
+                    vide = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(de) = vide.filter(|_| ouverte) {
+            garde(s, de, q);
+        }
+    }
+    // Ce que porte le vide : poteaux et poutres du rez, cages d'escalier.
+    let milieu = |q: &[P2; 4]| (v(q[0]) + v(q[2])) * 0.5;
+    for (q, cle) in o.poteaux.iter().zip(&o.poteaux_cles) {
+        let z = sol(milieu(q));
+        if z < -o.dalle_ep {
+            s.prisme(q, Matiere::Poteau, r3(z - 0.2), r3(-o.dalle_ep), 0, cle);
+        }
+    }
+    let r = o.plancher.retombee.max(0.05);
+    for (q, cle) in o.poutres.iter().zip(&o.poutres_cles) {
+        if q.iter().all(|&p| sol(v(p)) < -o.dalle_ep - r) {
+            s.prisme(q, Matiere::Poutre, r3(-o.dalle_ep - r), r3(-o.dalle_ep), 0, cle);
+        }
+    }
+    for n in &o.noyaux {
+        let z = n.q.iter().map(|&p| sol(v(p))).fold(f64::MAX, f64::min);
+        if z < -o.dalle_ep {
+            s.prisme(&n.q, Matiere::Noyau, r3(z - 0.2), 0.0, 0, &n.cle);
+        }
+    }
+}
+
 /// Dessus d'un parc enterré : dalle de couverture, terre plantée, voie de surface, édicules, têtes de gaine.
 fn surface(s: &mut Scene, o: &crate::ouvrage::OuvrageOut, e: &crate::ouvrage::EnterreOut) {
     let k = o.niveaux;
@@ -526,7 +607,8 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
             // Une façade pleine ou à ventelles tient lieu de garde-corps, sauf au dernier niveau.
             let dernier = k + 1 == niv;
             if dernier || !ferme {
-                let rive = dalle.difference(&region::erode(&dalle, 0.15));
+                let entree = reunion(o.arrivee.iter().filter(|a| a.niveau == k).map(|a| a.seuil.to_vec()));
+                let rive = dalle.difference(&region::erode(&dalle, 0.15)).difference(&entree);
                 let rive = if dernier { rive } else { rive.difference(&voiles) };
                 s.prismes(&rive, Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);
             }
@@ -570,7 +652,7 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
             for (q, cle) in x.voiles.iter().zip(&x.voiles_cles) {
                 s.prisme(q, Matiere::Voile, cote(k), sous, k, cle);
             }
-            for q in if k == 0 { &x.parois_rdc } else { &x.parois } {
+            for q in if k == o.arrivee.as_ref().map_or(0, |a| a.niveau) { &x.parois_entree } else { &x.parois } {
                 paroi(s, x, q, (cote(k), sous), k);
             }
         }

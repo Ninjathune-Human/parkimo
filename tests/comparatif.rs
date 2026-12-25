@@ -38,16 +38,19 @@ fn chiffres_du_plan() {
     }
 }
 
-/// Sur un versant raide, la structure posée sur sa plate-forme n'atteint pas la route ; le parc en pente, si, avec bien moins de terre.
+/// Sur un versant raide, la structure où l'on entre par le rez n'atteint pas la route ; celle où l'on arrive par un étage
+/// et le parc en pente, si, avec bien moins de terre.
 #[test]
 fn versant_raide() {
     let surface = bilan(&site(0.4, json!({ "plateforme": {} })));
-    let hors_sol = bilan(&site(0.4, silo(3, false)));
+    let par_le_rez = json!({ "ouvrage": { "actif": true, "niveaux": 3, "entree": 0 } });
+    let [hors_sol, par_un_etage] = [par_le_rez, silo(3, false)].map(|o| bilan(&site(0.4, o)));
     let route = json!({ "pente": { "actif": true, "routes": [{ "axe": [[-70.0, 0.0], [70.0, 0.0]], "largeur": 5.0 }] } });
     let pente = bilan(&site(0.4, route));
     // Sans rampe d'accès, l'écart est dit, du bon côté : la voie est plus haute.
     assert!(surface.voie.unwrap() > 5.0 && hors_sol.voie.unwrap() > 5.0, "{surface:?} {hors_sol:?}");
     assert!(pente.tient && pente.voie.is_none() && !pente.parti.is_empty() && pente.terre.unwrap() < 0.3 * hors_sol.terre.unwrap(), "{pente:?} {hors_sol:?}");
+    assert!(par_un_etage.tient && par_un_etage.voie.is_none() && par_un_etage.terre.unwrap() < 0.3 * hors_sol.terre.unwrap() && par_un_etage.hauteur.unwrap() > hors_sol.hauteur.unwrap(), "{par_un_etage:?}");
     assert!((hors_sol.hauteur.unwrap() - 2.0 * 2.9).abs() < 0.2 && pente.hauteur.unwrap() > 2.0);
 }
 

@@ -7,8 +7,8 @@ function solve(quick) {
   try { layout = Engine.solve(engineInput(quick, false, !!quick)); } catch (e) { layout = { error: String(e) }; }
   lastMs = performance.now() - t0;
   if (!quick && layout && !layout.error) lastAngle = layout.angle;
-  // Parc en pente : l'accès posé loin de toute route est ramené par le moteur sur celle du haut.
-  const ac = !quick && layout && layout.pente && layout.pente.acces, en = site.entries[0];
+  // Parc en pente, ou passerelle vers un étage : le moteur a pu déplacer l'entrée le long de la voie.
+  const ac = !quick && layout && ((layout.pente && layout.pente.acces) || (layout.ouvrage && layout.ouvrage.arrivee && layout.ouvrage.arrivee.entree)), en = site.entries[0];
   if (ac && !(en && en.edge < site.parcel.length && Math.sqrt(dist2(entryPoint(en), ac)) < 1)) { const e = nearEdge(ac); site.entries[0] = { edge: e.i, t: Math.max(0.02, Math.min(0.98, e.t)) }; }
   // Repères du squelette recalés par le moteur sur le milieu de leur voie (une voie resserrée se décale).
   const ln = !quick && layout && layout.circulation && layout.circulation.lanes;
@@ -83,8 +83,8 @@ function updateStats(quick) {
   if (env) $("#s-ouvert").innerHTML = env.ouvert === null ? "façades à 75 m ou plus" : `${fmtInt(100 * env.ouvert)} %${ventileKo(ov) ? '<span class="chip bad">50 % exigés</span>' : ""}`;
   $("#r-trame").hidden = !ov; if (ov) $("#s-trame").textContent = `Portée de ${fmt1(ov.portee)} m`;
   const en = ov && ov.enterre, monte = !!ov && (ov.niveaux > 1 || !!(en && !en.acces.dehors)); // des rampes entre niveaux, ou jusqu'au sol
-  $("#r-niveaux").hidden = !ov || ov.niveaux < 2; if (ov && ov.niveaux > 1) $("#s-niveaux").textContent = ov.demi_niveaux ? `${fmtInt(ov.places_niveau)} par niveau, en deux demi-niveaux` : ov.plateaux_inclines ? `${fmtInt(ov.places_niveau)} par niveau, plateaux inclinés` : en ? ov.etages.slice(1).map((x) => `${fmtInt(x.places)} ${x.de < x.a ? "de" : "à"} ${x.nom}`).join(", ") : `${fmtInt(ov.places_rdc)} au rez, ${ov.niveaux > 2 ? fmtInt(ov.places_niveau) + " par étage, " : ""}${fmtInt(ov.places_dernier)} au dernier`;
-  $("#r-controle").hidden = !(ov && ov.controle);
+  $("#r-niveaux").hidden = !ov || ov.niveaux < 2; if (ov && ov.niveaux > 1) $("#s-niveaux").textContent = ov.demi_niveaux ? `${fmtInt(ov.places_niveau)} par niveau, en deux demi-niveaux` : ov.plateaux_inclines ? `${fmtInt(ov.places_niveau)} par niveau, plateaux inclinés` : en || ov.arrivee ? ov.etages.slice(en ? 1 : 0).map((x) => `${fmtInt(x.places)} ${x.de < x.a ? "de" : x.nom === "RDC" ? "au" : "à"} ${x.nom}`).join(", ") : `${fmtInt(ov.places_rdc)} au rez, ${ov.niveaux > 2 ? fmtInt(ov.places_niveau) + " par étage, " : ""}${fmtInt(ov.places_dernier)} au dernier`;
+  champEntree(); $("#r-controle").hidden = !(ov && ov.controle);
   if (ov && ov.controle) { const c = ov.controle; $("#s-controle").textContent = `${c.voies.length} voie${c.voies.length > 1 ? "s" : ""}${c.local ? `, accueil de ${fmt1(c.local.surface)} m²` : ""}, ${c.places_prises} places en moins`; }
   $("#r-rampes").hidden = !monte; for (const id of ["#ra-field", "#inverse-field", "#gir-field"]) $(id).hidden = !monte;
   $("#ac-field").hidden = $("#r-acces").hidden = $("#r-fouille").hidden = !en; $("#pacces-field").hidden = !(en && en.acces.dehors);
