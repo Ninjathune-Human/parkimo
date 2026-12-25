@@ -25,6 +25,8 @@ pub enum Genre {
     Entier { min: f64, max: f64 },
     Choix(&'static [&'static str]),
     Bool,
+    /// Nombre, ou `null` pour le laisser au moteur.
+    Libre { min: f64, max: f64 },
     /// Orientation des rangées en degrés, ou `null` pour la laisser au moteur.
     Orientation,
     /// Inclinaison des places : 30, 45, 60, 75 ou 90 degrés.
@@ -72,8 +74,10 @@ pub const REGLAGES: &[Reglage] = &[
     Reglage { cle: "slant", libelle: "Inclinaison des places", unite: "°", defaut: Defaut::N(90.0), genre: Genre::Inclinaison },
     Reglage { cle: "programme", libelle: "Programme", unite: "", defaut: Defaut::S("public"), genre: Genre::Choix(&["public", "privatif"]) },
     Reglage { cle: "silo", libelle: "Parc en ouvrage (silo)", unite: "", defaut: Defaut::B(false), genre: Genre::Bool },
-    Reglage { cle: "silo_calage", libelle: "Cote de la plate-forme : autant de déblai que de remblai, au niveau de la voie à l'entrée, ou imposée", unite: "", defaut: Defaut::S("equilibree"), genre: Genre::Choix(&["equilibree", "entree", "imposee"]) },
-    nombre("silo_cote", "Altitude de la plate-forme imposée", "m NGF", 0.0, -100.0, 5000.0),
+    Reglage { cle: "pf_calage", libelle: "Cote de la plate-forme : autant de déblai que de remblai, au niveau de la voie à l'entrée, ou imposée", unite: "", defaut: Defaut::S("equilibree"), genre: Genre::Choix(&["equilibree", "entree", "imposee"]) },
+    nombre("pf_cote", "Altitude de la plate-forme imposée, en son milieu", "m NGF", 0.0, -100.0, 5000.0),
+    Reglage { cle: "pf_pente", libelle: "Pente de la plate-forme d'un parc de surface ; null : celle du terrain, 2 % au plus", unite: "%", defaut: Defaut::Nul, genre: Genre::Libre { min: 0.0, max: 10.0 } },
+    Reglage { cle: "pf_sens", libelle: "Sens de cette pente, qui descend avec le terrain", unite: "", defaut: Defaut::S("terrain"), genre: Genre::Choix(&["terrain", "rangees", "travers"]) },
     nombre("silo_etage", "Hauteur d'étage", "m", 2.9, 2.2, 4.5),
     Reglage { cle: "silo_niveaux", libelle: "Niveaux", unite: "niv.", defaut: Defaut::N(1.0), genre: Genre::Entier { min: 1.0, max: 12.0 } },
     Reglage { cle: "silo_enterre", libelle: "Parc enterré : tous les niveaux sous une dalle plantée, 4 au plus", unite: "", defaut: Defaut::B(false), genre: Genre::Bool },
@@ -286,9 +290,12 @@ impl Projet {
             v["params"] = json!({});
         }
         let params = v["params"].as_object_mut().unwrap();
-        // Projet d'avant le calage : une cote non nulle avait été saisie.
-        if !params.contains_key("silo_calage") && params.get("silo_cote").and_then(Value::as_f64).is_some_and(|c| c != 0.0) {
-            params.insert("silo_calage".into(), json!("imposee"));
+        // Anciens noms de la cote ; avant le calage, une cote non nulle avait été saisie.
+        if let Some(c) = params.remove("silo_cote") {
+            let saisie = if c.as_f64().unwrap_or(0.0) == 0.0 { "equilibree" } else { "imposee" };
+            let calage = params.remove("silo_calage").unwrap_or(json!(saisie));
+            params.entry("pf_calage").or_insert(calage);
+            params.entry("pf_cote").or_insert(c);
         }
         for r in REGLAGES {
             params.entry(r.cle).or_insert_with(|| r.defaut.json());
@@ -462,8 +469,6 @@ impl Projet {
                 "noyaux": site.get("noyaux").filter(|x| x.is_array()).cloned().unwrap_or(Value::Null),
                 "rampes": site.get("rampes").filter(|x| x.is_array()).cloned().unwrap_or(Value::Null),
                 "pente_rampe": self.reglage("silo_pente") / 100.0,
-                "cote": self.reglage("silo_cote"),
-                "calage": v("silo_calage"),
                 "largeur_rampe": self.reglage("silo_largeur"),
                 "voie_helice": self.reglage("silo_helice"),
                 "inverse": vrai("silo_inverse"),
@@ -496,6 +501,10 @@ impl Projet {
                 "irve_equip_ratio": self.reglage("irve_equip_ratio") / 100.0,
                 "angle": v("angle"), "quick": false, "angle_hint": null, "turns": false, "programme": v("programme"),
                 "canopy": v("canopy"), "ombrieres": p.get("ombrieres").and_then(Value::as_bool) == Some(true),
+            },
+            "plateforme": {
+                "calage": v("pf_calage"), "cote": self.reglage("pf_cote"),
+                "pente": p.get("pf_pente").and_then(Value::as_f64).map(|x| x / 100.0), "sens": v("pf_sens"),
             },
             "ouvrage": ouvrage,
             "pente": pente,

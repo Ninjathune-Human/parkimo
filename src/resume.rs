@@ -17,6 +17,7 @@ pub struct PlanVu {
     pub constats: Vec<Constat>,
     pub warnings: Vec<String>,
     pub angle: f64,
+    pub plateforme: Option<Value>,
     pub ouvrage: Option<Value>,
     pub pente: Option<Value>,
 }
@@ -28,6 +29,7 @@ impl From<&Layout> for PlanVu {
             constats: lay.constats.clone(),
             warnings: lay.warnings.clone(),
             angle: lay.angle,
+            plateforme: lay.plateforme.as_ref().and_then(|p| serde_json::to_value(p).ok()),
             ouvrage: lay.ouvrage.as_ref().and_then(|o| serde_json::to_value(o).ok()),
             pente: lay.pente.as_ref().and_then(|o| serde_json::to_value(o).ok()),
         }
@@ -134,6 +136,16 @@ pub fn resume(projet: &Projet, plan: &PlanVu) -> Value {
         "traverses": traverses,
         "reglages": reglages,
     });
+    if let Some(x) = &plan.plateforme {
+        r["plateforme"] = json!({
+            "altitude_ngf": x["cote"],
+            "altitudes_basse_et_haute": [x["bas"], x["haut"]],
+            "pente": x["pente"],
+            "terre_m3": { "deblai": x["deblai"], "remblai": x["remblai"] },
+            "terre_a_retenir_en_limite": { "amont": x["amont"], "aval": x["aval"] },
+            "hauteur_au_dessus_de_la_voie_aux_entrees": liste(x, "entrees").iter().map(|e| e["ecart"].clone()).collect::<Vec<_>>(),
+        });
+    }
     if let Some(o) = &plan.ouvrage {
         let ev = &o["evacuation"];
         r["ouvrage"] = json!({
@@ -147,12 +159,6 @@ pub fn resume(projet: &Projet, plan: &PlanVu) -> Value {
                 "sprinkleurs": e["sprinkleurs"],
                 "compartiments_par_niveau": e["compartiments"],
                 "rampe_d_acces": { "dehors": e["acces"]["dehors"], "pente": e["acces"]["pente"], "longueur": e["acces"]["longueur"] },
-            })),
-            "plateforme": o.get("plateforme").filter(|x| x.is_object()).map(|x| json!({
-                "altitude_ngf": x["cote"],
-                "terre_m3": { "deblai": x["deblai"], "remblai": x["remblai"] },
-                "terre_a_retenir_en_limite": { "amont": x["amont"], "aval": x["aval"] },
-                "hauteur_au_dessus_de_la_voie_aux_entrees": liste(x, "entrees").iter().map(|e| e["ecart"].clone()).collect::<Vec<_>>(),
             })),
             "distance_max_a_un_escalier": ev.get("distance_max").cloned().unwrap_or(Value::Null),
             "places_trop_loin_d_un_escalier": ev.get("hors").cloned().unwrap_or(Value::Null),

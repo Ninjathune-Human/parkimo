@@ -53,10 +53,17 @@ with sync_playwright() as p:
 
         r = {"vue": name}; pg = ouvrir(); pg.evaluate(IMPORT); pg.wait_for_timeout(3000)
         r["versant"] = e = pg.evaluate(ETAT); pg.screenshot(path=str(out / f"{name}-relief.png"))
-        # Au nord, 9 % : les places de ce côté dépassent la norme, celles du sud non.
-        assert e["source"] == "LiDAR HD" and e["jugees"] == e["places"] > 100 and 0 < e["trop"] < e["places"]
-        assert dict((c, s) for c, s, _ in e["constats"])["nf.pente.place"] == "ecart"
-        nord = pg.evaluate("layout.pentes.hors.every((i) => layout.stalls[i].q.some((p) => p[1] > -1))"); assert nord
+        # Le terrain est plus raide, la plate-forme s'en tient à 2 % : aucune place trop en pente.
+        assert e["source"] == "LiDAR HD" and e["jugees"] == e["places"] > 100 and e["trop"] == 0
+        assert {s for _, s, _ in e["constats"]} == {"conforme"}
+        # À 8 %, toutes le sont ; à 0, plus aucune ; vide, retour à la pente du terrain, 2 % au plus.
+        pg.evaluate("ouvrirPartie('plateforme')"); pg.fill("#p-pf_pente", "8"); pg.wait_for_function("layout.plateforme.pente === 0.08"); e8 = pg.evaluate(ETAT); assert e8["trop"] == e8["places"] and dict((c, s) for c, s, _ in e8["constats"])["nf.pente.place"] == "ecart"
+        pg.screenshot(path=str(out / f"{name}-pente-8.png")); assert pg.evaluate("document.querySelector('#trop-field').offsetHeight > 0")
+        pg.fill("#p-pf_pente", "0"); pg.wait_for_function("layout.plateforme.pente === 0"); assert pg.evaluate("params.pf_pente === 0 && !document.querySelector('#s-altitudes').offsetHeight && document.querySelector('#liste [data-id=plateforme] .nom span').textContent.includes('plate')")
+        pg.fill("#p-pf_pente", ""); pg.wait_for_function("params.pf_pente === null && layout.plateforme.pente === 0.02"); assert "2" in pg.get_attribute("#p-pf_pente", "placeholder"); pg.select_option("#sens-sel", "travers"); pg.wait_for_timeout(300)
+        axe = pg.evaluate("(() => { const a = layout.angle * Math.PI / 180, m = layout.plateforme.montee; return Math.abs(m[0] * Math.cos(a) + m[1] * Math.sin(a)); })()"); assert axe < 1e-6
+        xls = pg.evaluate("buildXls()"); xls = xls if isinstance(xls, str) else json.dumps(xls); assert all(m in xls for m in ["Plate-forme", "en travers des rangées", "Terre retenue en amont"]) and "undefined" not in xls and "NaN" not in xls
+        pg.select_option("#sens-sel", "terrain"); pg.evaluate("fermerPartie()"); pg.wait_for_timeout(700)
         pg.close(); pg = ouvrir(); pg.wait_for_timeout(1500)
         r["apres_rechargement"] = e2 = pg.evaluate(ETAT); assert e2["trop"] == e["trop"] and e2["equidistance"] == e["equidistance"]
         if name == "pc":
@@ -64,7 +71,7 @@ with sync_playwright() as p:
             assert e["source"] is None and e["trop"] is None and "relief" in r["message"] and e["places"] > 100
             pg.close(); pg = ouvrir(); pg.wait_for_function("basemap && basemap.contours", timeout=10000); r["relu_au_demarrage"] = pg.evaluate(ETAT)
             lidar = False; pg.evaluate(IMPORT); pg.wait_for_timeout(500); r["rge_alti"] = e = pg.evaluate(ETAT); lidar = True
-            assert e["source"] == "RGE ALTI" and e["jugees"] == 0 and e["moyenne"] > 0 and not e["constats"]
+            assert e["source"] == "RGE ALTI" and e["jugees"] == e["places"] and e["moyenne"] > 0
         print(json.dumps(r, ensure_ascii=False, indent=1)); ctx.close()
     b.close()
 print("erreurs :", len(errs)); [print(" ", e[:300]) for e in errs[:15]]

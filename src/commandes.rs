@@ -163,7 +163,8 @@ fn regler(p: &mut Projet, a: &Args) -> Res {
     let refus = |quoi: String| Err(format!("regler {cle} : {quoi}"));
     let unite = if r.unite.is_empty() { String::new() } else { format!(" {}", r.unite) };
     match r.genre {
-        Genre::Nombre { min, max } | Genre::Entier { min, max } => {
+        Genre::Libre { .. } if v.is_null() => {}
+        Genre::Nombre { min, max } | Genre::Entier { min, max } | Genre::Libre { min, max } => {
             let Some(x) = v.as_f64().filter(|x| x.is_finite()) else {
                 return refus(format!("{v} n'est pas un nombre"));
             };
@@ -196,8 +197,8 @@ fn regler(p: &mut Projet, a: &Args) -> Res {
         }
     }
     p.0["params"][cle] = v.clone();
-    if cle == "silo_cote" {
-        p.0["params"]["silo_calage"] = json!("imposee");
+    if cle == "pf_cote" {
+        p.0["params"]["pf_calage"] = json!("imposee");
     }
     // Un seul type d'étude à la fois : parking de surface, silo ou parc en pente.
     if v == &json!(true) {
@@ -674,6 +675,7 @@ fn reglage(r: &crate::projet::Reglage) -> Value {
             v["max"] = json!(max);
             v["entier"] = json!(true);
         }
+        Genre::Libre { min, max } => v["valeurs"] = json!(format!("nombre de {min} à {max}, ou null pour laisser le moteur choisir")),
         Genre::Choix(choix) => v["choix"] = json!(choix),
         Genre::Bool => v["choix"] = json!([true, false]),
         Genre::Orientation => v["valeurs"] = json!("angle en degrés, ou null pour laisser le moteur choisir"),

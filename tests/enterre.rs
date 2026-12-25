@@ -250,8 +250,8 @@ fn maquette_numerique() {
     };
     for (acces, w, h) in [(Acces::Dedans, 110.0, 65.0), (Acces::Dehors, 80.0, 33.0)] {
         let mut s = au_large(2, acces);
+        s.plateforme.cote = 50.0;
         let o = s.ouvrage.as_mut().unwrap();
-        o.cote = 50.0;
         (o.emprise.as_mut().unwrap().w, o.emprise.as_mut().unwrap().h) = (w, h);
         if acces == Acces::Dedans {
             (o.emprise.as_mut().unwrap().cx, o.emprise.as_mut().unwrap().cy) = (60.0, 41.0);

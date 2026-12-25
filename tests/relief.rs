@@ -2,6 +2,7 @@
 
 use parkimo::conformite::{controler, Constat, Statut};
 use parkimo::model::{Layout, Site, StallOut};
+use parkimo::plateforme;
 use parkimo::relief::{courbes, pentes, Relief};
 use serde_json::{json, Value};
 
@@ -19,12 +20,14 @@ fn place(p: [f64; 2], deg: f64, k: u8) -> StallOut {
     StallOut { q: [pt(0.0, 0.0), pt(2.5, 0.0), pt(2.5, 5.0), pt(0.0, 5.0)], k, e: false }
 }
 
-/// Plan réduit à ses places sur une parcelle de 36 × 36 m, et ses constats.
-fn plan(relief: Relief, places: Vec<StallOut>, params: Value) -> (Layout, Vec<Constat>) {
+/// Plan réduit à ses places sur une parcelle de 36 × 36 m, dont la plate-forme suit le terrain, et ses constats.
+fn plan(relief: Relief, places: Vec<StallOut>, params: Value, pente: f64) -> (Layout, Vec<Constat>) {
     let mut site: Site = serde_json::from_value(json!({ "parcel": [[2, 2], [38, 2], [38, 38], [2, 38]], "params": params })).unwrap();
     site.relief = Some(relief);
+    site.plateforme.pente = Some(pente);
     let mut lay = Layout { stalls: places, ..Default::default() };
     lay.metrics.stalls = lay.stalls.len();
+    lay.plateforme = plateforme::calculer(&site, &lay);
     lay.pentes = pentes(&site, &lay);
     let constats = controler(&site, &lay);
     (lay, constats)
@@ -96,7 +99,7 @@ fn un_relief_sans_donnee_ne_dit_rien() {
     let mut vide = terrain(40, 40, |_, _| 0.0);
     vide.z.fill(-1);
     assert!(courbes(&vide).courbes.is_empty());
-    let (lay, cs) = plan(vide, vec![place([10.0, 10.0], 90.0, 0)], json!({}));
+    let (lay, cs) = plan(vide, vec![place([10.0, 10.0], 90.0, 0)], json!({}), 0.0);
     assert!(lay.pentes.is_none() && !cs.iter().any(|c| c.code.contains("pente")));
 }
 
@@ -104,15 +107,15 @@ fn un_relief_sans_donnee_ne_dit_rien() {
 fn la_pente_d_une_place_depend_de_son_axe() {
     // Terrain à 6 % vers le nord : place dans la pente, en travers, à 45°.
     let places = vec![place([10.0, 10.0], 90.0, 0), place([20.0, 10.0], 0.0, 0), place([30.0, 10.0], 45.0, 0)];
-    let (lay, cs) = plan(terrain(40, 40, |_, y| 0.06 * y), places, json!({}));
+    let (lay, cs) = plan(terrain(40, 40, |_, y| 0.06 * y), places, json!({}), 0.06);
     let p = lay.pentes.unwrap();
     assert_eq!((p.moyenne, p.min, p.max), (6.0, 100.12, 102.22));
-    assert_eq!(p.places, [Some([6.0, 6.0]), Some([0.0, 6.0]), Some([4.2, 6.0])]);
+    assert_eq!(p.places, [[6.0, 6.0], [0.0, 6.0], [4.2, 6.0]]);
     // Seule la première dépasse 5 % dans son axe ; aucune ne dépasse 7,5 %.
     assert_eq!(p.hors, [0]);
     let axe = constat(&cs, "nf.pente.axe");
     assert_eq!((axe.statut, axe.mesure, axe.exige, axe.unite.as_str()), (Statut::Ecart, Some(6.0), Some(5.0), "%"));
-    assert_eq!(axe.detail, "1 place trop en pente sur 3, d'après le terrain naturel");
+    assert_eq!(axe.detail, "1 place trop en pente sur 3, sur la plate-forme");
     assert_eq!(constat(&cs, "nf.pente.place").statut, Statut::Conforme);
     // Sans place adaptée, rien à dire de la limite à 2 %.
     assert!(!cs.iter().any(|c| c.code == "acc.pmr.pente"));
@@ -121,41 +124,22 @@ fn la_pente_d_une_place_depend_de_son_axe() {
 #[test]
 fn les_places_adaptees_ont_leur_propre_limite() {
     let places = || vec![place([10.0, 10.0], 90.0, 0), place([20.0, 10.0], 90.0, 1), place([25.0, 10.0], 90.0, 3)];
-    let (lay, cs) = plan(terrain(40, 40, |x, _| 0.03 * x), places(), json!({}));
+    let (lay, cs) = plan(terrain(40, 40, |x, _| 0.03 * x), places(), json!({}), 0.03);
     let c = constat(&cs, "acc.pmr.pente");
     assert_eq!((c.statut, c.mesure, c.exige), (Statut::Ecart, Some(3.0), Some(2.0)));
-    assert_eq!(c.detail, "2 places trop en pente sur 2, d'après le terrain naturel");
+    assert_eq!(c.detail, "2 places trop en pente sur 2, sur la plate-forme");
     assert_eq!(lay.pentes.unwrap().hors, [1, 2]);
-    // Un terrain à 1,5 % convient à toutes.
-    let (lay, cs) = plan(terrain(40, 40, |x, _| 0.015 * x), places(), json!({}));
+    // Une pente de 1,5 % convient à toutes.
+    let (lay, cs) = plan(terrain(40, 40, |x, _| 0.015 * x), places(), json!({}), 0.015);
     assert!(lay.pentes.unwrap().hors.is_empty());
     assert!(cs.iter().filter(|c| c.code.contains("pente")).all(|c| c.statut == Statut::Conforme));
 }
 
 #[test]
-fn une_place_hors_du_relief_n_est_pas_jugee() {
-    let (lay, _) = plan(terrain(40, 40, |_, y| 0.1 * y), vec![place([39.0, 10.0], 90.0, 0), place([10.0, 10.0], 90.0, 0)], json!({}));
-    let p = lay.pentes.unwrap();
-    assert_eq!(p.places, [None, Some([10.0, 10.0])]);
-    assert_eq!(p.hors, [1]);
-}
-
-#[test]
-fn un_relief_trop_lache_ne_juge_pas_les_places() {
-    let mut lache = terrain(40, 40, |_, y| 0.1 * y);
-    (lache.nx, lache.pas) = (11, [4.0, 4.0]);
-    lache.z = (0..121).map(|k| 40 * (k / 11)).collect();
-    let (lay, cs) = plan(lache, vec![place([10.0, 10.0], 90.0, 0)], json!({}));
-    let p = lay.pentes.unwrap();
-    assert_eq!(p.moyenne, 10.0);
-    assert!(p.places.is_empty() && p.hors.is_empty() && !cs.iter().any(|c| c.code.contains("pente")));
-}
-
-#[test]
 fn un_parc_privatif_connait_ses_pentes_sans_les_limites_du_public() {
-    let (lay, cs) = plan(terrain(40, 40, |_, y| 0.1 * y), vec![place([10.0, 10.0], 90.0, 0)], json!({ "programme": "privatif" }));
+    let (lay, cs) = plan(terrain(40, 40, |_, y| 0.1 * y), vec![place([10.0, 10.0], 90.0, 0)], json!({ "programme": "privatif" }), 0.1);
     let p = lay.pentes.unwrap();
-    assert_eq!((p.moyenne, p.places[0]), (10.0, Some([10.0, 10.0])));
+    assert_eq!((p.moyenne, p.places[0]), (10.0, [10.0, 10.0]));
     assert!(p.hors.is_empty() && !cs.iter().any(|c| c.code.contains("pente")));
 }
 
@@ -178,8 +162,9 @@ fn le_relief_n_agit_pas_sur_le_plan() {
     let quads = |l: &Layout| l.stalls.iter().map(|s| s.q).collect::<Vec<_>>();
     assert_eq!(quads(&plat), quads(&pentu));
     let p = pentu.pentes.as_ref().unwrap();
-    assert_eq!((p.moyenne, p.places.len(), p.hors.len()), (9.0, pentu.stalls.len(), pentu.stalls.len()));
-    assert_eq!(constat(&pentu.constats, "nf.pente.place").mesure, Some(9.0));
+    assert_eq!((p.moyenne, p.places.len(), p.hors.len()), (9.0, pentu.stalls.len(), 0));
+    // Le terrain monte à 9 % ; la plate-forme s'en tient à 2 %.
+    assert_eq!(constat(&pentu.constats, "nf.pente.place").mesure, Some(2.0));
     // Pendant un glisser, le calcul rapide s'en passe.
     assert!(scenario("rect", 0.09, |v| v["params"]["quick"] = json!(true)).pentes.is_none());
 }

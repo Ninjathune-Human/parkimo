@@ -3,13 +3,13 @@
 // la vue, et ne montrent que ce qui sert au type d'étude. Toucher une partie sur le plan ou en 3D l'ouvre aussi.
 // ============================================================================
 const m2c = (x) => x.toFixed(2).replace(".", ","), pluriel = (n, mot) => `${fmtInt(n)} ${mot}${n > 1 ? "s" : ""}`;
-const lay = () => (layout && !layout.error ? layout : null), ouv = () => lay() && layout.ouvrage, enterre = () => ouv() && layout.ouvrage.enterre, pte = () => lay() && layout.pente, plateforme = () => ouv() && layout.ouvrage.plateforme;
+const lay = () => (layout && !layout.error ? layout : null), ouv = () => lay() && layout.ouvrage, enterre = () => ouv() && layout.ouvrage.enterre, pte = () => lay() && layout.pente, plateforme = () => lay() && layout.plateforme;
 // Chaque partie : `pour` types d'étude, `si` elle existe, `res` résumé (ou { t, mal } s'il signale un défaut), `calques` que
 // l'œil commande, `mats` matières de la 3D (src/scene.rs), `geo` contours sur le plan, du plus petit objet au plus grand.
 const PARTIES = [
   { id: "programme", nom: "Programme", pour: "surface silo pente", res: () => (params.programme === "public" ? "Public" : "Privatif") },
   { id: "niveaux", nom: "Niveaux", pour: "silo", res: () => (params.silo_enterre ? (ouv() && ouv().niveaux > 1 ? `R-1 à R-${ouv().niveaux}` : `R-1, étage de ${m2c(params.silo_etage)} m`) : `${ouv() ? ouv().niveaux : params.silo_niveaux}, étage de ${m2c(params.silo_etage)} m`), mats: ["dalle"], geo: () => [ouv().dalle] },
-  { id: "plateforme", nom: "Plate-forme", pour: "silo", res: () => (plateforme() || params.silo_cote ? `${m2c(ouv() ? ouv().cote : params.silo_cote)} m NGF` : ""), mats: ["terrain"], geo: () => [outline()], point: () => plateforme() && plateforme().repere },
+  { id: "plateforme", nom: "Plate-forme", pour: "surface silo", si: () => params.silo || plateforme(), res: () => { const p = plateforme(), c = p ? p.cote : params.pf_cote; return p && !ouv() ? `${m2c(c)} m, ${p.pente ? pour100(p.pente) + " %" : "plate"}` : p || c ? `${m2c(c)} m NGF` : ""; }, mats: ["terrain"], geo: () => [outline()], point: () => plateforme() && plateforme().repere },
   { id: "plateaux", nom: "Plateaux", pour: "pente", res: () => (pte() ? pte().nom : ""), mats: ["dalle"], geo: () => pte().niveaux.map((n) => n.dalle) },
   { id: "rangees", nom: "Rangées", pour: "surface", res: () => `${params.slant}°, ${params.angle === null ? "optimisées" : "imposées"}`, mats: ["place"], geo: () => layout.stalls.map((s) => s.q) },
   { id: "voies", nom: "Voies", pour: "surface silo", calques: ["pvoirie", "sens", "pietons"], res: () => `Allée de ${m2c((!params.silo && lay() && layout.row_aisle) || params.aisle)} m`, mats: ["enrobe"], geo: () => (ouv() ? ouv().allees : layout.circulation.axes.map((a) => bande(a.pts, a.w))) },
@@ -31,7 +31,7 @@ const PARTIES = [
   { id: "batiments", nom: "Bâtiments", pour: "surface silo", calques: ["pbati"], si: () => site.buildings.length, res: () => String(site.buildings.length), mats: ["batiment", "acrotere"], geo: () => site.buildings.map(rectPoly) },
   { id: "escalier", nom: "Escalier", pour: "pente", calques: ["noyaux"], si: () => pte() && pte().escalier, muet: true, res: () => "Au pignon", mats: ["noyau"], geo: () => [pte().escalier] },
   { id: "vehicules", nom: "Véhicules", pour: "surface silo pente", calques: ["vehicules"], res: () => `${tauxVehicules()} %`, mats: ["carrosserie", "vitrage"] },
-  { id: "terrain", nom: "Terrain", pour: "surface silo pente", calques: ["courbes", "pentes"], si: () => params.pente || (baseShown() && basemap.contours), res: () => (pte() ? `${fmtInt(pte().deblai + pte().remblai)} m³ de terre` : $("#s-pente").textContent.split("%")[0] + "%") },
+  { id: "terrain", nom: "Terrain", pour: "surface silo pente", calques: ["courbes"], si: () => params.pente || (baseShown() && basemap.contours), res: () => (pte() ? `${fmtInt(pte().deblai + pte().remblai)} m³ de terre` : $("#s-pente").textContent.split("%")[0] + "%") },
   { id: "limites", nom: "Limites", pour: "surface silo pente", calques: ["servitudes", "recul"], res: () => $("#s-parcel").textContent, geo: () => cotes(outline()) },
   { id: "fond", nom: "Fond de carte", pour: "surface silo pente", calques: ["photo", "ovoirie", "bati", "vegetation", "parcelles", "numeros", "feuilles", "communes"], si: baseShown, res: () => "IGN" },
 ];

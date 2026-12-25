@@ -655,13 +655,17 @@ pub fn export(inp: &ExportIn) -> ExportOut {
         }
     }
 
-    // Plate-forme : sa cote, sur un repère de nivellement.
-    if let Some(p) = lay.ouvrage.as_ref().and_then(|o| o.plateforme.as_ref()) {
+    // Plate-forme : sa cote, sur un repère de nivellement, et sa pente, vers le bas.
+    if let Some(p) = &lay.plateforme {
         let (x, y) = w.map(&[p.repere])[0];
         for (a, b) in [((x - 0.6, y), (x + 0.6, y)), ((x, y - 0.6), (x, y + 0.6))] {
             w.lwpoly("PRJ_PLATEFORME", &[a, b], false);
         }
         w.text("PRJ_PLATEFORME", x + 0.9, y - 0.4, 0.8, &format!("{:.2}", p.cote).replace('.', ","), false);
+        if p.pente > 0.0 {
+            let vers = |d: f64| [0, 1].map(|k| p.repere[k] - p.montee[k] / p.pente * d);
+            w.axe_flechi("PRJ_PLATEFORME", &[vers(1.5), vers(9.0)], &format!("{:.1} %", 100.0 * p.pente).replace('.', ","));
+        }
     }
 
     // Projet.

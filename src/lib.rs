@@ -20,6 +20,7 @@ pub mod ouvrage;
 pub mod pente;
 pub mod perimeter;
 pub mod planted;
+pub mod plateforme;
 pub mod proj;
 pub mod projet;
 pub mod region;
@@ -217,6 +218,10 @@ pub(crate) fn mp_of_quads(qs: &[Quad]) -> MultiPolygon<f64> {
 pub fn solve(site: &Site) -> Layout {
     let mut lay = solve_plan(site);
     ombrage::couvrir(site, &mut lay);
+    lay.plateforme = plateforme::calculer(site, &lay);
+    if let Some(o) = &mut lay.ouvrage {
+        o.cote = lay.plateforme.as_ref().map_or(site.plateforme.cote, |p| p.cote);
+    }
     // Le contrôle observe le plan fini ; pendant un glisser (calcul rapide), il attend le relâchement.
     if !site.params.quick {
         lay.ombrage = ombrage::mesurer(site, &lay);
