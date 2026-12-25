@@ -1,5 +1,5 @@
 //! Relief du terrain : grille d'altitudes de l'IGN (LiDAR HD, à défaut RGE ALTI), courbes de
-//! niveau, et pente des places posées sur le terrain naturel.
+//! niveau, pente du terrain et des places.
 //!
 //! Le relief observe le plan, il ne le modifie pas : les places restent celles du calcul à plat.
 
@@ -240,23 +240,19 @@ fn simplifier(p: &[P2], tol: f64) -> Vec<P2> {
 
 // ---------------------------------------------------------------- pente des places
 
-/// Pente du terrain naturel sous le plan.
+/// Pente du terrain naturel, et des places sur la plate-forme.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Pentes {
     /// Pente du plan moyen de la parcelle (%), altitudes extrêmes (m NGF).
     pub moyenne: f64,
     pub min: f64,
     pub max: f64,
-    /// Par place : pente dans son axe et plus grande pente (%), nul hors du relief. Vide pour un
-    /// parc en ouvrage (places sur des planchers) et sur un relief trop lâche.
-    pub places: Vec<Option<P2>>,
+    /// Par place : pente dans son axe et plus grande pente (%). Vide pour un parc en ouvrage (places sur
+    /// des planchers).
+    pub places: Vec<P2>,
     /// Rangs des places au-delà des pentes admises dans un parc accessible au public.
     pub hors: Vec<usize>,
 }
-
-/// Écart entre nœuds au-delà duquel une place n'est pas jugée (m) : sa largeur. Au pas de 5 m, celui
-/// du RGE ALTI, le verdict à 5 % change pour 6 à 29 % des places (quatre sites, contre le LiDAR HD).
-const PAS_MAX: f64 = 2.5;
 
 /// Pour cent, au dixième : la précision du relief ne permet pas mieux.
 fn pct(x: f64) -> f64 {
@@ -264,7 +260,7 @@ fn pct(x: f64) -> f64 {
 }
 
 /// Gradient du plan moyen (moindres carrés) de points cotés, en mètre par mètre.
-fn gradient(pts: &[(P2, f64)]) -> Option<P2> {
+pub(crate) fn gradient(pts: &[(P2, f64)]) -> Option<P2> {
     let n = pts.len() as f64;
     let m = pts.iter().fold([0.0; 3], |m, (p, z)| [m[0] + p[0] / n, m[1] + p[1] / n, m[2] + z / n]);
     let (mut xx, mut xy, mut yy, mut xz, mut yz) = (0.0, 0.0, 0.0, 0.0, 0.0);
@@ -280,33 +276,27 @@ fn gradient(pts: &[(P2, f64)]) -> Option<P2> {
     (det > 1e-9).then(|| [(xz * yy - yz * xy) / det, (yz * xx - xz * xy) / det])
 }
 
-/// Pente du terrain sous une place : dans son axe (de l'allée au fond), et la plus grande (%).
-fn pente_place(r: &Relief, q: &[P2; 4]) -> Option<P2> {
-    let mut pts = Vec::with_capacity(15);
-    for v in [0.1, 0.3, 0.5, 0.7, 0.9] {
-        for u in [0.1, 0.5, 0.9] {
-            let p = [0, 1].map(|c| (q[0][c] * (1.0 - u) + q[1][c] * u) * (1.0 - v) + (q[3][c] * (1.0 - u) + q[2][c] * u) * v);
-            pts.push((p, r.altitude(p)?));
-        }
-    }
-    let g = gradient(&pts)?;
-    let axe = [q[3][0] - q[0][0], q[3][1] - q[0][1]];
-    Some([pct((g[0] * axe[0] + g[1] * axe[1]).abs() / axe[0].hypot(axe[1])), pct(g[0].hypot(g[1]))])
-}
-
 /// Pente de la parcelle et de ses places, si le relief est connu.
 pub fn pentes(site: &Site, lay: &Layout) -> Option<Pentes> {
     let r = site.relief.as_ref()?;
     let g = gradient(&r.dans(&site.parcel))?;
     let [min, max] = r.extremes(&site.parcel)?;
-    let juger = lay.ouvrage.is_none() && lay.pente.is_none() && r.pas[0].max(r.pas[1]) <= PAS_MAX;
-    let stalls = if juger { &lay.stalls[..] } else { &[] };
-    let places: Vec<Option<P2>> = stalls.iter().map(|s| pente_place(r, &s.q)).collect();
+    let places: Vec<P2> = match lay.plateforme.as_ref().filter(|_| lay.ouvrage.is_none()) {
+        Some(p) => lay
+            .stalls
+            .iter()
+            .map(|s| {
+                let axe = [s.q[3][0] - s.q[0][0], s.q[3][1] - s.q[0][1]];
+                [pct((p.montee[0] * axe[0] + p.montee[1] * axe[1]).abs() / axe[0].hypot(axe[1])), pct(p.pente)]
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     let trop = |k: u8, p: P2| {
         let admises = if adaptee(k) { [accessibilite::PMR_DEVERS_MAX; 2] } else { [nf::PENTE_PLACE_AXE_MAX, nf::PENTE_PLACE_MAX] };
         p[0] > pct(admises[0].v) || p[1] > pct(admises[1].v)
     };
     let public = site.params.programme == Programme::Public;
-    let hors = (0..places.len()).filter(|&i| public && places[i].is_some_and(|p| trop(stalls[i].k, p))).collect();
+    let hors = (0..places.len()).filter(|&i| public && trop(lay.stalls[i].k, places[i])).collect();
     Some(Pentes { moyenne: pct(g[0].hypot(g[1])), min, max, places, hors })
 }

@@ -54,33 +54,39 @@ function parcelRelief(marge = 0) {
   return { ...r, o: [r.o[0] + i0 * r.pas[0], r.o[1] + j0 * r.pas[1]], nx: i1 - i0, z };
 }
 
-// Bilan : pente du terrain, et places qui dépassent la norme.
+// Bilan : pente du terrain naturel.
 function updateRelief() {
   const p = layout && layout.pentes;
-  $("#r-pente").hidden = !p;
-  if (!p) return;
-  const n = p.hors.length, r = basemap.relief, coarse = !layout.ouvrage && !layout.pente && layout.stalls.length && !p.places.length;
-  $("#s-pente").innerHTML = `${fmt1(p.moyenne)} %` + (n ? `<span class="chip bad">${fmtInt(n)} place${n > 1 ? "s" : ""} trop en pente</span>` : "");
-  $("#r-pente").title = `Terrain naturel de ${fmt1(p.min)} à ${fmt1(p.max)} m NGF (${r.source} de l'IGN)` + (coarse ? `. Un point tous les ${fmtInt(r.pas[1])} m : pas assez pour juger chaque place.` : "");
+  $("#r-pente").hidden = !p; if (!p) return;
+  $("#s-pente").textContent = `${fmt1(p.moyenne)} %`; $("#r-pente").title = `Terrain naturel de ${fmt1(p.min)} à ${fmt1(p.max)} m NGF (${basemap.relief.source} de l'IGN)`;
 }
 
-// Plate-forme d'un parc en structure : calage, cote, terre à déplacer et à retenir, écart avec la voie.
+// Plate-forme : calage, cote, pente, terre à déplacer et à retenir, écart avec la voie.
+const pour100 = (x) => fmt1(100 * x).replace(/,0$/, "");
 function updatePlateforme() {
   const p = plateforme(), m = (x) => `${m2c(x)} m`; $("#cal-field").hidden = !p; for (const r of document.querySelectorAll(".row.pf")) r.hidden = !p; if (!p) return;
-  for (const b of $("#cal-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.c === params.silo_calage)); b.disabled = b.dataset.c === "entree" && !p.entrees.length; }
-  if (params.silo_calage !== "imposee") $("#p-silo_cote").value = m2c(p.cote);
+  for (const b of $("#cal-seg").children) { b.setAttribute("aria-pressed", String(b.dataset.c === params.pf_calage)); b.disabled = b.dataset.c === "entree" && !p.entrees.length; }
+  if (params.pf_calage !== "imposee") $("#p-pf_cote").value = m2c(p.cote);
+  $("#p-pf_pente").placeholder = `Auto, ${pour100(p.pente)}`; $("#s-altitudes").parentElement.hidden = !p.pente; $("#s-altitudes").textContent = `${m2c(p.bas)} à ${m2c(p.haut)} m`;
   const e = [...p.entrees].sort((a, b) => Math.abs(b.ecart) - b.rattrapable - Math.abs(a.ecart) + a.rattrapable)[0];
   $("#s-voie").parentElement.hidden = !e; if (e) $("#s-voie").textContent = Math.abs(e.ecart) < 0.005 ? "Au même niveau" : `${m(Math.abs(e.ecart))} plus ${e.ecart > 0 ? "bas" : "haut"}`;
   $("#s-deblai").textContent = `${fmtInt(p.deblai)} m³`; $("#s-remblai").textContent = `${fmtInt(p.remblai)} m³`;
   $("#s-retenue").textContent = `${fmt1(p.amont)} m en amont, ${fmt1(p.aval)} m en aval`;
+  if (layout.pentes) $("#trop-field").hidden = !layout.pentes.hors.length;
 }
-// Sa cote sur le plan, à l'écart du parc.
+// Sur le plan : sa cote, et sa pente vers le bas.
 function drawPlateforme() {
-  const p = plateforme(); if (!p || view.s < 2) return; const [x, y] = toS(p.repere);
-  ctx.save(); ctx.lineCap = "round"; ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.moveTo(x, y - 8); ctx.lineTo(x, y + 8);
-  ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 3.5; ctx.stroke(); ctx.strokeStyle = C.label; ctx.lineWidth = 1.2; ctx.stroke();
-  ctx.font = `600 11px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = C["cad-halo"]; ctx.fillStyle = C.label;
-  ctx.strokeText(m2c(p.cote), x, y - 12); ctx.fillText(m2c(p.cote), x, y - 12); ctx.restore();
+  const p = plateforme(); if (!p || view.s < 2) return; const [x, y] = toS(p.repere), font = getComputedStyle(document.body).fontFamily;
+  const tracer = (f) => { ctx.beginPath(); f(); ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = C.label; ctx.lineWidth = 1.4; ctx.stroke(); };
+  const ecrire = (t, a, b) => { ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 3; ctx.strokeText(t, a, b); ctx.fillStyle = C.label; ctx.fillText(t, a, b); };
+  ctx.save(); ctx.lineCap = ctx.lineJoin = "round"; ctx.font = `600 11px ${font}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  tracer(() => { ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.moveTo(x, y - 8); ctx.lineTo(x, y + 8); });
+  if (p.pente) {
+    ctx.save(); ctx.translate(x, y); const a = Math.atan2(p.montee[1], -p.montee[0]); ctx.rotate(a);
+    tracer(() => { ctx.moveTo(14, 0); ctx.lineTo(58, 0); ctx.moveTo(51, -5); ctx.lineTo(58, 0); ctx.lineTo(51, 5); });
+    ctx.translate(36, 0); ctx.rotate(lisible(a) - a); ecrire(`${pour100(p.pente)} %`, 0, -6); ctx.restore();
+  }
+  ecrire(m2c(p.cote), x, y + (p.montee[1] < 0 ? 20 : -12)); ctx.restore(); // du côté opposé à la flèche
 }
 
 // Places trop en pente : liseré intérieur et teinte légère, la couleur de la place reste lisible.

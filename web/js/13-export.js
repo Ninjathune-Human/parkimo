@@ -140,7 +140,8 @@ function buildXls() {
   const pf = plateforme();
   if (pf) {
     sec("Plate-forme");
-    row("Cote", pf.cote, `m NGF, ${{ equilibree: "déblai et remblai équilibrés", entree: "au niveau de la voie à l'entrée", imposee: "imposée" }[params.silo_calage]}`, "N2");
+    row("Cote", pf.cote, `m NGF, ${{ equilibree: "déblai et remblai équilibrés", entree: "au niveau de la voie à l'entrée", imposee: "imposée" }[params.pf_calage]}`, "N2");
+    if (!ouv()) { row("Pente", pf.pente, { terrain: "comme le terrain", rangees: "le long des rangées", travers: "en travers des rangées" }[params.pf_sens], "P"); row("Altitude la plus basse", pf.bas, "m NGF", "N2"); row("Altitude la plus haute", pf.haut, "m NGF", "N2"); }
     pf.entrees.forEach((e, i) => row(pf.entrees.length > 1 ? `Au-dessus de la voie, entrée ${i + 1}` : "Au-dessus de la voie, à l'entrée", e.ecart, "m", "N2"));
     row("Déblai", pf.deblai, "m³ en place" + (enterre() ? ", hors fouille du parc" : "")); row("Remblai", pf.remblai, "m³ en place");
     row("Terre retenue en amont", pf.amont, "m, en limite de parcelle", "N1"); row("Terre retenue en aval", pf.aval, "m, en limite de parcelle", "N1");
@@ -148,8 +149,8 @@ function buildXls() {
   sec("Hypothèses de calcul");
   // Réglages du type d'étude en cours : ceux que la page montre.
   const propre = (k) => $("#p-" + k).closest("[data-ou]").dataset.ou.split(" ").some((x) => x.startsWith(typeEtude() + ":"));
-  const sansObjet = layout.ouvrage ? (layout.ouvrage.enterre ? HORS_SOL : ENTERRE) : [];
-  for (const k of PKEYS.filter((k) => propre(k) && !sansObjet.includes(k))) { const lab = $(`label[for="p-${k}"]`), u = $("#p-" + k).parentElement.textContent.trim(); if (lab) row(lab.textContent, LIBRES.includes(k) && !params[k] ? $("#p-" + k).placeholder.toLowerCase() : params[k], u, "N2"); }
+  const sansObjet = [...(layout.ouvrage ? (layout.ouvrage.enterre ? HORS_SOL : ENTERRE) : []), "pf_pente", ...(pf || !ouv() ? ["pf_cote"] : [])]; // la plate-forme a sa rubrique
+  for (const k of PKEYS.filter((k) => propre(k) && !sansObjet.includes(k))) { const lab = $(`label[for="p-${k}"]`), u = $("#p-" + k).parentElement.textContent.trim(); if (lab) row(lab.textContent, k in LIBRES && params[k] === LIBRES[k] ? $("#p-" + k).placeholder.toLowerCase() : params[k], u, "N2"); }
   if (layout.ouvrage) {
     const pl = layout.ouvrage.plancher;
     const ov = layout.ouvrage;

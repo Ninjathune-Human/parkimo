@@ -97,10 +97,10 @@ pub fn controler(site: &Site, lay: &Layout) -> Vec<Constat> {
     if p.programme == Programme::Public {
         dimensions(&mut out, site, lay, ouvrage.is_some() || pente.is_some());
         places_adaptees(&mut out, site, lay);
-        terrain(&mut out, lay);
+        pente_des_places(&mut out, lay);
+        raccord(&mut out, lay);
         if let Some((o, reglages)) = ouvrage {
             structure(&mut out, site, o, reglages);
-            raccord(&mut out, o);
         }
         if let Some((o, _)) = pente {
             plateaux(&mut out, site, o);
@@ -122,17 +122,18 @@ pub fn controler(site: &Site, lay: &Layout) -> Vec<Constat> {
     out
 }
 
-/// Plate-forme et voie : l'écart d'altitude à l'entrée la plus défavorable, que l'accès rattrape avant l'ouvrage.
-fn raccord(out: &mut Vec<Constat>, o: &OuvrageOut) {
-    let entrees = o.plateforme.iter().flat_map(|x| &x.entrees);
+/// Plate-forme et voie : l'écart d'altitude à l'entrée la plus défavorable, que l'accès rattrape avant la dalle ou les places.
+fn raccord(out: &mut Vec<Constat>, lay: &Layout) {
+    let entrees = lay.plateforme.iter().flat_map(|x| &x.entrees);
     if let Some(e) = entrees.max_by(|a, b| a.depassement().total_cmp(&b.depassement())) {
         let mut c = chiffre("nf.acces.raccord", "Écart avec la voie à l'entrée", metres(nf::PENTE_DEBOUCHE_MAX.source), e.ecart.abs(), e.rattrapable.max(0.05), false);
         if c.statut == Statut::Ecart {
             c.statut = Statut::Info;
             c.detail = format!(
-                "Plate-forme {} de la voie : l'accès n'en rattrape que {} m avant l'ouvrage (5 % sur 4 m, puis 18 %)",
+                "Plate-forme {} de la voie : l'accès n'en rattrape que {} m avant {} (5 % sur 4 m, puis 18 %)",
                 if e.ecart > 0.0 { "au-dessus" } else { "au-dessous" },
-                fr2(e.rattrapable)
+                fr2(e.rattrapable),
+                if lay.ouvrage.is_some() { "l'ouvrage" } else { "les places" }
             );
         }
         out.push(c);
@@ -217,20 +218,27 @@ fn projet(out: &mut Vec<Constat>, o: &PenteOut, reglages: &Pente, places: usize)
 }
 
 /// Pente du terrain naturel sous les places.
-fn terrain(out: &mut Vec<Constat>, lay: &Layout) {
-    let Some(pentes) = &lay.pentes else { return };
+fn pente_des_places(out: &mut Vec<Constat>, lay: &Layout) {
+    let Some((pentes, sol)) = lay.pentes.as_ref().zip(lay.plateforme.as_ref()).filter(|_| lay.ouvrage.is_none()) else { return };
+    // Une plate-forme trop plate n'est pas une faute : l'eau s'évacue par des contre-pentes, à dessiner.
+    let mut eau = chiffre("nf.pente.ecoulement", "Pente pour l'écoulement des eaux", Val { unite: "%", ..nf::PENTE_PLANCHER_MIN }, 100.0 * sol.pente, 100.0 * nf::PENTE_PLANCHER_MIN.v, true);
+    if eau.statut == Statut::Ecart {
+        eau.statut = Statut::Info;
+        eau.detail = "À donner par des contre-pentes vers les avaloirs".into();
+    }
+    out.push(eau);
     for (code, libelle, limite, rang, adaptees) in [
         ("nf.pente.axe", "Pente des places dans leur axe", nf::PENTE_PLACE_AXE_MAX, 0, false),
         ("nf.pente.place", "Plus grande pente des places", nf::PENTE_PLACE_MAX, 1, false),
         ("acc.pmr.pente", "Pente des places adaptées", accessibilite::PMR_DEVERS_MAX, 1, true),
     ] {
-        let vues: Vec<f64> = lay.stalls.iter().zip(&pentes.places).filter(|(s, _)| adaptee(s.k) == adaptees).filter_map(|(_, p)| p.map(|p| p[rang])).collect();
+        let vues: Vec<f64> = lay.stalls.iter().zip(&pentes.places).filter(|(s, _)| adaptee(s.k) == adaptees).map(|(_, p)| p[rang]).collect();
         let Some(pire) = vues.iter().copied().reduce(f64::max) else { continue };
         let exige = 100.0 * limite.v;
         let mut c = chiffre(code, libelle, Val { unite: "%", ..limite }, pire, exige, false);
         let trop = vues.iter().filter(|&&p| p > exige + 1e-6).count();
         if trop > 0 {
-            c.detail = format!("{trop} place{} trop en pente sur {}, d'après le terrain naturel", if trop > 1 { "s" } else { "" }, vues.len());
+            c.detail = format!("{trop} place{} trop en pente sur {}, sur la plate-forme", if trop > 1 { "s" } else { "" }, vues.len());
         }
         out.push(c);
     }

@@ -16,7 +16,6 @@ pub mod noyaux;
 pub use crate::normes;
 pub mod pietons;
 pub mod plateau;
-pub mod plateforme;
 pub mod systemes;
 
 use crate::geom::{clean_ring, signed_area, v2, Quad, V2};
@@ -106,9 +105,6 @@ pub struct Ouvrage {
     /// Escaliers et ascenseurs placés à la main (coordonnées du site) ; absents = placement
     /// automatique.
     pub noyaux: Option<Vec<NoyauIn>>,
-    /// Altitude du sol fini (m NGF) : celle de la plate-forme imposée, ou d'un terrain sans relief.
-    pub cote: f64,
-    pub calage: plateforme::Calage,
     pub nom: String,
 }
 
@@ -151,8 +147,6 @@ impl Default for Ouvrage {
             ascenseurs: 1,
             volee: 0.9,
             noyaux: None,
-            cote: 0.0,
-            calage: Default::default(),
             nom: "Parc de stationnement".into(),
         }
     }
@@ -529,13 +523,12 @@ pub struct OuvrageOut {
     pub pietons: Option<PietonsOut>,
     pub etages: Vec<EtageOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub plateforme: Option<plateforme::PlateformeOut>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub enterre: Option<EnterreOut>,
     pub surface: f64,
     pub m2_place: f64,
     pub hauteur_etage: f64,
     pub dalle_ep: f64,
+    /// Altitude du sol fini (m NGF).
     pub cote: f64,
     pub nom: String,
 }
@@ -1072,7 +1065,6 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
         "Silo, lot 1 : plateau unique, sans rampes ni noyaux".into()
     });
     let dalle = [0, 1, 2, 3].map(|i| p2(w(corners[i])));
-    let plateforme = plateforme::calculer(site, o.calage, o.cote, &dalle);
     out.ouvrage = Some(OuvrageOut {
         dalle,
         angle: r3(angle),
@@ -1265,8 +1257,7 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
         m2_place: if n > 0 { r3(surface * niv as f64 / n as f64) } else { 0.0 },
         hauteur_etage: o.hauteur_etage,
         dalle_ep: r3(pl.epaisseur),
-        cote: plateforme.as_ref().map_or(o.cote, |x| x.cote),
-        plateforme,
+        cote: 0.0, // celle de la plate-forme, calculée ensuite
         nom: o.nom.clone(),
     });
 }

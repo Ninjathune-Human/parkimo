@@ -45,6 +45,9 @@ pub struct Site {
     /// Relief autour de la parcelle, s'il est connu.
     #[serde(default)]
     pub relief: Option<crate::relief::Relief>,
+    /// Sol nivelé du projet : cote, et pente d'un parc de surface.
+    #[serde(default)]
+    pub plateforme: crate::plateforme::Plateforme,
 }
 
 /// Typologie imposée au tronçon d'axe qui passe par `p` (repère recalé à chaque calcul).
@@ -352,7 +355,10 @@ pub struct Layout {
     pub ombrieres: Vec<[P2; 4]>,
     /// Ombrage du parc extérieur (vide pendant un calcul rapide et en ouvrage).
     pub ombrage: crate::ombrage::Ombrage,
-    /// Pente du terrain sous les places (absente sans relief et pendant un calcul rapide).
+    /// Sol nivelé du projet (absent sans relief et pour un parc en pente).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plateforme: Option<crate::plateforme::PlateformeOut>,
+    /// Pente du terrain et des places (absente sans relief et pendant un calcul rapide).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pentes: Option<crate::relief::Pentes>,
     /// Constats de conformité (vide pendant un calcul rapide).

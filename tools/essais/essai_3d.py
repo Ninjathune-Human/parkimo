@@ -56,24 +56,24 @@ with sync_playwright() as p:
             pg.wait_for_function(POSEE, timeout=30000); pg.wait_for_timeout(200); pg.screenshot(path=str(out / f"3d-{nom}-{t}.png"))
             e = pg.evaluate("""() => {
               const n = [...vue3.niveaux.values()].flatMap((g) => g.children).filter((o) => o.isInstancedMesh).length, P = layout.scene.places, a = freeArea(4, 3, 14), V = new vue3.T.Vector3(), dehors = [];
-              for (const q of P) for (const [i, c] of q.q.entries()) { V.set(c[0], c[1], q.z[i] + (vue3.pose === 'relief' ? vue3.drape(...c) : vue3.pose)).project(vue3.cam); const x = (V.x + 1) / 2 * W, y = (1 - V.y) / 2 * H; if (x < a.x0 || x > a.x1 || y < a.y0 || y > a.y1) dehors.push([x, y]); }
-              return { places: layout.stalls.length, scene: P.length, instances: n, triangles: [...vue3.niveaux.values()].flatMap((g) => g.children).reduce((s, o) => s + (o.isMesh && o.name !== 'trait' ? (o.geometry.index || o.geometry.attributes.position).count / 3 * (o.count || 1) : 0), 0), pose: vue3.pose, dehors: dehors.length };
+              for (const q of P) for (const [i, c] of q.q.entries()) { V.set(c[0], c[1], q.z[i] + vue3.au(...c)).project(vue3.cam); const x = (V.x + 1) / 2 * W, y = (1 - V.y) / 2 * H; if (x < a.x0 || x > a.x1 || y < a.y0 || y > a.y1) dehors.push([x, y]); }
+              return { places: layout.stalls.length, scene: P.length, instances: n, triangles: [...vue3.niveaux.values()].flatMap((g) => g.children).reduce((s, o) => s + (o.isMesh && o.name !== 'trait' ? (o.geometry.index || o.geometry.attributes.position).count / 3 * (o.count || 1) : 0), 0), matieres: [...new Set([...vue3.niveaux.values()].flatMap((g) => g.children).filter((o) => o.isMesh).map((o) => o.name))], pose: vue3.fini && [vue3.fini.cote, layout.plateforme.pente], dehors: dehors.length };
             }""")
             print("   ", t, e)
-            verifier(e["places"] > 10 and e["scene"] >= e["places"] and e["triangles"] > 5000, f"{t} : l'étude est montrée")
+            verifier(e["places"] > 10 and e["scene"] >= e["places"] and e["triangles"] > 1000 and {"pente": {"dalle", "place"}, "surface": {"terrain", "enrobe", "place", "plante"}, "silo": {"dalle", "enrobe", "place"}}[t] <= set(e["matieres"]), f"{t} : l'étude est montrée")
             verifier(e["dehors"] == 0, f"{t} : toutes les places sont dans la partie libre de l'écran")
-            verifier({"pente": e["pose"] == 0, "surface": e["pose"] == "relief", "silo": isinstance(e["pose"], (int, float)) and 170 < e["pose"] < 200}[t], f"{t} : posée sur le relief comme prévu")
+            verifier({"pente": e["pose"] is None, "surface": e["pose"] and 170 < e["pose"][0] < 200 and e["pose"][1] == 0.02, "silo": e["pose"] and 170 < e["pose"][0] < 200 and e["pose"][1] == 0}[t], f"{t} : posée sur sa plate-forme")
             if t == "pente":  # la rampe se touche en 3D, et le panneau s'y relie
                 pg.evaluate("ouvrirPartie('rampe')"); pg.wait_for_timeout(300); pg.wait_for_function(POSEE, timeout=30000)
                 a = pg.evaluate("(() => { const a = ancre(), r = vue3.cv.getBoundingClientRect(); return a && [vue3.toucher(a[0] + r.left, a[1] + r.top), !document.querySelector('#lien').hasAttribute('hidden')]; })()")
                 verifier(a and a[0] == "rampe" and a[1] == (nom != "iphone"), f"pente : la rampe est reliée à ses réglages ({a})"); pg.evaluate("fermerPartie()"); pg.wait_for_function(POSEE, timeout=30000)
         # Plate-forme : toucher le sol autour du parc l'ouvre ; la cote saisie déplace le parc ; le calage la rend.
-        verifier(pg.evaluate("vue3.pose === layout.ouvrage.plateforme.cote"), "le silo est à la cote de sa plate-forme")
-        verifier(pg.evaluate("() => { const r = layout.ouvrage.plateforme.repere, q = new vue3.T.Vector3(...r, vue3.pose); vue3.placer(); vue3.cam.updateMatrixWorld(); q.project(vue3.cam); const L = vue3.sous((q.x + 1) / 2 * vue3.w, (1 - q.y) / 2 * vue3.h); return L.includes('terrain') && partieDe('terrain') === 'plateforme'; }"), "la plate-forme se touche en 3D")
-        pg.evaluate("ouvrirPartie('plateforme')"); libre = pg.evaluate("vue3.pose"); pg.fill("#p-silo_cote", "181,25"); pg.wait_for_function("layout.ouvrage.cote === 181.25 && " + POSEE)
-        verifier(pg.evaluate("vue3.pose === 181.25 && params.silo_calage === 'imposee'"), "la cote saisie déplace le parc")
-        pg.click('#cal-seg [data-c="entree"]'); pg.wait_for_timeout(300); pg.wait_for_function(POSEE); verifier(pg.evaluate("Math.abs(vue3.pose - layout.ouvrage.plateforme.entrees[0].voie) < 0.01"), "calée sur la voie à l'entrée")
-        pg.click('#cal-seg [data-c="equilibree"]'); pg.wait_for_timeout(300); pg.wait_for_function(POSEE); verifier(pg.evaluate("vue3.pose") == libre and pg.evaluate("Math.abs(layout.ouvrage.plateforme.deblai - layout.ouvrage.plateforme.remblai) < 0.02 * layout.ouvrage.plateforme.deblai"), "équilibrée : autant de déblai que de remblai")
+        verifier(pg.evaluate("vue3.au(3, 7) === layout.plateforme.cote"), "le silo est à la cote de sa plate-forme")
+        verifier(pg.evaluate("() => { const r = layout.plateforme.repere, q = new vue3.T.Vector3(...r, vue3.au(...r)); vue3.placer(); vue3.cam.updateMatrixWorld(); q.project(vue3.cam); const L = vue3.sous((q.x + 1) / 2 * vue3.w, (1 - q.y) / 2 * vue3.h); return L.includes('terrain') && partieDe('terrain') === 'plateforme'; }"), "la plate-forme se touche en 3D")
+        pg.evaluate("ouvrirPartie('plateforme')"); libre = pg.evaluate("vue3.au(0, 0)"); pg.fill("#p-pf_cote", "181,25"); pg.wait_for_function("layout.ouvrage.cote === 181.25 && " + POSEE)
+        verifier(pg.evaluate("vue3.au(0, 0) === 181.25 && params.pf_calage === 'imposee'"), "la cote saisie déplace le parc")
+        pg.click('#cal-seg [data-c="entree"]'); pg.wait_for_timeout(300); pg.wait_for_function(POSEE); verifier(pg.evaluate("Math.abs(vue3.au(0, 0) - layout.plateforme.entrees[0].voie) < 0.01"), "calée sur la voie à l'entrée")
+        pg.click('#cal-seg [data-c="equilibree"]'); pg.wait_for_timeout(300); pg.wait_for_function(POSEE); verifier(pg.evaluate("vue3.au(0, 0)") == libre and pg.evaluate("Math.abs(layout.plateforme.deblai - layout.plateforme.remblai) < 0.02 * layout.plateforme.deblai"), "équilibrée : autant de déblai que de remblai")
         pg.evaluate("fermerPartie()")
         # Niveaux d'un silo : le rez seul, puis tout.
         pg.click('#niv button[data-n="rdc"]'); pg.wait_for_timeout(200)
@@ -83,7 +83,7 @@ with sync_playwright() as p:
         # Éclaté : tous les plateaux sont découverts et restent dans la partie libre de l'écran.
         pg.click('#niv button[data-n="eclate"]'); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); pg.wait_for_timeout(200); pg.screenshot(path=str(out / f"3d-{nom}-eclate.png"))
         verifier(pg.evaluate("""() => { const a = freeArea(4, 3, 14), V = new vue3.T.Vector3(), z = [...vue3.niveaux.values()].map((g) => g.position.z);
-          return z.length === 3 && z[1] > 5 && z[2] > z[1] && layout.scene.places.every((p) => p.q.every((c, i) => { V.set(c[0], c[1], p.z[i] + vue3.pose + vue3.niveaux.get(p.niveau).position.z).project(vue3.cam); const x = (V.x + 1) / 2 * W, y = (1 - V.y) / 2 * H; return x > a.x0 && x < a.x1 && y > a.y0 && y < a.y1; })); }"""), "l'éclaté écarte les niveaux et tient dans l'écran")
+          return z.length === 3 && z[1] > 5 && z[2] > z[1] && layout.scene.places.every((p) => p.q.every((c, i) => { V.set(c[0], c[1], p.z[i] + vue3.au(...c) + vue3.niveaux.get(p.niveau).position.z).project(vue3.cam); const x = (V.x + 1) / 2 * W, y = (1 - V.y) / 2 * H; return x > a.x0 && x < a.x1 && y > a.y0 && y < a.y1; })); }"""), "l'éclaté écarte les niveaux et tient dans l'écran")
         pg.evaluate(TYPE, "surface"); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); verifier(pg.evaluate("vue3.vue.dep === 0 && vue3.decor.visible"), "changer de type referme l'éclaté"); pg.evaluate(TYPE, "silo"); pg.wait_for_timeout(150); pg.wait_for_function(POSEE)
         pg.click('#niv button[data-n="dernier"]'); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); verifier(pg.evaluate("[...vue3.niveaux.values()].every((g) => g.position.z === 0) && vue3.decor.visible"), "les niveaux se rempilent")
         # Rendus : le trait n'a ni ombre ni matière, le choix est gardé ; la photo ne se propose que s'il y en a une.
