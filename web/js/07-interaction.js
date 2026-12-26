@@ -81,7 +81,7 @@ function updateSelbar() {
   rotb.textContent = sel.type === "slab" ? "Tourner les allées" : "Pivoter 90°";
   $("#sel-auto").hidden = sel.type === "slab" ? !site.slab : sel.type === "file" ? !site.file : sel.type !== "core" || !site.noyaux;
   $("#sel-auto").textContent = sel.type === "slab" ? "Emprise automatique" : "Placement automatique";
-  if (sel.type === "file") { $("#sel-study").hidden = $("#sel-merge").hidden = true; $("#sel-what").textContent = "Position du parc"; $("#sel-dim").textContent = `${fmt1(pte().longueur)} m le long de la route`; return; }
+  if (sel.type === "file") { $("#sel-study").hidden = $("#sel-merge").hidden = true; $("#sel-what").textContent = "Position du parc"; $("#sel-dim").textContent = `${fmt1(pte().longueur)} m`; return; }
   if (sel.type === "core") {
     const n = layout.ouvrage.noyaux[sel.i], ev = layout.ouvrage.evacuation;
     $("#sel-study").hidden = $("#sel-merge").hidden = true;
@@ -248,13 +248,14 @@ function endPointer(ev) {
   pointers.delete(ev.pointerId);
   if (pinch) { if (pointers.size < 2) pinch = null; return; }
   canvas.classList.remove("dragging");
+  if (drag && drag.file0 && drag.moved) { poserFile(drag); return; }
   const d = drag; drag = null; if (!d) return;
   if (mode === "map") { if (!d.moved && ev.type === "pointerup") mapTap(d, sp); return; }
   if (d.kind === "core") { if (d.moved) dropCore(d.core); else if (W >= 760) ouvrirPartie("escaliers"); return; }
   const now = performance.now(), dbl = now - lastTap.t < 350 && Math.hypot(sp[0] - lastTap.x, sp[1] - lastTap.y) < 16;
   if (d.kind === "drawtap") { (mode === "gir" ? onGirTap : onDrawTap)(toW(sp[0], sp[1]), dbl, sp); lastTap = { t: now, x: sp[0], y: sp[1] }; return; }
   if (d.kind === "stroke") { if (girLen(d.stroke) >= 1) girStroke(d.stroke); else onGirTap(toW(sp[0], sp[1]), false, sp); return; }
-  if (d.moved) { if (girDrag(d)) girEdited(); else if (d.kind !== "pan") { solve(false); if (d.file0) poserFile(d); if (d.slab0) { syncSlab(); updateSelbar(); } commit(); markMine(); } return; }
+  if (d.moved) { if (girDrag(d)) girEdited(); else if (d.kind !== "pan") { solve(false); if (d.slab0) { syncSlab(); updateSelbar(); } commit(); markMine(); } return; }
   // Toucher simple
   lastTap = { t: dbl ? 0 : now, x: sp[0], y: sp[1] };
   // Double appui sur une rampe placée à la main : elle reprend sa place d'office.

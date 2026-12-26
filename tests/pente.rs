@@ -3,7 +3,7 @@
 
 use parkimo::conformite::Statut;
 use parkimo::model::{Layout, Site, P2};
-use parkimo::pente::{Nature, PenteOut};
+use parkimo::pente::{Nature, Parti, PenteOut};
 use serde_json::{json, Value};
 
 /// Route est-ouest dans l'axe y = 0, plate-forme de 7 m ; la parcelle est au sud, en contrebas.
@@ -431,6 +431,35 @@ fn l_etage_et_les_poteaux_suivent_les_reglages() {
 
 /// La position donnée par le concepteur est tenue : le parc s'y pose, y reste au calcul suivant, et
 /// un bout tiré ne fait pas bouger l'autre.
+/// Où qu'on tire la façade le long de la route, le type de plateaux choisi trouve sa place la plus proche, et y reste.
+#[test]
+fn le_type_de_plateaux_suit_la_position_donnee() {
+    let deux = |f: Value| {
+        let l = etude(site(0.45, json!({ "parti": "deux", "file": f }), false));
+        (pente(&l).parti == Some(Parti::Deux)).then(|| pente(&l).file)
+    };
+    for (x, long, biais) in (0..4).flat_map(|i| (0..4).flat_map(move |j| [-12.0, 0.0, 12.0].map(|b| (-34.0 + 12.0 * i as f64, 20.0 + 12.0 * j as f64, b)))) {
+        let a = deux(json!({ "p": [[x, -4.0], [x + long, -4.0 + biais]] }));
+        let b = a.and_then(|a| deux(json!({ "p": a })));
+        assert!(a.zip(b).is_some_and(|(a, b)| (0..2).all(|k| longueur(a[k], b[k]) < 0.01)), "{x} {long} {biais} : {a:?} {b:?}");
+    }
+}
+
+/// La route repasse en contrebas de la parcelle : seule la portion que le parc longe le repousse.
+#[test]
+fn une_route_en_lacet_ne_bloque_pas_le_parc() {
+    let lacet = |f: Value| {
+        let mut v = site(0.45, json!({ "parti": "un", "file": f }), false);
+        v["pente"]["routes"] = json!([{ "axe": [[-70.0, 0.0], [62.0, 0.0], [68.0, -8.0], [68.0, -38.0], [62.0, -46.0], [-70.0, -46.0]], "largeur": 5.0 }]);
+        etude(v)
+    };
+    for f in [Value::Null, json!({ "p": [[-20.0, -4.0], [10.0, -4.0]] }), json!({ "p": [[-20.0, -4.0], [8.0, -9.0]] })] {
+        let droite = etude(site(0.45, json!({ "parti": "un", "file": f.clone() }), false));
+        let (a, b) = (pente(&droite).file, pente(&lacet(f)).file);
+        assert!((0..2).all(|k| longueur(a[k], b[k]) < 0.02), "{a:?} {b:?}");
+    }
+}
+
 #[test]
 fn la_position_donnee_est_tenue() {
     let r = |f: Value| json!({ "parti": "un", "file": f });

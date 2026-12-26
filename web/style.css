@@ -249,8 +249,11 @@ input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px
   position: absolute; z-index: 2; left: var(--x0, 332px); bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   border-radius: var(--r-lg); padding: 6px 6px 6px 16px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - var(--x0, 332px) - 76px);
 }
+#selbar > * { flex: none; }
 #selbar .what { font-size: 14px; font-weight: 600; white-space: nowrap; }
-#selbar .dim { font-size: 13px; color: var(--label-2); white-space: nowrap; }
+/* Une précision qui ne tient pas en entier passe à la ligne suivante, qui ne se voit pas. */
+#selbar .dim { flex: 0 1 auto; min-width: 0; height: 20px; overflow: hidden; display: flex; flex-wrap: wrap; font-size: 13px; line-height: 20px; color: var(--label-2); white-space: nowrap; }
+#selbar .dim::before { content: ""; height: 20px; }
 #selbar .unit { display: flex; align-items: center; gap: 6px; color: var(--label-2); font-size: 13px; white-space: nowrap; }
 #selbar .unit label { color: var(--label); }
 #selbar input:is([type="text"], [type="number"]) {

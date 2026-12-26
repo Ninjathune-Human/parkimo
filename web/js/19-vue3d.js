@@ -447,7 +447,7 @@ class Vue3D {
     if (!drag.moved && Math.hypot(x - drag.sp[0], y - drag.sp[1]) < 4) return; const w = this.point(x, y, drag.z); if (!w) return;
     if (!drag.moved) setSel({ type: "file" }); drag.moved = true; tirerFile(drag, w); updateSelbar(); requestSolve(true);
   }
-  lacher() { const d = drag; drag = null; if (d.moved) { solve(false); poserFile(d); commit(); markMine(); } else setSel({ type: "file" }); this.rendre(); }
+  lacher() { if (drag.moved) poserFile(drag); else { drag = null; setSel({ type: "file" }); } this.rendre(); }
 
   // ---------------------------------------------------------------- gestes : un doigt tourne, deux doigts déplacent, zooment et pivotent
   point(px, py, z = this.vue.z) { // sur le plan horizontal du point visé, ou à l'altitude `z`

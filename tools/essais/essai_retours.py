@@ -112,6 +112,10 @@ with sync_playwright() as p:
         glisser(a["e"][1], [a["e"][1][i] - 0.4 * u[i] for i in (0, 1)]); c = F(); print("  ", a["l"], "→", c["l"]); assert c["main"] and c["l"] < a["l"] - 5 and c["n"] < a["n"] and math.dist(c["f"][0], a["f"][0]) < 1.5, (a, c)
         glisser(c["e"][2], [c["e"][2][i] + 0.2 * u[i] for i in (0, 1)]); g = F(); assert abs(g["l"] - c["l"]) < 0.1 and math.dist(g["f"][0], c["f"][0]) > 4, (c, g)
         parti = "pte().parti"; avant = pg.evaluate(parti); pg.evaluate("restore(snapshot())"); assert max(math.dist(x, y) for x, y in zip(F()["f"], g["f"])) < 0.01 and pg.evaluate(parti) == avant  # rouvert, il est au même endroit
+        # Tiré loin dans le terrain ou au-delà des limites, il attend au dernier endroit où il tient, sans changer de type.
+        for dx, dy in ((0.9, 0), (0.2, 0.5), (-0.5, 0.6)):
+            q = F()["e"][1]; loin = [min(vp["width"] - 5, max(5, q[0] + dx * vp["width"])), min(vp["height"] - 5, max(5, q[1] + dy * vp["height"]))]; glisser(q, loin)
+            h = F(); pg.evaluate("restore(snapshot())"); assert pg.evaluate(parti) == avant and max(math.dist(x, y) for x, y in zip(F()["f"], h["f"])) < 0.01, (dx, dy, h)
         pg.screenshot(path=str(out / f"{name}-retours-pente.png")); toucher(*F()["e"][2]); pg.wait_for_timeout(200); pg.click("#sel-auto"); pg.wait_for_timeout(500); z = F(); assert not z["main"] and z["l"] == a["l"], (a, z)
 
         # Terrain tracé point par point, puis fond sans terrain : ses couches restent réglables.
