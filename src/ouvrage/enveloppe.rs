@@ -116,7 +116,7 @@ pub fn bouts(plan: &Plan) -> Vec<(Cote, f64, f64)> {
         let ((t0, t1), (d0, _)) = (etendue(l.into_iter()), etendue(p.into_iter()));
         (d0 < 0.60 && t1 - t0 > 2.5).then_some((*c, t0, t1))
     };
-    plan.allees.iter().flat_map(|(q, _)| cotes.iter().filter_map(|c| sur(q, c)).collect::<Vec<_>>()).collect()
+    plan.allees.iter().filter(|(_, c)| !c.starts_with("AL/P")).flat_map(|(q, _)| cotes.iter().filter_map(|c| sur(q, c)).collect::<Vec<_>>()).collect()
 }
 
 /// Coupure du niveau d'entrée pour une entrée de `large` mètres vue de `acces` : au bout de l'allée qui touche une

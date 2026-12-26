@@ -375,7 +375,7 @@ function drawRampes(rs) {
     if (r.forme === "helice" ? view.s > 2.5 : f >= 6) {
       ctx.save();
       ctx.font = `600 ${f}px ${font}`; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillStyle = C.stripe;
-      const nom = r.nom || { u: "Demi-rampe", virage: "Demi-tour", plateau: "Pente" }[r.forme] || (r.montee ? "Montée" : "Descente");
+      const nom = r.nom || { u: "Demi-rampe", virage: "Demi-tour", plateau: "Pente" }[r.forme] || (r.double_sens ? "Rampe" : r.montee ? "Montée" : "Descente");
       const txt = r.forme === "virage" ? nom : `${nom} ${(r.pente * 100).toFixed(r.forme === "droite" ? 0 : 1).replace(".", ",")} %`;
       if (r.forme === "helice") arcText(txt, a, toS(r.de), font);
       else {

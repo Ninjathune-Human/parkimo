@@ -304,8 +304,9 @@ fn reseau(plan: &Plan) -> Reseau {
     let mut xs: Vec<(&str, V2, V2)> = Vec::new();
     for (q, cle) in &plan.allees {
         let (lo, hi) = bornes(q);
-        // Allée élargie devant une tour en façade : l'allée qu'elle double suffit.
-        if cle.starts_with("AL/E") {
+        // Allée élargie devant une tour en façade : l'allée qu'elle double suffit. Palier d'une rampe latérale : au
+        // bout d'une allée transversale, sans place.
+        if cle.starts_with("AL/E") || cle.starts_with("AL/P") {
             continue;
         }
         if cle.starts_with("AL/X") {

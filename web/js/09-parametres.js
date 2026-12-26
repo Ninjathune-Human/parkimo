@@ -6,11 +6,11 @@ const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle
 const LIBRES = { pente_places: 0, pente_hauteur: 0, pente_etage: 0, silo_pietons: 0, pf_cote2: null, pf_cote3: null, pf_pente: null };
 // Champs propres à un parc enterré, et champs sans objet pour lui.
 const ENTERRE = ["silo_terre", "silo_paroi", "silo_pente_acces"], HORS_SOL = ["silo_facade", "silo_vide", "silo_voies"];
-// Rampes qu'un parc enterré n'admet pas : demi-niveaux, plateaux inclinés, tours hors de la dalle.
-const RAMPES_HORS_SOL = ["demi", "inclines", "helice_ext", "helice_facade"];
+// Rampes qu'un parc enterré n'admet pas : demi-niveaux, plateaux inclinés, tours hors de la dalle, rampe latérale.
+const RAMPES_HORS_SOL = ["demi", "inclines", "helice_ext", "helice_facade", "laterale"];
 // Densité de la trame du silo : libellés du bilan et du tableur.
 const DENSITE = { longue: "Longue", moyenne: "Moyenne", courte: "Courte" };
-const IMPLANTATION = { rangee: "En rangée", pignon: "En pignon", demi: "Demi-niveaux", helice: "Hélice", helice_ext: "Hélices hors dalle", helice_double: "Hélice à double sens", helice_centre: "Double sens au centre", helice_anneau: "Double sens en anneau", helice_facade: "Double sens en façade", inclines: "Plateaux inclinés" };
+const IMPLANTATION = { rangee: "En rangée", pignon: "En pignon", laterale: "Latérale", demi: "Demi-niveaux", helice: "Hélice", helice_ext: "Hélices hors dalle", helice_double: "Hélice à double sens", helice_centre: "Double sens au centre", helice_anneau: "Double sens en anneau", helice_facade: "Double sens en façade", inclines: "Plateaux inclinés" };
 // Systèmes constructifs du silo : libellé, poteau par défaut [le long des allées, en travers], largeur de place,
 // places au plus entre poteaux (acier-béton : solives sur les poteaux, 5,00 m au plus).
 const SYSTEMES = {

@@ -276,14 +276,14 @@ fn implantations_sur_les_scenarios() {
     // Trois niveaux : chaque implantation trouve un plateau où ses deux rampes tiennent, épures
     // dégagées. La recherche fait passer les plateaux sans rampe possible après les autres.
     for nom in ["rect", "triangle", "courbe", "ruisseau"] {
-        for imp in [Implantation::Auto, Implantation::Rangee, Implantation::Pignon, Implantation::DemiNiveaux, Implantation::Helice, Implantation::Inclines, Implantation::HeliceExt, Implantation::HeliceDouble, Implantation::HeliceCentre, Implantation::HeliceAnneau, Implantation::HeliceFacade] {
+        for imp in [Implantation::Auto, Implantation::Rangee, Implantation::Pignon, Implantation::DemiNiveaux, Implantation::Helice, Implantation::Inclines, Implantation::HeliceExt, Implantation::HeliceDouble, Implantation::HeliceCentre, Implantation::HeliceAnneau, Implantation::HeliceFacade, Implantation::Laterale] {
             let mut s = site(nom);
             let o = s.ouvrage.as_mut().unwrap();
             o.niveaux = 3;
             o.implantation = imp;
             let lay = parkimo::solve(&s);
             let ov = lay.ouvrage.as_ref().unwrap();
-            let n_rampes = if imp == Implantation::Inclines { 4 } else { 2 };
+            let n_rampes = match imp { Implantation::Inclines => 4, Implantation::Laterale => 1, _ => 2 };
             assert_eq!(ov.rampes.len(), n_rampes, "{nom} {imp:?} : {:?}", lay.warnings);
             if imp != Implantation::Auto {
                 assert_eq!(ov.implantation, imp.nom(), "{nom}");
@@ -344,7 +344,7 @@ fn escaliers_et_ascenseur() {
     // aucun noyau.
     let mut demis = 0;
     for nom in ["rect", "triangle", "courbe", "ruisseau"] {
-        for imp in [Implantation::Rangee, Implantation::Pignon, Implantation::DemiNiveaux, Implantation::Helice, Implantation::Inclines, Implantation::HeliceExt, Implantation::HeliceDouble, Implantation::HeliceCentre, Implantation::HeliceAnneau, Implantation::HeliceFacade] {
+        for imp in [Implantation::Rangee, Implantation::Pignon, Implantation::DemiNiveaux, Implantation::Helice, Implantation::Inclines, Implantation::HeliceExt, Implantation::HeliceDouble, Implantation::HeliceCentre, Implantation::HeliceAnneau, Implantation::HeliceFacade, Implantation::Laterale] {
             for (pslv, liaison) in [(false, false), (true, false), (false, true)] {
                 let mut s = site(nom);
                 let o = s.ouvrage.as_mut().unwrap();
@@ -858,7 +858,9 @@ fn la_facade_se_dessine_avec_la_part_de_vide_demandee() {
             .sum();
         let part = 1.0 - plein / (lg * (o.hauteur_etage - o.dalle_ep));
         assert!((part - vide).abs() < 0.08, "{parement:?} : {part:.2} de vide pour {vide}");
-        assert!(!scene.volumes.iter().any(|v| v.niveau == 1 && v.matiere == parkimo::scene::Matiere::GardeCorps));
+        // Pas de garde-corps contre cette façade ; il en reste au bord des rampes.
+        let contre = |p: &[f64; 2]| ((p[0] - a[0]) * -u[1] + (p[1] - a[1]) * u[0]).abs() < 0.25;
+        assert!(!scene.volumes.iter().any(|v| v.niveau == 1 && v.matiere == parkimo::scene::Matiere::GardeCorps && v.anneaux[0].iter().any(contre)));
         assert!(scene.volumes.iter().any(|v| v.niveau == 2 && v.matiere == parkimo::scene::Matiere::GardeCorps));
     }
 }
@@ -874,7 +876,7 @@ fn voiles_et_facades_sortent_en_ifc_et_en_dxf() {
 
 #[test]
 fn le_reseau_pieton_est_d_un_seul_tenant_et_touche_chaque_porte() {
-    let implantations = [Implantation::Rangee, Implantation::Pignon, Implantation::Helice, Implantation::HeliceDouble, Implantation::HeliceAnneau, Implantation::HeliceFacade];
+    let implantations = [Implantation::Rangee, Implantation::Pignon, Implantation::Helice, Implantation::HeliceDouble, Implantation::HeliceAnneau, Implantation::HeliceFacade, Implantation::Laterale];
     for (nom, imp) in ["rect", "courbe", "ruisseau"].into_iter().flat_map(|n| implantations.map(|i| (n, i))) {
         let l = silo(nom, Ouvrage { implantation: imp, pietons: 0.8, ..Default::default() });
         let o = l.ouvrage.as_ref().unwrap();

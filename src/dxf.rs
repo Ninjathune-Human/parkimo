@@ -809,6 +809,7 @@ pub fn export(inp: &ExportIn) -> ExportOut {
                 "u" => "Demi-rampe",
                 "virage" => "Demi-tour",
                 "plateau" => "Pente",
+                _ if r.double_sens => "Rampe",
                 _ if r.montee => "Montée",
                 _ => "Descente",
             };

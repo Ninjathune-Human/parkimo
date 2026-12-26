@@ -610,6 +610,22 @@ fn milieu(q: &[P2]) -> P2 {
     [0, 1].map(|i| q.iter().map(|p| p[i]).sum::<f64>() / q.len() as f64)
 }
 
+/// Garde-corps au bord d'une rampe droite : ses deux longs côtés et, `bout`, son bout bas.
+fn bords_de_tremie(r: &crate::ouvrage::RampeOut, bout: bool) -> Vec<Vec<P2>> {
+    let v = |p: P2| v2(p[0], p[1]);
+    let (bas, haut) = if r.montee { (v(r.de), v(r.a)) } else { (v(r.a), v(r.de)) };
+    let u = (haut - bas).norm();
+    let large = r.q.iter().map(|&p| (v(p) - bas).dot(u.left()).abs()).fold(0.0, f64::max);
+    let e = 0.10;
+    let bande = |a: V2, b: V2, n: V2| [a, b, b + n * e, a + n * e].map(|p| [r3(p.x), r3(p.y)]).to_vec();
+    let mut l: Vec<Vec<P2>> = [1.0, -1.0].map(|s| { let n = u.left() * s; bande(bas + n * large, haut + n * large, n) }).to_vec();
+    if bout {
+        let n = u.left() * (large + e);
+        l.push(bande(bas - n, bas + n, -u));
+    }
+    l
+}
+
 /// En demi-niveaux, contour de la demi-rampe qui monte du demi-plateau bas au haut d'un même niveau.
 fn premiere_rampe(o: &crate::ouvrage::OuvrageOut) -> MultiPolygon<f64> {
     reunion(o.rampes.iter().filter(|r| r.axe.len() > 1 && o.decalage(r.axe[0]) < o.decalage(r.axe[r.axe.len() - 1])).map(|r| r.contour.clone()))
@@ -707,6 +723,11 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
                     let rive = dalle.difference(&region::erode(&dalle, 0.15)).difference(&entree).intersection(part);
                     let rive = if dernier { rive } else { rive.difference(&voiles) };
                     s.prismes(&rive, Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);
+                }
+                // Trémie d'une rampe droite : de chaque côté et, au dernier niveau, au bout d'où l'on tomberait.
+                if k > 0 && enterre.is_none() {
+                    let bords = reunion(o.rampes.iter().filter(|r| r.forme == "droite").flat_map(|r| bords_de_tremie(r, dernier)));
+                    s.prismes(&bords.intersection(&part.difference(&tremies)), Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);
                 }
                 if k > 0 || i == 1 {
                     s.prismes(&joint(i, 0.10), Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);

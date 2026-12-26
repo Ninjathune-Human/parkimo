@@ -6,7 +6,7 @@
 //! servir aussi aux piétons ; murs sans talus.
 
 use super::enterre::{chemin, passages, Passage, Trajet};
-use super::plateau::{self, Emprise, Gabarit, Plan};
+use super::plateau::{self, Emprise, Gabarit, Implantation, Plan};
 use super::{fr2, normes::nf, p2, r3, repere_usuel, Ouvrage};
 use crate::acces::{denivele, Profil};
 use crate::geom::{signed_area, v2, V2};
@@ -183,9 +183,9 @@ impl Lieu {
         Lieu { entrees, ..self }
     }
 
-    /// Repère du plateau. En demi-niveaux, le demi-plateau haut va à l'amont ; `inverse` les échange.
-    pub fn orienter(&self, e: Emprise, demi: bool, inverse: bool) -> Emprise {
-        if !demi {
+    /// Repère du plateau. `amont` : son côté des v les plus grands va à l'amont ; `inverse` l'envoie à l'aval.
+    pub fn orienter(&self, e: Emprise, amont: bool, inverse: bool) -> Emprise {
+        if !amont {
             return repere_usuel(e, inverse);
         }
         let z = |k: f64| self.terrain.z(e.monde(v2(e.longueur / 2.0, k * e.largeur)));
@@ -241,10 +241,19 @@ impl Lieu {
             .unwrap()
     }
 
-    /// Meilleure emprise : ce que valent les places, moins ce que coûtent la pose et la passerelle.
-    pub fn chercher(&self, g: &Gabarit, o: &Ouvrage, rings: &[Vec<V2>], angles: &[f64], impose: bool) -> Option<Emprise> {
-        let mut essais: Vec<(f64, Emprise)> = Vec::new();
-        let mut memo = std::collections::HashMap::new();
+    /// Meilleure emprise et ses rampes : ce que valent les places, moins ce que coûtent la pose et la passerelle.
+    /// En automatique, les rampes qui gardent le plus de places ne sont pas toujours celles qui se posent le mieux :
+    /// les demi-niveaux et la rampe latérale, faits pour la pente, se comparent aux autres une fois posés.
+    pub fn chercher(&self, g: &Gabarit, o: &Ouvrage, rings: &[Vec<V2>], angles: &[f64], impose: bool) -> Option<(Emprise, Implantation)> {
+        let formes: Vec<Gabarit> = match g.implantation {
+            Implantation::Auto => vec![Implantation::Auto, Implantation::DemiNiveaux, Implantation::Laterale],
+            i => vec![i],
+        }
+        .into_iter()
+        .map(|implantation| Gabarit { implantation, ..*g })
+        .collect();
+        let mut essais: Vec<(f64, Emprise, usize)> = Vec::new();
+        let mut memo = vec![std::collections::HashMap::new(); formes.len()];
         let mut vus = std::collections::HashSet::new();
         let aire: f64 = rings.iter().map(|r| signed_area(r)).sum();
         let cran = (aire.abs().sqrt() / CRANS).clamp(1.5, 4.0);
@@ -256,8 +265,10 @@ impl Lieu {
             plateau::rectangles(rings, deg, PAS, |centre, wx, hy| {
                 for (larg, l, en_x) in [(hy, wx, true), (wx, hy, false)].into_iter().take(if impose { 1 } else { 2 }) {
                     // Le plus grand plateau du rectangle, puis plus étroit d'un module ou plus court d'une ou deux travées.
-                    for (dl, dt) in [(0.0, 0.0), (0.0, 1.0), (0.0, 2.0), (1.0, 0.0), (1.0, 1.0)] {
-                        let Some((ok, n, t, lg, demi)) = plateau::evalue(g, larg - dl * g.module(), l - dt * g.travee as f64 * g.w, &mut memo) else { continue };
+                    let tailles = [(0.0, 0.0), (0.0, 1.0), (0.0, 2.0), (1.0, 0.0), (1.0, 1.0)];
+                    for (f, (dl, dt)) in (0..formes.len()).flat_map(|f| tailles.map(|t| (f, t))) {
+                        let Some((ok, n, t, lg, i)) = plateau::evalue(&formes[f], larg - dl * g.module(), l - dt * g.travee as f64 * g.w, &mut memo[f]) else { continue };
+                        let demi = i == Some(Implantation::DemiNiveaux);
                         let gain = poids::PLACE * (n * self.niveaux as usize) as f64;
                         if !ok || gain < 0.8 * meilleur {
                             continue;
@@ -267,16 +278,16 @@ impl Lieu {
                         for (a, b) in crans(l - lg.longueur).flat_map(|a| crans(larg - t.largeur).map(move |b| (a, b))) {
                             let c = centre + if en_x { v2(a, b) } else { v2(b, a) };
                             // Des rectangles voisins proposent la même place : elle ne se mesure qu'une fois.
-                            if !vus.insert(((deg * 10.0).round() as i64, en_x, taille, (c.x / cran).round() as i64, (c.y / cran).round() as i64)) {
+                            if !vus.insert((i, (deg * 10.0).round() as i64, en_x, taille, (c.x / cran).round() as i64, (c.y / cran).round() as i64)) {
                                 continue;
                             }
                             // On suppose l'arrivée par le demi-plateau haut, tourné vers la voie.
-                            let e = self.orienter(plateau::emprise_tournee(c, deg, en_x, t.largeur, lg.longueur), demi, o.inverse);
+                            let e = self.orienter(plateau::emprise_tournee(c, deg, en_x, t.largeur, lg.longueur), Plan::a_l_amont(i), o.inverse);
                             let dz = if demi { self.etage / 2.0 } else { 0.0 };
                             let (d, x) = self.entrees.iter().map(|x| (e.distance(x.p), x)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
                             let v = valeur(n * self.niveaux as usize, &self.poser(&self.sous(&e, dz, 7.0), &self.pied(&e, dz, 12.0), tour(&e), x.voie, d, [dz; 2]), d);
                             meilleur = meilleur.max(v);
-                            essais.push((v, e));
+                            essais.push((v, e, f));
                         }
                     }
                 }
@@ -284,29 +295,29 @@ impl Lieu {
         }
         essais.sort_by(|a, b| b.0.total_cmp(&a.0));
         // Des positions presque identiques ne s'étudient qu'une fois.
-        let mut choix: Vec<(f64, Emprise)> = Vec::new();
-        for (v, e) in essais {
+        let mut choix: Vec<(f64, Emprise, usize)> = Vec::new();
+        for (v, e, f) in essais {
             if choix.len() == ETUDIEES {
                 break;
             }
             let m = |e: &Emprise| e.monde(v2(e.longueur / 2.0, e.largeur / 2.0));
-            if !choix.iter().any(|(_, c)| (m(c) - m(&e)).len() < 1.0 && c.u.cross(e.u).abs() < 0.03 && (c.longueur - e.longueur).abs() < 0.1) {
-                choix.push((v, e));
+            if !choix.iter().any(|(_, c, k)| *k == f && (m(c) - m(&e)).len() < 1.0 && c.u.cross(e.u).abs() < 0.03 && (c.longueur - e.longueur).abs() < 0.1) {
+                choix.push((v, e, f));
             }
         }
-        let mut mieux: Option<(f64, Emprise)> = None;
-        for (borne, e) in choix {
+        let mut mieux: Option<(f64, Emprise, usize)> = None;
+        for (borne, e, f) in choix {
             if mieux.is_some_and(|m| borne < m.0) {
                 break;
             }
-            let Some(plan) = plateau::construire(g, e.largeur, e.longueur) else { continue };
+            let Some(plan) = plateau::construire(&formes[f], e.largeur, e.longueur) else { continue };
             let Some((a, p)) = self.etudier(&e, &plan, g) else { continue };
             let v = valeur(plan.places.len() * self.niveaux as usize - a.retirees.len(), &p, a.longueur);
             if mieux.is_none_or(|m| v > m.0) {
-                mieux = Some((v, e));
+                mieux = Some((v, e, f));
             }
         }
-        mieux.map(|m| m.1)
+        mieux.map(|m| (m.1, formes[m.2].implantation))
     }
 
     /// Passerelle entre la voie et une façade, au bout d'une allée ou à travers une rangée de places : la

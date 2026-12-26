@@ -178,7 +178,7 @@ function buildXls() {
         else if (r.forme === "helice") row(r.montee ? "Tour hélicoïdale de montée" : "Tour hélicoïdale de descente", `${pc(r)}, ${m2(r.longueur)} m par tour dans l'axe de la voie, un tour par niveau`);
         else if (r.forme === "virage") row("Demi-tour horizontal à double sens", `${m2(r.longueur)} m dans l'axe de la voie intérieure`);
         else if (r.forme === "plateau") row("Plateau incliné", `${pc(r)} sur ${m2(r.longueur)} m, un demi-étage`);
-        else row(r.montee ? "Rampe de montée" : "Rampe de descente", `${Math.round(r.pente * 100)} %, ${m2(r.longueur)} m (raccords R 10 et R 15 compris)`);
+        else row(r.double_sens ? "Rampe à double sens" : r.montee ? "Rampe de montée" : "Rampe de descente", `${Math.round(r.pente * 100)} %, ${m2(r.longueur)} m (raccords R 10 et R 15 compris)`);
       }
       for (const g of ov.girations) row(`Giration : ${g.libelle.toLowerCase()}`, g.conflits.length ? `gênée par ${g.conflits.join(", ")}` : "conforme (voie de 4,00 m, rayon extérieur 8,50 m, NF P 91-100 § 3.3)");
       const ev = ov.evacuation;

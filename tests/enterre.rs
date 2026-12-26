@@ -197,7 +197,7 @@ fn dalle_de_couverture() {
 
 #[test]
 fn ce_qu_un_parc_enterre_n_admet_pas() {
-    for i in [Implantation::DemiNiveaux, Implantation::Inclines, Implantation::HeliceExt, Implantation::HeliceFacade] {
+    for i in [Implantation::DemiNiveaux, Implantation::Inclines, Implantation::HeliceExt, Implantation::HeliceFacade, Implantation::Laterale] {
         let (_, o, _) = plan(&site("ruisseau", |o| (o.niveaux, o.implantation, o.controle, o.largement_ventile) = (2, i, true, true)));
         assert!(!o.demi_niveaux && !o.plateaux_inclines && ["rangee", "pignon", "helice", "helice_double", "helice_centre", "helice_anneau"].contains(&o.implantation.as_str()), "{i:?} : {}", o.implantation);
         assert!(!o.evacuation.unwrap().largement_ventile);

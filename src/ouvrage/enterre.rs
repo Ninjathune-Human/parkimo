@@ -55,7 +55,7 @@ pub fn regles(o: &Ouvrage, largeur_place: f64) -> Ouvrage {
         controle: false,
         sprinkleurs: o.sprinkleurs || niveaux as f64 > ps::NIVEAUX_SANS_SPRINKLEURS.v,
         implantation: match o.implantation {
-            Implantation::DemiNiveaux | Implantation::Inclines | Implantation::HeliceExt | Implantation::HeliceFacade => Implantation::Auto,
+            Implantation::DemiNiveaux | Implantation::Inclines | Implantation::HeliceExt | Implantation::HeliceFacade | Implantation::Laterale => Implantation::Auto,
             i => i,
         },
         // Deux volées et leurs deux voiles dans une place : l'autre est au sas.
@@ -234,7 +234,7 @@ pub fn passages(plan: &Plan, g: &Gabarit, large: f64, longueur: f64) -> Vec<Pass
         }
     }
     // Paroi sans places : l'allée la touche.
-    for (q, _) in &plan.allees {
+    for (q, _) in plan.allees.iter().filter(|(_, c)| !c.starts_with("AL/P")) {
         let (a, b) = bornes(q);
         let pres = g.facade + g.pu + 0.05;
         for (c, touche, (t0, t1)) in [(0, a.y < pres, (a.x, b.x)), (1, b.y > w - pres, (a.x, b.x)), (2, a.x < pres, (a.y, b.y)), (3, b.x > l - pres, (a.y, b.y))] {

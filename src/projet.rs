@@ -48,7 +48,7 @@ const fn nombre(cle: &'static str, libelle: &'static str, unite: &'static str, d
 }
 
 pub const IMPLANTATIONS: &[&str] = &[
-    "auto", "rangee", "pignon", "demi", "helice", "inclines", "helice_ext", "helice_double", "helice_facade", "helice_centre", "helice_anneau",
+    "auto", "rangee", "pignon", "demi", "helice", "inclines", "helice_ext", "helice_double", "helice_facade", "helice_centre", "helice_anneau", "laterale",
 ];
 
 /// Réglages du projet : valeurs par défaut de l'interface, bornes admises par les commandes.

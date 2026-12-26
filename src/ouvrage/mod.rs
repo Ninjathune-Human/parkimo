@@ -679,7 +679,7 @@ fn resoudre(site: &Site, o: &Ouvrage, lieu: Option<&arrivee::Lieu>) -> (Layout, 
         out.warnings.push("Parcelle invalide".into());
         return (out, Pose::Bonne);
     };
-    let g = o.gabarit(site);
+    let mut g = o.gabarit(site);
     let rings = region::rings_of(&z.b, 15.0);
     let (angles, impose) = match (o.angle, p.quick, p.angle_hint) {
         (Some(a), _, _) => (vec![a], true),
@@ -732,7 +732,8 @@ fn resoudre(site: &Site, o: &Ouvrage, lieu: Option<&arrivee::Lieu>) -> (Layout, 
         }
         e
     } else if let Some(l) = lieu {
-        let Some(e) = l.chercher(&g, o, &rings, &angles, impose) else { return (out, Pose::Aucune) };
+        let Some((e, i)) = l.chercher(&g, o, &rings, &angles, impose) else { return (out, Pose::Aucune) };
+        g.implantation = i;
         e
     } else {
         let Some((e, _)) = plateau::chercher(&g, &rings, &angles, 0.5, impose) else {
@@ -742,7 +743,7 @@ fn resoudre(site: &Site, o: &Ouvrage, lieu: Option<&arrivee::Lieu>) -> (Layout, 
         e
     };
     let e = match lieu {
-        Some(l) => l.orienter(e, plateau::construire(&g, e.largeur, e.longueur).is_some_and(|p| p.demi_niveaux()), o.inverse),
+        Some(l) => l.orienter(e, plateau::construire(&g, e.largeur, e.longueur).is_some_and(|p| p.versant()), o.inverse),
         None => repere_usuel(e, o.inverse),
     };
     // Rampes placées à la main : points du site ramenés dans le repère du plateau.
