@@ -197,7 +197,7 @@ pub struct PenteOut {
     pub axe_route: Vec<P2>,
     /// Accès retenu sur la limite : celui du site, ou le bord de la plus haute des routes voisines.
     pub acces: P2,
-    /// Bouts de la façade sur la route, dans le sens de la route, et milieu de l'entrée des voitures.
+    /// Bouts de la façade sur la route, dans l'ordre de la position donnée ou dans le sens de la route, et milieu de l'entrée des voitures.
     pub file: [P2; 2],
     pub porte: P2,
     pub elargissement: Vec<P2>,
@@ -232,6 +232,10 @@ pub struct PenteOut {
 
 fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
+}
+/// Une position rendue doit tenir quand elle est redonnée : elle est écrite au micromètre.
+fn r6(x: f64) -> f64 {
+    (x * 1e6).round() / 1e6
 }
 fn r3(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
@@ -324,6 +328,12 @@ pub fn solve(site: &Site, o: &Pente) -> Layout {
 fn decrire(out: &mut Layout, site: &Site, x: &Parc, o: &Pente) {
     let (c, p) = (x.cadre, &site.params);
     let quad = |s0: f64, s1: f64, d0: f64, d1: f64| q4(Quad([c.pos(s0, d0), c.pos(s1, d0), c.pos(s1, d1), c.pos(s0, d1)]));
+    let mut bouts = [c.pos(0.0, 0.0), c.pos(c.l, 0.0)];
+    let envers = o.file.map_or(!x.dans_le_sens(), |f| (bouts[1] - bouts[0]).dot(v2(f.p[1][0] - f.p[0][0], f.p[1][1] - f.p[0][1])) < 0.0);
+    if envers {
+        bouts.reverse();
+    }
+    let bouts = bouts.map(|q| [r6(q.x), r6(q.y)]);
     let mut sortie = PenteOut {
         parti: Some(x.gabarit.parti),
         nom: x.gabarit.parti.nom().into(),
@@ -351,7 +361,7 @@ fn decrire(out: &mut Layout, site: &Site, x: &Parc, o: &Pente) {
         ouvertures: x.ouverture_pignons().map(r2),
         escalier: x.escalier().map(q4),
         entree: x.entree.map(|e| [p2(c.pos(e[0], 0.0)), p2(c.pos(e[1], 0.0))]),
-        file: if x.dans_le_sens() { [0.0, c.l] } else { [c.l, 0.0] }.map(|s| p2(c.pos(s, 0.0))),
+        file: bouts,
         porte: p2(c.pos(x.entree.map_or(c.l / 2.0, |e| (e[0] + e[1]) / 2.0), 0.0)),
         transfert: Some(quad(x.transfert[0], x.transfert[1], 0.0, p.stall_d)),
         ..Default::default()

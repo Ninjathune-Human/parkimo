@@ -212,19 +212,14 @@ impl Recherche<'_> {
             }
         }
         essais.sort_by(|x, y| x.0.total_cmp(&y.0));
-        let mut rampes = 0;
         for (_, k, m, angle) in essais {
             let poses = [false, true].into_iter().filter(|&r| !r || self.gabarit.bas.is_some());
             let tient: Vec<Essai> = poses.filter_map(|r| self.poser(k, m, angle, r)).filter(|e| e.recul > self.o.recul - 0.005).collect();
             if tient.is_empty() {
                 continue;
             }
-            rampes += 1;
             if let Some(e) = tient.into_iter().filter_map(|e| self.avec_rampe(e)).min_by(|x, y| x.cout.total_cmp(&y.cout)) {
                 return Some(e.cadre);
-            }
-            if rampes > 60 {
-                break;
             }
         }
         None

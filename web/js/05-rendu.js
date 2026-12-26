@@ -742,8 +742,11 @@ function tirerFile(d, w) {
   const v = [w[0] - d.w0[0], w[1] - d.w0[1]], k = d.kind === "fbout" ? d.hit.k : -1;
   site.file = { p: d.file0.map((p, i) => (k < 0 || i === k ? [p[0] + v[0], p[1] + v[1]] : p)), parti: d.parti, ...(k < 0 ? {} : { fixe: 1 - k }) };
 }
-// Au lâcher, la position enregistrée est celle que le moteur a retenue ; hors de portée, celle d'avant.
-function poserFile(d) { if (!pte()) { site.file = JSON.parse(d.orig).file; solve(false); } if (site.file && fileOn()) site.file = { p: pte().file, parti: d.parti }; updateSelbar(); }
+// Au lâcher, le parc reste au dernier endroit où il a tenu.
+function poserFile(d) {
+  solve(true); const p = pte().file; site.file = String(p) === String(d.file0) ? JSON.parse(d.orig).file : { p, parti: d.parti };
+  drag = null; solve(false); updateSelbar(); commit(); markMine();
+}
 const slabOn = () => !!(layout && layout.ouvrage && VIS.structure && mode === "edit");
 // Rotation : pastille dans le prolongement du coin opposé aux repères de la trame (toujours dégagé).
 function slabRotHandle() { const o = slabObj(), d = layout.ouvrage.dalle[2], v = [d[0] - o.cx, d[1] - o.cy], k = 34 / view.s / (Math.hypot(v[0], v[1]) || 1); return [d[0] + v[0] * k, d[1] + v[1] * k]; }
