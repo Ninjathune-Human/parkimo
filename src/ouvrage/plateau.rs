@@ -409,7 +409,7 @@ pub fn compte(g: &Gabarit, larg: f64, l: f64) -> Option<(usize, Travers, Long)> 
     Some((n, t, lo))
 }
 
-pub type Evaluation = Option<(bool, usize, Travers, Long)>;
+pub type Evaluation = Option<(bool, usize, Travers, Long, bool)>;
 
 /// Pour la recherche : rampes placées (ou inutiles), places d'un niveau courant. Un plateau où les
 /// rampes demandées ne tiennent pas passe après tous ceux où elles tiennent. Avec des rampes, le
@@ -419,7 +419,7 @@ pub type Cle = (u32, bool, [u32; 6], bool);
 
 pub fn evalue(g: &Gabarit, larg: f64, l: f64, memo: &mut std::collections::HashMap<Cle, Evaluation>) -> Evaluation {
     if g.rampe.is_none() {
-        return compte(g, larg, l).map(|(n, t, lo)| (true, n, t, lo));
+        return compte(g, larg, l).map(|(n, t, lo)| (true, n, t, lo, false));
     }
     let t = travers(&Gabarit { implantation: Implantation::Rangee, ..*g }, larg)?;
     let gi = |i: Implantation| Gabarit { implantation: i, ..*g };
@@ -440,7 +440,12 @@ pub fn evalue(g: &Gabarit, larg: f64, l: f64, memo: &mut std::collections::HashM
     );
     *memo
         .entry(cle)
-        .or_insert_with(|| construire(g, larg, l).map(|p| (!p.rampes.is_empty(), p.places.len(), p.travers, p.long)))
+        .or_insert_with(|| {
+            construire(g, larg, l).map(|p| {
+                let demi = p.demi_niveaux();
+                (!p.rampes.is_empty(), p.places.len(), p.travers, p.long, demi)
+            })
+        })
 }
 
 /// Place en repère local : [fond a, fond b, avant b, avant a] et sa clé BIM.
@@ -555,6 +560,11 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Deux demi-plateaux de part et d'autre du milieu, celui des v les plus grands un demi-étage plus haut.
+    pub fn demi_niveaux(&self) -> bool {
+        self.implantation == Some(Implantation::DemiNiveaux)
+    }
+
     pub fn largeur(&self) -> f64 {
         self.travers.largeur
     }
@@ -1906,7 +1916,7 @@ pub fn chercher(
                 return;
             }
             for (larg, l, le_long_de_x) in [(hy, wx, true), (wx, hy, false)].into_iter().take(if sens_impose { 1 } else { 2 }) {
-                let Some((ok, n, t, lg)) = evalue(g, larg, l, &mut memo) else { continue };
+                let Some((ok, n, t, lg, _)) = evalue(g, larg, l, &mut memo) else { continue };
                 let aire = t.largeur * lg.longueur;
                 if best.map_or(true, |b| (ok, n) > (b.0, b.1) || (ok == b.0 && n == b.1 && aire < b.2 - 1e-6)) {
                     best = Some((ok, n, aire, emprise_tournee(centre, deg, le_long_de_x, t.largeur, lg.longueur)));

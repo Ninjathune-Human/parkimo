@@ -202,8 +202,8 @@ class Vue3D {
   ruban(t, l, r) {
     const A = r.axe, bord = A.map((p, i) => { const a = A[Math.max(0, i - 1)], b = A[Math.min(A.length - 1, i + 1)], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, v = [-(b[1] - a[1]) / n, (b[0] - a[0]) / n], [g, d] = r.demi ? r.demi[i] : [r.largeur / 2, r.largeur / 2]; return [[p[0] - v[0] * d, p[1] - v[1] * d, p[2]], [p[0] + v[0] * g, p[1] + v[1] * g, p[2]]]; });
     const sous = (p) => [p[0], p[1], p[2] - 0.25];
-    for (let i = 1; i < A.length; i++) { const [a, b] = bord[i - 1], [d, c] = bord[i]; this.piece(t, [a, b, c, d].map(sous), [a, b, c, d]); l.push(...a, ...d, ...b, ...c, ...sous(a), ...sous(d), ...sous(b), ...sous(c)); }
-    for (const [a, b] of [bord[0], bord[A.length - 1]]) l.push(...a, ...b, ...sous(a), ...sous(b), ...a, ...sous(a), ...b, ...sous(b));
+    for (let i = 1; i < A.length; i++) { const [a, b] = bord[i - 1], [d, c] = bord[i]; this.quad(t, a, b, c, d); this.quad(t, ...[a, b, c, d].map(sous)); this.quad(t, sous(a), sous(d), d, a); this.quad(t, sous(b), sous(c), c, b); l.push(...a, ...d, ...b, ...c, ...sous(a), ...sous(d), ...sous(b), ...sous(c)); }
+    for (const [a, b] of [bord[0], bord[A.length - 1]]) { this.quad(t, sous(a), sous(b), b, a); l.push(...a, ...b, ...sous(a), ...sous(b), ...a, ...sous(a), ...b, ...sous(b)); }
   }
   fleche(t, l, f) {
     const a = f.a * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), P = [[-1.2, -0.08], [0.2, -0.08], [0.2, -0.38], [1.2, 0], [0.2, 0.38], [0.2, 0.08], [-1.2, 0.08]].map(([x, y]) => [f.p[0] + x * c - y * s, f.p[1] + x * s + y * c, f.z + 0.018]);

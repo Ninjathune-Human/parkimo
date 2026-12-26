@@ -302,8 +302,7 @@ impl<'a> Terrain<'a> {
 
 /// On arrive par un étage : le rez se pose sur la pente, le reste de la parcelle garde son sol naturel.
 fn sous_un_ouvrage(o: &crate::ouvrage::OuvrageOut, a: &crate::ouvrage::arrivee::ArriveeOut) -> PlateformeOut {
-    let plancher = a.cote + a.niveau as f64 * o.hauteur_etage;
-    let ecart = plancher - a.voie;
+    let ecart = a.plancher - a.voie;
     PlateformeOut {
         cote: a.cote,
         bas: a.cote,
@@ -364,7 +363,9 @@ pub fn calculer(site: &Site, lay: &Layout) -> Option<PlateformeOut> {
         let (axe, parcouru) = (r.axe[i] + (r.axe[i + 1] - r.axe[i]) * k, r.interieur[i] + (r.interieur[i + 1] - r.interieur[i]) * k);
         t.acces[0].1 + h.signum() * profil.a(parcouru) + t.montee.dot(p - axe) * s / r.acces.l
     };
-    let sol_niveaux = |p: V2| match coupes.iter().enumerate().find_map(|(k, c)| Some((k, c.abscisse(p)?))) {
+    // Un demi-plateau sous le rez se creuse ; au-dessus, il est porté.
+    let enfonce = |p: V2| lay.ouvrage.as_ref().filter(|_| dalle.as_ref().is_some_and(|d| d.contains(p))).map_or(0.0, |o| o.decalage(xy(p)).min(0.0));
+    let sol_niveaux = |p: V2| enfonce(p) + match coupes.iter().enumerate().find_map(|(k, c)| Some((k, c.abscisse(p)?))) {
         Some((k, s)) => sur_rampe(k, s, coupes[k].local(p).1),
         None => plan(niveau(coupes, p), p),
     };

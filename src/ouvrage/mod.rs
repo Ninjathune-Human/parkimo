@@ -321,6 +321,13 @@ impl NoyauOut {
     }
 }
 
+/// Demi-plateau d'un parc en demi-niveaux, et sa hauteur au-dessus de la cote du parc, au rez.
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct MoitieOut {
+    pub q: [P2; 4],
+    pub z: f64,
+}
+
 /// Niveau, ou niveaux identiques, du plus haut au plus bas.
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct EtageOut {
@@ -516,6 +523,10 @@ pub struct OuvrageOut {
     pub implantation: String,
     /// Demi-niveaux décalés : chaque niveau compte deux demi-plateaux.
     pub demi_niveaux: bool,
+    /// Demi-niveaux : le demi-plateau bas, puis le haut, un demi-étage au-dessus. Celui par lequel on entre au rez
+    /// est de plain-pied ; sur un versant, le bas porte la cote du parc.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub moities: Vec<MoitieOut>,
     /// Plateaux inclinés : les deux modules montent d'un demi-étage chacun.
     pub plateaux_inclines: bool,
     /// Rampes droites : emprise de la voie, axe dans le sens de parcours (de → à), pente, longueur.
@@ -540,6 +551,17 @@ pub struct OuvrageOut {
     /// Altitude du sol fini (m NGF).
     pub cote: f64,
     pub nom: String,
+}
+
+impl OuvrageOut {
+    /// Hauteur du plancher en un point, par rapport à celle du niveau : celle de son demi-plateau.
+    pub fn decalage(&self, p: P2) -> f64 {
+        let [bas, haut] = self.moities[..] else { return 0.0 };
+        // Le joint est entre les deux derniers coins du bas et les deux premiers du haut.
+        let (a, b, dedans) = (v2(haut.q[0][0], haut.q[0][1]), v2(haut.q[1][0], haut.q[1][1]), v2(haut.q[2][0], haut.q[2][1]));
+        let cote = |p: V2| (b - a).cross(p - a);
+        if cote(v2(p[0], p[1])) * cote(dedans) > 0.0 { haut.z } else { bas.z }
+    }
 }
 
 /// Longueur en mètres, deux décimales, virgule.
@@ -719,7 +741,10 @@ fn resoudre(site: &Site, o: &Ouvrage, lieu: Option<&arrivee::Lieu>) -> (Layout, 
         };
         e
     };
-    let e = repere_usuel(e, o.inverse);
+    let e = match lieu {
+        Some(l) => l.orienter(e, plateau::construire(&g, e.largeur, e.longueur).is_some_and(|p| p.demi_niveaux()), o.inverse),
+        None => repere_usuel(e, o.inverse),
+    };
     // Rampes placées à la main : points du site ramenés dans le repère du plateau.
     let mut g = g;
     for (i, p) in o.rampes.iter().flatten().take(2).enumerate() {
@@ -1131,6 +1156,18 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
         "Silo, lot 1 : plateau unique, sans rampes ni noyaux".into()
     });
     let dalle = [0, 1, 2, 3].map(|i| p2(w(corners[i])));
+    // Demi-niveaux : au rez, on entre de plain-pied. Si c'est par le demi-plateau haut, l'autre est sous le sol.
+    let demi_etage = o.hauteur_etage / 2.0;
+    let en_haut = |a: V2| enveloppe::entree(plan, a, p.entry_w) > larg / 2.0;
+    let acces = acces_locaux(site, e);
+    let par_le_haut = match &ctrl {
+        Some(c) => c.voies.first().is_some_and(|v| v.0[0].y > larg / 2.0),
+        None => acces.first().is_some_and(|&a| en_haut(a)),
+    };
+    let enfonce = if plan.demi_niveaux() && haut.is_none() && par_le_haut { demi_etage } else { 0.0 };
+    if plan.demi_niveaux() && haut.is_none() && acces.iter().skip(1).any(|&a| en_haut(a) != par_le_haut) {
+        out.warnings.push(format!("Demi-niveaux : au rez, une autre entrée donne sur le demi-plateau à {} m de la voie", fr2(demi_etage)));
+    }
     out.ouvrage = Some(OuvrageOut {
         dalle,
         angle: r3(angle),
@@ -1199,7 +1236,14 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
         }),
         places_dernier_seul: plan.places_dernier.iter().map(|pl| quad(&pl.q)).collect(),
         implantation: plan.implantation.map_or(String::new(), |i| i.nom().into()),
-        demi_niveaux: plan.implantation == Some(Implantation::DemiNiveaux),
+        demi_niveaux: plan.demi_niveaux(),
+        moities: if plan.demi_niveaux() {
+            [(0.0, larg / 2.0, 0.0 - enfonce), (larg / 2.0, larg, demi_etage - enfonce)]
+                .map(|(a, b, z)| MoitieOut { q: quad(&[v2(rt, a), v2(long - rt, a), v2(long - rt, b), v2(rt, b)]), z: r3(z) })
+                .to_vec()
+        } else {
+            Vec::new()
+        },
         plateaux_inclines: plan.implantation == Some(Implantation::Inclines),
         rampes: plan
             .rampes
@@ -1303,7 +1347,7 @@ fn remplir(out: &mut Layout, site: &Site, o: &Ouvrage, g: &Gabarit, e: &Emprise,
             let vide = o.vide.clamp(0.0, enveloppe::VIDE_MAX);
             let voies: Vec<[V2; 4]> = ctrl.as_ref().map_or(Vec::new(), |c| c.voies.iter().map(|v| v.0).collect());
             let r = enveloppe::Reglages { parement: o.parement, voiles: o.voiles, vide, facade: g.facade, libre: (o.hauteur_etage - pl.epaisseur).max(0.1), entree: p.entry_w };
-            let x = enveloppe::construire(plan, &r, &acces_locaux(site, e), &voies, haut.as_ref().map(|a| a.baie), &haut.as_ref().map(|a| a.terre.clone()).unwrap_or_default());
+            let x = enveloppe::construire(plan, &r, &acces, &voies, haut.as_ref().map(|a| a.baie), &haut.as_ref().map_or([vec![enfonce], vec![0.0], vec![enfonce, 0.0], vec![enfonce, 0.0]], |a| a.terre.clone()));
             let murs = |l: &[(enveloppe::Cote, (f64, f64))]| l.iter().map(|(c, t)| quad(&c.boite(*t, (0.0, enveloppe::MUR)))).collect();
             EnveloppeOut {
                 voiles: x.voiles.iter().map(|v| quad(&v.0)).collect(),

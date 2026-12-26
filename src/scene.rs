@@ -10,7 +10,7 @@ use crate::geom::{clean_ring, signed_area, v2, V2};
 use crate::ombrage::{a_trous, poly, polygones, reunion};
 use crate::model::{Layout, Site, P2};
 use crate::region;
-use geo::{BooleanOps, LineString, MultiPolygon};
+use geo::{BooleanOps, Contains, LineString, MultiPolygon};
 use serde::Serialize;
 
 /// Dessus de l'enrobé, juste au-dessus du terrain.
@@ -32,6 +32,8 @@ const OMBRIERE: (f64, f64) = (2.80, 2.95);
 const OMBRIERE_POTEAU: (f64, f64) = (5.0, 0.25);
 /// Parc enterré : dallage du dernier sous-sol, terre montrée autour de la paroi, tête de gaine au-dessus du sol.
 const DALLAGE: f64 = 0.25;
+/// Dallage du rez d'un silo.
+const DALLE_REZ: f64 = 0.20;
 const COFFRE: f64 = 0.40;
 const TETE_GAINE: f64 = 0.90;
 
@@ -255,6 +257,15 @@ pub fn construire(site: &Site, lay: &Layout) -> Scene {
         let fouille = enterre.map_or(MultiPolygon::new(vec![]), |(o, e)| {
             let coffre = region::grow(&MultiPolygon::new(vec![poly(&o.dalle)]), COFFRE);
             e.acces.tranchee.iter().fold(coffre, |m, q| m.union(&MultiPolygon::new(vec![poly(q)])))
+        });
+        // Demi-plateau sous le rez : fouille et mur au nu des façades.
+        let enfonce = lay.ouvrage.iter().flat_map(|o| &o.moities).find(|m| m.z < 0.0);
+        let fouille = enfonce.map_or(fouille, |m| {
+            let (bas, dalle) = (region::grow(&MultiPolygon::new(vec![poly(&m.q)]), crate::ouvrage::enterre::MUR_RAMPE), &lay.ouvrage.as_ref().unwrap().dalle);
+            let dalle = MultiPolygon::new(vec![poly(dalle)]);
+            s.prismes(&bas.difference(&dalle), Matiere::Mur, r3(m.z - DALLAGE), 0.10, 0);
+            s.fond = Some(r3(1.0 - m.z));
+            bas.difference(&dalle).union(&MultiPolygon::new(vec![poly(&m.q)])).union(&premiere_rampe(lay.ouvrage.as_ref().unwrap()))
         });
         s.prismes(&MultiPolygon::new(vec![poly(&site.parcel)]).difference(&bassins).difference(&fouille).difference(&coupes), Matiere::Terrain, -socle, 0.0, 0);
     }
@@ -481,18 +492,40 @@ fn sur_la_pente(s: &mut Scene, o: &crate::ouvrage::OuvrageOut, t: &crate::pente:
     let Some(a) = &o.arrivee else { return };
     let sol = |p: V2| t.z(p) - a.cote;
     let v = |p: P2| v2(p[0], p[1]);
-    let d = o.dalle.map(v);
-    let centre = (d[0] + d[2]) * 0.5;
-    // Sol sous le rez : le terrain, creusé là où il dépasse.
-    let n = [(d[1] - d[0]).len(), (d[3] - d[0]).len()].map(|l| l.ceil().max(1.0) as usize);
-    let points = (0..=n[1])
-        .flat_map(|j| (0..=n[0]).map(move |i| (i, j)))
-        .map(|(i, j)| { let p = d[0] + (d[1] - d[0]) * (i as f64 / n[0] as f64) + (d[3] - d[0]) * (j as f64 / n[1] as f64); [r3(p.x), r3(p.y), r3(sol(p).min(-DALLAGE))] })
-        .collect();
-    s.nappes.push(Nappe { matiere: Matiere::Terre, nx: n[0] + 1, points, niveau: 0 });
+    let centre = (v(o.dalle[0]) + v(o.dalle[2])) * 0.5;
+    // Chaque demi-plateau, sa hauteur et ses façades : tous ses côtés, sauf celui du joint.
+    let parts: Vec<([V2; 4], f64, &[usize])> = match o.moities[..] {
+        [bas, haut] => vec![(bas.q.map(v), bas.z, &[0, 1, 3]), (haut.q.map(v), haut.z, &[1, 2, 3])],
+        _ => vec![(o.dalle.map(v), 0.0, &[0, 1, 2, 3])],
+    };
+    // Sol sous le rez : le terrain, creusé là où il dépasse, et jusqu'au demi-plateau bas sous la rampe qui en part.
+    let premiere = premiere_rampe(o);
+    let creuse = |p: V2, f: f64| if premiere.contains(&geo::Point::new(p.x, p.y)) { -DALLAGE } else { f - DALLAGE };
+    for (d, f, _) in &parts {
+        let n = [(d[1] - d[0]).len(), (d[3] - d[0]).len()].map(|l| l.ceil().max(1.0) as usize);
+        let points = (0..=n[1])
+            .flat_map(|j| (0..=n[0]).map(move |i| (i, j)))
+            .map(|(i, j)| { let p = d[0] + (d[1] - d[0]) * (i as f64 / n[0] as f64) + (d[3] - d[0]) * (j as f64 / n[1] as f64); [r3(p.x), r3(p.y), r3(sol(p).min(creuse(p, *f)))] })
+            .collect();
+        s.nappes.push(Nappe { matiere: Matiere::Terre, nx: n[0] + 1, points, niveau: 0 });
+    }
+    // Contre le demi-plateau haut, la terre qui dépasse le bas est tenue par un mur, le long du joint.
+    if let [bas, haut] = o.moities[..] {
+        let (a, b) = (v(haut.q[0]), v(haut.q[1]));
+        let m = (b - a).len().ceil() as usize;
+        let ouvert = |x: V2| o.rampes.iter().map(|r| &r.contour[..]).chain(o.noyaux.iter().filter(|n| n.liaison).map(|n| &n.q[..])).any(|c| crate::ouvrage::giration::dans_polygone(x, &c.iter().map(|&p| v(p)).collect::<Vec<_>>()));
+        let e = (v(haut.q[3]) - a).norm() * 0.20;
+        for k in 0..m {
+            let [p, q] = [k, k + 1].map(|k| a + (b - a) * (k as f64 / m as f64));
+            let z = sol((p + q) * 0.5).min(haut.z - DALLE_REZ);
+            if z > bas.z - DALLAGE && !ouvert((p + q) * 0.5) {
+                s.prisme(&[p, q, q + e, p + e].map(|x| [r3(x.x), r3(x.y)]), Matiere::Mur, r3(bas.z - DALLAGE), r3(z), 0, "");
+            }
+        }
+    }
     // Le long de chaque façade : mur au nu extérieur tant que la terre dépasse le rez, garde-corps ailleurs.
     let ouverte = o.enveloppe.as_ref().is_none_or(|x| x.parement == "ouverte");
-    for i in 0..4 {
+    for (d, f, i) in parts.iter().flat_map(|(d, f, cotes)| cotes.iter().map(move |&i| (d, *f, i))) {
         let (p, q) = (d[i], d[(i + 1) % 4]);
         let u = (q - p).norm();
         let hors = { let w = u.left(); if w.dot(centre - p) > 0.0 { -w } else { w } };
@@ -500,19 +533,19 @@ fn sur_la_pente(s: &mut Scene, o: &crate::ouvrage::OuvrageOut, t: &crate::pente:
         let l: Vec<(V2, f64)> = (0..=m).map(|k| p + (q - p) * (k as f64 / m as f64)).map(|x| (x, sol(x))).collect();
         let garde = |s: &mut Scene, de: V2, a: V2| {
             let e = hors * -0.15;
-            s.prisme(&[de, a, a + e, de + e].map(|x| [r3(x.x), r3(x.y)]), Matiere::GardeCorps, 0.0, GARDE_CORPS, 0, "");
+            s.prisme(&[de, a, a + e, de + e].map(|x| [r3(x.x), r3(x.y)]), Matiere::GardeCorps, r3(f), r3(f + GARDE_CORPS), 0, "");
         };
         let mut vide: Option<V2> = None;
         for w in l.windows(2) {
             let haut = w[0].1.max(w[1].1);
-            if haut > 0.0 {
+            if haut > f {
                 let e = hors * crate::ouvrage::enterre::MUR_RAMPE;
                 let coin = |x: V2, z: f64| [r3(x.x), r3(x.y), r3(z)];
                 let base = [w[0].0, w[1].0, w[1].0 + e, w[0].0 + e];
                 let z = [w[0].1, w[1].1, w[1].1, w[0].1];
-                s.blocs.push(Bloc { matiere: Matiere::Mur, niveau: 0, bas: base.map(|x| coin(x, -DALLAGE - 0.3)), haut: [0, 1, 2, 3].map(|k| coin(base[k], z[k].max(0.0) + 0.10)) });
+                s.blocs.push(Bloc { matiere: Matiere::Mur, niveau: 0, bas: base.map(|x| coin(x, f - DALLAGE - 0.3)), haut: [0, 1, 2, 3].map(|k| coin(base[k], z[k].max(f) + 0.10)) });
             }
-            match (haut < 0.5, vide) {
+            match (haut < f + 0.5, vide) {
                 (true, None) => vide = Some(w[0].0),
                 (false, Some(de)) => {
                     if ouverte { garde(s, de, w[0].0) }
@@ -526,23 +559,23 @@ fn sur_la_pente(s: &mut Scene, o: &crate::ouvrage::OuvrageOut, t: &crate::pente:
         }
     }
     // Ce que porte le vide : poteaux et poutres du rez, cages d'escalier.
-    let milieu = |q: &[P2; 4]| (v(q[0]) + v(q[2])) * 0.5;
+    let sous = |q: &[P2]| o.decalage(milieu(q)) - o.dalle_ep;
     for (q, cle) in o.poteaux.iter().zip(&o.poteaux_cles) {
-        let z = sol(milieu(q));
-        if z < -o.dalle_ep {
-            s.prisme(q, Matiere::Poteau, r3(z - 0.2), r3(-o.dalle_ep), 0, cle);
+        let z = sol(v(milieu(q)));
+        if z < sous(q) {
+            s.prisme(q, Matiere::Poteau, r3(z - 0.2), r3(sous(q)), 0, cle);
         }
     }
     let r = o.plancher.retombee.max(0.05);
     for (q, cle) in o.poutres.iter().zip(&o.poutres_cles) {
-        if q.iter().all(|&p| sol(v(p)) < -o.dalle_ep - r) {
-            s.prisme(q, Matiere::Poutre, r3(-o.dalle_ep - r), r3(-o.dalle_ep), 0, cle);
+        if q.iter().all(|&p| sol(v(p)) < sous(q) - r) {
+            s.prisme(q, Matiere::Poutre, r3(sous(q) - r), r3(sous(q)), 0, cle);
         }
     }
     for n in &o.noyaux {
         let z = n.q.iter().map(|&p| sol(v(p))).fold(f64::MAX, f64::min);
-        if z < -o.dalle_ep {
-            s.prisme(&n.q, Matiere::Noyau, r3(z - 0.2), 0.0, 0, &n.cle);
+        if z < sous(&n.q) {
+            s.prisme(&n.q, Matiere::Noyau, r3(z - 0.2), r3(sous(&n.q) + o.dalle_ep), 0, &n.cle);
         }
     }
 }
@@ -573,8 +606,51 @@ fn surface(s: &mut Scene, o: &crate::ouvrage::OuvrageOut, e: &crate::ouvrage::En
     }
 }
 
+fn milieu(q: &[P2]) -> P2 {
+    [0, 1].map(|i| q.iter().map(|p| p[i]).sum::<f64>() / q.len() as f64)
+}
+
+/// En demi-niveaux, contour de la demi-rampe qui monte du demi-plateau bas au haut d'un même niveau.
+fn premiere_rampe(o: &crate::ouvrage::OuvrageOut) -> MultiPolygon<f64> {
+    reunion(o.rampes.iter().filter(|r| r.axe.len() > 1 && o.decalage(r.axe[0]) < o.decalage(r.axe[r.axe.len() - 1])).map(|r| r.contour.clone()))
+}
+
+/// Au milieu du plateau, sur la file que partagent les deux demi-plateaux.
+fn au_joint(o: &crate::ouvrage::OuvrageOut, p: P2) -> bool {
+    let q = o.moities[1].q.map(|p| v2(p[0], p[1]));
+    (q[1] - q[0]).norm().cross(v2(p[0], p[1]) - q[0]).abs() < 0.30
+}
+
+/// Rampe d'un ouvrage, qui part de `z` et s'élève de `monte`.
+fn rampe(s: &mut Scene, r: &crate::ouvrage::RampeOut, (z, monte): (f64, f64), k: u32) {
+    let pts: Vec<V2> = r.axe.iter().map(|q| v2(q[0], q[1])).collect();
+    let cumul: Vec<f64> = std::iter::once(0.0).chain(pts.windows(2).scan(0.0, |l, w| { *l += (w[1] - w[0]).len(); Some(*l) })).collect();
+    let total = cumul[cumul.len() - 1].max(1e-6);
+    let axe = pts
+        .iter()
+        .zip(&cumul)
+        .map(|(q, l)| { let t = l / total; [r3(q.x), r3(q.y), r3(z + monte * if r.montee { t } else { 1.0 - t })] })
+        .collect();
+    let aire = |ring: &[P2]| signed_area(&ring.iter().map(|q| v2(q[0], q[1])).collect::<Vec<_>>()).abs();
+    let largeur = ((aire(&r.contour) - aire(&r.trou)) / total).clamp(2.5, 8.0);
+    // À double sens dans une courbe, l'axe est celui de la voie intérieure : la chaussée déborde plus au-dehors.
+    let bords = |i: usize| {
+        // Aux bouts, le travers longe le bord du contour : on prend celui du point voisin.
+        let i = i.clamp(1, pts.len() - 2);
+        let (p, n) = (pts[i], (pts[i + 1] - pts[i - 1]).norm().left());
+        [n, -n].map(|n| {
+            let c = |j: usize| { let q = r.contour[j % r.contour.len()]; v2(q[0], q[1]) - p };
+            let coupe = |j: usize| { let (a, b) = (c(j), c(j + 1)); let (x, y) = (n.cross(a), n.cross(b)); (x * y <= 0.0 && x != y).then(|| (a + (b - a) * (x / (x - y))).dot(n)).filter(|d| *d > 0.0) };
+            r3((0..r.contour.len()).filter_map(coupe).fold(f64::MAX, f64::min).min(largeur))
+        })
+    };
+    let demi = if r.forme == "u" && pts.len() > 2 { (0..pts.len()).map(bords).collect() } else { Vec::new() };
+    s.rampes.push(Rampe { axe, largeur: r3(largeur), demi, niveau: k, cle: r.cle.clone() });
+}
+
 /// Parc en ouvrage : les niveaux empilés. Chaque niveau reprend le plateau courant, le rez et le
-/// dernier niveau avec leurs places en plus ; le dernier est à ciel ouvert. Demi-niveaux et plateaux inclinés sont montrés en niveaux plans.
+/// dernier niveau avec leurs places en plus ; le dernier est à ciel ouvert. En demi-niveaux, tout suit la hauteur de
+/// son demi-plateau. Les plateaux inclinés sont montrés en niveaux plans.
 fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
     let (h, ep, niv) = (o.hauteur_etage, o.dalle_ep, o.niveaux.max(1));
     let dalle = MultiPolygon::new(vec![poly(&o.dalle)]);
@@ -582,7 +658,16 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
     // Enterré : le plus bas niveau est au rang 0, la surface au rang `niv`.
     let enterre = o.enterre.as_ref();
     let sol = |k: u32| enterre.map_or(k as f64 * h, |e| k as f64 * h - e.profondeur_totale);
-    let cote = |k: u32| if k == 0 && enterre.is_none() { ENROBE } else { r3(sol(k)) };
+    // Plancher sous une pièce, à un niveau : celui de son demi-plateau.
+    let dz = |q: &[P2]| o.decalage(milieu(q));
+    let cote = |k: u32, q: &[P2]| if k == 0 && enterre.is_none() { r3(dz(q) + ENROBE) } else { r3(sol(k) + dz(q)) };
+    let demi = !o.moities.is_empty();
+    let moities: Vec<(MultiPolygon<f64>, f64)> = if demi { o.moities.iter().map(|m| (MultiPolygon::new(vec![poly(&m.q)]), m.z)).collect() } else { vec![(dalle.clone(), 0.0)] };
+    // Bord d'un demi-plateau le long du joint, hors des demi-rampes et de l'escalier de liaison.
+    let liaisons = reunion(o.noyaux.iter().filter(|n| n.liaison).map(|n| n.q.to_vec()));
+    let joint = |i: usize, large: f64| if demi { region::grow(&moities[1 - i].0, large).intersection(&moities[i].0).difference(&tremies).difference(&liaisons) } else { MultiPolygon::new(vec![]) };
+    // La demi-rampe du premier bout relie les deux moitiés d'un même niveau : elle existe aussi au rez et au dernier.
+    let premiere = premiere_rampe(o);
     let ferme = o.enveloppe.as_ref().is_some_and(|x| x.parement != "ouverte");
     let voiles = reunion(o.enveloppe.iter().flat_map(|x| x.voiles.iter().map(|q| q.to_vec())));
     for k in 0..niv {
@@ -600,79 +685,99 @@ fn ouvrage(s: &mut Scene, lay: &Layout, o: &crate::ouvrage::OuvrageOut) {
             for g in e.gaines.iter().chain(e.locaux.iter().filter(|_| k + 1 == niv)) {
                 s.prisme(&g.q, Matiere::Gaine, r3(z), r3(z + h - ep), k, "");
             }
-        } else if k == 0 {
-            s.prismes(&dalle, Matiere::Dalle, -0.20, ENROBE, 0);
         } else {
-            s.prismes(&dalle.difference(&tremies), Matiere::Dalle, r3(z - ep), r3(z), k);
-            // Une façade pleine ou à ventelles tient lieu de garde-corps, sauf au dernier niveau.
-            let dernier = k + 1 == niv;
-            if dernier || !ferme {
-                let entree = reunion(o.arrivee.iter().filter(|a| a.niveau == k).map(|a| a.seuil.to_vec()));
-                let rive = dalle.difference(&region::erode(&dalle, 0.15)).difference(&entree);
-                let rive = if dernier { rive } else { rive.difference(&voiles) };
-                s.prismes(&rive, Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);
+            for (i, (part, d)) in moities.iter().enumerate() {
+                let z = z + d;
+                if k == 0 {
+                    let part = if i == 1 { part.difference(&premiere) } else { part.clone() };
+                    // Porté par des poteaux au-dessus du vide, le rez a l'épaisseur des autres planchers.
+                    s.prismes(&part, Matiere::Dalle, r3(z - if o.arrivee.is_some() { ep } else { DALLE_REZ }), r3(z + ENROBE), 0);
+                    // Demi-plateau haut : mur sous sa rive, et contre l'autre.
+                    if i == 1 && o.arrivee.is_none() {
+                        s.prismes(&part.difference(&region::erode(&moities[1].0, 0.20)), Matiere::Mur, r3(moities[0].1), r3(z - DALLE_REZ), 0);
+                    }
+                } else {
+                    s.prismes(&part.difference(&tremies), Matiere::Dalle, r3(z - ep), r3(z), k);
+                }
+                // Une façade pleine ou à ventelles tient lieu de garde-corps, sauf au dernier niveau. Au rez, seul un
+                // demi-plateau au-dessus du sol en a besoin.
+                let dernier = k + 1 == niv;
+                if (dernier || !ferme) && (k > 0 || (z > 0.5 && o.arrivee.is_none())) {
+                    let entree = reunion(o.arrivee.iter().filter(|a| a.niveau == k).map(|a| a.seuil.to_vec()));
+                    let rive = dalle.difference(&region::erode(&dalle, 0.15)).difference(&entree).intersection(part);
+                    let rive = if dernier { rive } else { rive.difference(&voiles) };
+                    s.prismes(&rive, Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);
+                }
+                if k > 0 || i == 1 {
+                    s.prismes(&joint(i, 0.10), Matiere::GardeCorps, r3(z), r3(z + GARDE_CORPS), k);
+                }
             }
         }
         // Sans les places qu'un niveau n'a pas : contrôle d'accès au rez, rampe et locaux à R-1.
-        s.places.extend(lay.stalls.iter().enumerate().filter(|(i, _)| !etage.is_some_and(|x| x.retirees.contains(i))).map(|(_, st)| Place { q: st.q, z: [cote(k); 4], k: st.k, borne: st.e, niveau: k }));
+        s.places.extend(lay.stalls.iter().enumerate().filter(|(i, _)| !etage.is_some_and(|x| x.retirees.contains(i))).map(|(_, st)| Place { q: st.q, z: [cote(k, &st.q); 4], k: st.k, borne: st.e, niveau: k }));
         // Circulation des piétons, peinte au sol.
         if let Some(x) = &o.pietons {
             for q in &x.bandes {
-                s.prisme(q, Matiere::Pieton, cote(k), r3(cote(k) + 0.004), k, "");
+                s.prisme(q, Matiere::Pieton, cote(k, q), r3(cote(k, q) + 0.004), k, "");
             }
             for q in x.passages.iter().flat_map(crate::ouvrage::pietons::rayures) {
-                s.prisme(&q.map(|p| [r3(p[0]), r3(p[1])]), Matiere::Marque, cote(k), r3(cote(k) + 0.006), k, "");
+                s.prisme(&q.map(|p| [r3(p[0]), r3(p[1])]), Matiere::Marque, cote(k, &q), r3(cote(k, &q) + 0.006), k, "");
             }
         }
         // Places propres au niveau.
         {
             let seules = etage.map_or(&[][..], |x| &x.seules);
-            s.places.extend(seules.iter().map(|&q| Place { q, z: [cote(k); 4], k: 0, borne: false, niveau: k }));
+            s.places.extend(seules.iter().map(|&q| Place { q, z: [cote(k, &q); 4], k: 0, borne: false, niveau: k }));
         }
         // Escaliers et ascenseurs : un tronçon par niveau, un édicule au-dessus du dernier.
         if niv > 1 || enterre.is_some() {
             for n in &o.noyaux {
-                let z1 = if k + 1 < niv { z + h } else { enterre.map_or(z + EDICULE, |e| -e.terre) };
+                // L'escalier de liaison va d'un demi-plateau à l'autre : il monte jusqu'au plus haut.
+                let (z, monte) = if n.liaison { (z + moities[0].1, h / 2.0) } else { (z + dz(&n.q), 0.0) };
+                let z1 = if k + 1 < niv { z + h } else { enterre.map_or(z + monte + EDICULE, |e| -e.terre) };
                 s.prisme(&n.q, Matiere::Noyau, r3(z), r3(z1), k, &n.cle);
             }
         }
+        // Demi-rampes : du plancher d'où elles partent, d'un demi-étage. La première relie les moitiés du dernier niveau.
+        for r in o.rampes.iter().filter(|r| demi && r.axe.len() > 1) {
+            let (de, a) = (dz(&r.axe[..1]), dz(&r.axe[r.axe.len() - 1..]));
+            if k + 1 < niv || de < a {
+                rampe(s, r, (z + de, h / 2.0), k);
+            }
+        }
         if k + 1 == niv && enterre.is_none() {
+            // Au dernier niveau, la file du joint porte encore le demi-plateau haut.
+            for (q, cle) in o.poteaux.iter().zip(&o.poteaux_cles).filter(|x| demi && au_joint(o, milieu(x.0))) {
+                s.prisme(q, Matiere::Poteau, r3(z + moities[0].1), r3(z + moities[1].1 - ep), k, cle);
+            }
             break;
         }
         // Structure qui porte la dalle du dessus.
         let (ep, retombee) = enterre.filter(|_| k + 1 == niv).map_or((ep, o.plancher.retombee), |e| (e.couverture, e.couverture_retombee));
-        let sous = r3(z + h - ep);
+        let sous = |q: &[P2]| r3(z + dz(q) + h - ep);
         for (q, cle) in o.poteaux.iter().zip(&o.poteaux_cles) {
-            s.prisme(q, Matiere::Poteau, cote(k), sous, k, cle);
+            s.prisme(q, Matiere::Poteau, cote(k, q), sous(q), k, cle);
         }
         for (q, cle) in o.poutres.iter().zip(&o.poutres_cles) {
-            s.prisme(q, Matiere::Poutre, r3(sous - retombee.max(0.05)), sous, k, cle);
+            s.prisme(q, Matiere::Poutre, r3(sous(q) - retombee.max(0.05)), sous(q), k, cle);
+            // Le long du joint, chaque demi-plateau a sa poutre.
+            if demi && au_joint(o, milieu(q)) {
+                let haut = r3(sous(q) + h / 2.0);
+                s.prisme(q, Matiere::Poutre, r3(haut - retombee.max(0.05)), haut, k, cle);
+            }
         }
         if let Some(x) = &o.enveloppe {
             for (q, cle) in x.voiles.iter().zip(&x.voiles_cles) {
-                s.prisme(q, Matiere::Voile, cote(k), sous, k, cle);
+                s.prisme(q, Matiere::Voile, cote(k, q), sous(q), k, cle);
             }
             for q in if k == o.arrivee.as_ref().map_or(0, |a| a.niveau) { &x.parois_entree } else { &x.parois } {
-                paroi(s, x, q, (cote(k), sous), k);
+                paroi(s, x, q, (cote(k, q), sous(q)), k);
             }
         }
         // Rampes vers le niveau du dessus ; de R-1 au sol quand la rampe d'accès est dans le parc.
         let monte = if k + 1 < niv { h } else { enterre.map_or(0.0, |e| e.profondeur) };
-        for r in o.rampes.iter().filter(|_| k + 1 < niv || enterre.is_some_and(|e| !e.acces.dehors)) {
-            if r.axe.len() < 2 {
-                continue;
-            }
-            let pts: Vec<V2> = r.axe.iter().map(|q| v2(q[0], q[1])).collect();
-            let cumul: Vec<f64> = std::iter::once(0.0).chain(pts.windows(2).scan(0.0, |l, w| { *l += (w[1] - w[0]).len(); Some(*l) })).collect();
-            let total = cumul[cumul.len() - 1].max(1e-6);
-            let axe = pts
-                .iter()
-                .zip(&cumul)
-                .map(|(q, l)| { let t = l / total; [r3(q.x), r3(q.y), r3(z + monte * if r.montee { t } else { 1.0 - t })] })
-                .collect();
-            let aire = |ring: &[P2]| signed_area(&ring.iter().map(|q| v2(q[0], q[1])).collect::<Vec<_>>()).abs();
-            let largeur = ((aire(&r.contour) - aire(&r.trou)) / total).clamp(2.5, 8.0);
-            s.rampes.push(Rampe { axe, largeur: r3(largeur), demi: Vec::new(), niveau: k, cle: r.cle.clone() });
+        for r in o.rampes.iter().filter(|r| !demi && r.axe.len() > 1 && (k + 1 < niv || enterre.is_some_and(|e| !e.acces.dehors))) {
+            rampe(s, r, (z, monte), k);
         }
     }
     if let Some(e) = enterre {

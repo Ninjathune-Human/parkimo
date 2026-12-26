@@ -310,11 +310,11 @@ function draw() {
 function rampesVues(o) { const e = o.enterre; return e && !e.acces.dehors && ["dernier", "surface"].includes(nivActif()) ? o.rampes.map((r) => ({ ...r, pente: e.acces.pente })) : o.rampes; }
 // Arrivée par un étage : la passerelle au niveau qu'elle dessert, et le mur contre la terre qui dépasse le niveau montré.
 function drawArrivee(o) {
-  const a = o.arrivee, sol = a.cote + (etage().de || 0) * o.hauteur_etage;
+  const a = o.arrivee, h = (etage().de || 0) * o.hauteur_etage;
   if (auNiveauEntree() && VIS.pvoirie) { fillPoly(a.seuil, C.asphalt); drawRampes([{ contour: a.contour, axe: a.axe, forme: "droite", nom: "Passerelle", pente: a.pente }]); }
   if (!VIS.structure) return;
   ctx.save(); ctx.beginPath(); let trait = false;
-  for (let i = 0; i <= a.pied.length; i++) { const p = a.pied[i % a.pied.length], terre = p[2] > sol + 0.05; if (terre) { if (trait) ctx.lineTo(...toS(p)); else ctx.moveTo(...toS(p)); } trait = terre; }
+  for (let i = 0; i <= a.pied.length; i++) { const p = a.pied[i % a.pied.length], terre = p[2] > p[3] + h + 0.05; if (terre) { if (trait) ctx.lineTo(...toS(p)); else ctx.moveTo(...toS(p)); } trait = terre; }
   ctx.lineCap = "butt"; ctx.strokeStyle = C.building; ctx.lineWidth = Math.max(2.5, 0.3 * view.s); ctx.stroke(); ctx.restore();
 }
 // Rampe d'accès dehors : murs, voie, palier, axe dans le sens de la descente.
@@ -549,7 +549,7 @@ function dropCore(c) {
 // (trait mixte, repère au bout), poteaux.
 function drawStructure(o) {
   const font = getComputedStyle(document.body).fontFamily;
-  ctx.beginPath(); pathPoly(o.dalle); ctx.strokeStyle = C.building; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.beginPath(); pathPoly(o.dalle); for (const m of o.moities || []) pathPoly(m.q); ctx.strokeStyle = C.building; ctx.lineWidth = 1.5; ctx.stroke();
   if (o.poutres.length) {
     ctx.save(); ctx.beginPath(); for (const q of o.poutres) pathPoly(q);
     ctx.globalAlpha = 0.12; ctx.fillStyle = C.building; ctx.fill(); ctx.globalAlpha = 1;

@@ -137,6 +137,13 @@ fn passage(plan: &Plan, cotes: &[Cote], acces: V2, large: f64) -> (usize, (f64, 
     (i, (t - large / 2.0, t + large / 2.0))
 }
 
+/// Position en travers des allées de l'entrée par le rez.
+pub fn entree(plan: &Plan, acces: V2, large: f64) -> f64 {
+    let cotes = quatre(plan);
+    let (i, (a, b)) = passage(plan, &cotes, acces, large);
+    cotes[i].boite((a, b), (0.0, 0.0)).iter().map(|p| p.y).sum::<f64>() / 4.0
+}
+
 pub struct Reglages {
     pub parement: Parement,
     pub voiles: Voiles,
@@ -225,6 +232,10 @@ pub fn construire(plan: &Plan, r: &Reglages, acces: &[V2], controle: &[[V2; 4]],
     for c in &cotes {
         let mut trous = par_cote[c.i].clone();
         trous.extend(&tours[c.i]);
+        // Un pignon de demi-niveaux change de hauteur en son milieu.
+        if c.i >= 2 && plan.demi_niveaux() {
+            trous.push((large / 2.0, large / 2.0));
+        }
         let parois = reste(c.t, &trous);
         let (l, plein) = (c.t.1 - c.t.0, par_cote[c.i].iter().map(|t| t.1 - t.0).sum::<f64>());
         let tenu = parois.iter().map(|t| t.1 - t.0).sum::<f64>();

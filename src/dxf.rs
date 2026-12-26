@@ -658,7 +658,9 @@ pub fn export(inp: &ExportIn) -> ExportOut {
     // Plate-forme : sa cote, sur un repère de nivellement, et sa pente, vers le bas.
     if let Some(p) = &lay.plateforme {
         let unique = [(p.repere, p.cote)];
-        let niveaux: Vec<(P2, f64)> = p.niveaux.iter().map(|n| (n.repere, n.cote)).collect();
+        let centre = |q: &[P2; 4]| [0, 1].map(|i| q.iter().map(|p| p[i]).sum::<f64>() / 4.0);
+        let moities = lay.ouvrage.iter().flat_map(|o| &o.moities).map(|m| (centre(&m.q), p.cote + m.z));
+        let niveaux: Vec<(P2, f64)> = p.niveaux.iter().map(|n| (n.repere, n.cote)).chain(moities).collect();
         for (repere, cote) in if niveaux.is_empty() { &unique[..] } else { &niveaux[..] } {
             let (x, y) = w.map(&[*repere])[0];
             for (a, b) in [((x - 0.6, y), (x + 0.6, y)), ((x, y - 0.6), (x, y + 0.6))] {
@@ -752,6 +754,14 @@ pub fn export(inp: &ExportIn) -> ExportOut {
     // Parc en ouvrage : dalle, poteaux, files de la trame et leurs repères (cercle et nom).
     if let Some(o) = &lay.ouvrage {
         w.ring("STR_DALLE", &o.dalle);
+        // Demi-niveaux : chaque demi-plateau et, sans altitude, sa hauteur au rez.
+        for m in &o.moities {
+            w.ring("STR_DALLE", &m.q);
+            if lay.plateforme.is_none() {
+                let (x, y) = w.map(&[[0, 1].map(|i| (m.q[0][i] + m.q[2][i]) / 2.0)])[0];
+                w.text("STR_DALLE", x, y, 0.8, &format!("{}{:.2}", if m.z > 0.0 { "+" } else { "" }, m.z).replace('.', ","), true);
+            }
+        }
         for q in &o.poutres {
             w.ring("STR_POUTRES", q);
         }
@@ -823,9 +833,9 @@ pub fn export(inp: &ExportIn) -> ExportOut {
             }
             for m in a.murs() {
                 w.lwpoly("STR_MUR", &w.map(&m.iter().map(|q| [q[0], q[1]]).collect::<Vec<P2>>()), false);
-                let haut = m.iter().copied().max_by(|a, b| a[2].total_cmp(&b[2])).unwrap();
+                let haut = m.iter().copied().max_by(|a, b| (a[2] - a[3]).total_cmp(&(b[2] - b[3]))).unwrap();
                 let (x, y) = w.map(&[[haut[0], haut[1]]])[0];
-                w.text("STR_MUR", x, y + 0.4, 0.6, &format!("h = {:.2}", haut[2] - a.cote).replace('.', ","), true);
+                w.text("STR_MUR", x, y + 0.4, 0.6, &format!("h = {:.2}", haut[2] - haut[3]).replace('.', ","), true);
             }
         }
         // Parc enterré : nu intérieur de la paroi, recoupements, désenfumage, rampe d'accès et voie de surface.

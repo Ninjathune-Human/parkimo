@@ -60,15 +60,17 @@ pub struct ArriveeOut {
     /// Point de la limite par où l'on entre, et son éloignement de l'entrée du projet, le long de la voie (m).
     pub entree: P2,
     pub glisse: f64,
-    /// Sol fini du rez.
+    /// Sol fini du rez, celui du demi-plateau bas en demi-niveaux ; plancher par lequel on entre.
     pub cote: f64,
+    pub plancher: f64,
     /// Terre à creuser sous la dalle et sur le passage de la passerelle (m³).
     pub deblai: f64,
     /// Terre retenue en amont, et vide sous le rez en aval, au plus haut (m).
     pub amont: f64,
     pub aval: f64,
-    /// Terrain naturel au pied des façades, tous les mètres au plus, dans l'ordre de la dalle.
-    pub pied: Vec<[f64; 3]>,
+    /// Terrain naturel au pied des façades, tous les mètres au plus, dans l'ordre de la dalle, et plancher du rez
+    /// au même endroit.
+    pub pied: Vec<[f64; 4]>,
     /// Entrée dans le repère du plateau : façade et étendue le long d'elle ; places que le passage supprime.
     #[serde(skip)]
     pub baie: (usize, (f64, f64)),
@@ -109,6 +111,12 @@ struct Pose {
     cote: f64,
     deblai: f64,
     cout: f64,
+}
+
+/// Hauteur du plancher au-dessus de celui du demi-plateau bas, `v` en travers des allées ; `dz` : un demi-étage, ou
+/// 0 sans demi-niveaux. Le milieu compte pour le bas.
+fn releve(e: &Emprise, v: f64, dz: f64) -> f64 {
+    if v > e.largeur / 2.0 + 1e-6 { dz } else { 0.0 }
 }
 
 fn coins(e: &Emprise) -> [V2; 4] {
@@ -175,16 +183,26 @@ impl Lieu {
         Lieu { entrees, ..self }
     }
 
-    /// Terrain sous la dalle, au centre de mailles de `pas` mètres au plus, et l'aire d'une maille.
-    fn sous(&self, e: &Emprise, pas: f64) -> (Vec<f64>, f64) {
+    /// Repère du plateau. En demi-niveaux, le demi-plateau haut va à l'amont ; `inverse` les échange.
+    pub fn orienter(&self, e: Emprise, demi: bool, inverse: bool) -> Emprise {
+        if !demi {
+            return repere_usuel(e, inverse);
+        }
+        let z = |k: f64| self.terrain.z(e.monde(v2(e.longueur / 2.0, k * e.largeur)));
+        if (z(0.75) >= z(0.25)) != inverse { e } else { Emprise { o: e.monde(v2(e.longueur, e.largeur)), u: -e.u, v: -e.v, ..e } }
+    }
+
+    /// Terrain sous la dalle, ramené au demi-plateau bas, au centre de mailles de `pas` mètres au plus, et l'aire
+    /// d'une maille.
+    fn sous(&self, e: &Emprise, dz: f64, pas: f64) -> (Vec<f64>, f64) {
         let (nx, ny) = ((e.longueur / pas).ceil(), (e.largeur / pas).ceil());
         let (a, b) = (e.longueur / nx, e.largeur / ny);
-        let z = (0..ny as usize).flat_map(|j| (0..nx as usize).map(move |i| v2((i as f64 + 0.5) * a, (j as f64 + 0.5) * b))).map(|p| self.terrain.z(e.monde(p))).collect();
+        let z = (0..ny as usize).flat_map(|j| (0..nx as usize).map(move |i| v2((i as f64 + 0.5) * a, (j as f64 + 0.5) * b))).map(|p| self.terrain.z(e.monde(p)) - releve(e, p.y, dz)).collect();
         (z, a * b)
     }
 
-    /// Terrain au pied des façades.
-    fn pied(&self, e: &Emprise, pas: f64) -> Vec<[f64; 3]> {
+    /// Terrain au pied des façades, ramené au demi-plateau bas.
+    fn pied(&self, e: &Emprise, dz: f64, pas: f64) -> Vec<[f64; 3]> {
         let c = coins(e);
         (0..4)
             .flat_map(|i| {
@@ -192,24 +210,25 @@ impl Lieu {
                 let n = (d.len() / pas).ceil().max(1.0) as usize;
                 (0..n).map(move |k| a + d * (k as f64 / n as f64))
             })
-            .map(|p| [p.x, p.y, self.terrain.z(p)])
+            .map(|p| [p.x, p.y, self.terrain.z(p) - releve(e, (p - e.o).dot(e.v), dz)])
             .collect()
     }
 
     /// Niveau d'entrée et cote du rez les moins coûteux : terre, murs, poteaux et hauteur du parc. La
-    /// passerelle, longue de `l` mètres, rattrape ce que sa pente permet.
-    fn poser(&self, (z, aire): &(Vec<f64>, f64), pied: &[[f64; 3]], tour: f64, voie: f64, l: f64) -> Pose {
+    /// passerelle, longue de `l` mètres, rattrape ce que sa pente permet. `dz` : hauteur du demi-plateau haut, puis
+    /// de celui par lequel on entre.
+    fn poser(&self, (z, aire): &(Vec<f64>, f64), pied: &[[f64; 3]], tour: f64, voie: f64, l: f64, dz: [f64; 2]) -> Pose {
         let bas = pied.iter().map(|q| q[2]).fold(f64::MAX, f64::min);
         let essai = |niveau: u32, cote: f64| {
             let cote = (cote * 100.0).round() / 100.0;
             let deblai = aire * z.iter().map(|z| (z - cote).max(0.0)).sum::<f64>();
             let mur = tour * pied.iter().map(|q| (q[2] - cote).max(0.0)).sum::<f64>() / pied.len() as f64;
             let vide = aire * z.iter().map(|z| (cote - z).max(0.0)).sum::<f64>();
-            let toit = cote + (self.niveaux - 1) as f64 * self.etage;
+            let toit = cote + (self.niveaux - 1) as f64 * self.etage + dz[0];
             let hauteur = toit - bas.min(cote) + (toit - voie).max(0.0);
             Pose { niveau, cote, deblai, cout: deblai + poids::MUR * mur + poids::VIDE * vide + poids::HAUTEUR * hauteur }
         };
-        let plein = |k: u32| voie - k as f64 * self.etage;
+        let plein = |k: u32| voie - k as f64 * self.etage - dz[1];
         if self.calage == Calage::Imposee {
             let k = self.admis.clone().min_by(|&a, &b| (plein(a) - self.cote).abs().total_cmp(&(plein(b) - self.cote).abs())).unwrap();
             return essai(k, self.cote);
@@ -238,7 +257,7 @@ impl Lieu {
                 for (larg, l, en_x) in [(hy, wx, true), (wx, hy, false)].into_iter().take(if impose { 1 } else { 2 }) {
                     // Le plus grand plateau du rectangle, puis plus étroit d'un module ou plus court d'une ou deux travées.
                     for (dl, dt) in [(0.0, 0.0), (0.0, 1.0), (0.0, 2.0), (1.0, 0.0), (1.0, 1.0)] {
-                        let Some((ok, n, t, lg)) = plateau::evalue(g, larg - dl * g.module(), l - dt * g.travee as f64 * g.w, &mut memo) else { continue };
+                        let Some((ok, n, t, lg, demi)) = plateau::evalue(g, larg - dl * g.module(), l - dt * g.travee as f64 * g.w, &mut memo) else { continue };
                         let gain = poids::PLACE * (n * self.niveaux as usize) as f64;
                         if !ok || gain < 0.8 * meilleur {
                             continue;
@@ -251,9 +270,11 @@ impl Lieu {
                             if !vus.insert(((deg * 10.0).round() as i64, en_x, taille, (c.x / cran).round() as i64, (c.y / cran).round() as i64)) {
                                 continue;
                             }
-                            let e = plateau::emprise_tournee(c, deg, en_x, t.largeur, lg.longueur);
+                            // On suppose l'arrivée par le demi-plateau haut, tourné vers la voie.
+                            let e = self.orienter(plateau::emprise_tournee(c, deg, en_x, t.largeur, lg.longueur), demi, o.inverse);
+                            let dz = if demi { self.etage / 2.0 } else { 0.0 };
                             let (d, x) = self.entrees.iter().map(|x| (e.distance(x.p), x)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
-                            let v = valeur(n * self.niveaux as usize, &self.poser(&self.sous(&e, 7.0), &self.pied(&e, 12.0), tour(&e), x.voie, d), d);
+                            let v = valeur(n * self.niveaux as usize, &self.poser(&self.sous(&e, dz, 7.0), &self.pied(&e, dz, 12.0), tour(&e), x.voie, d, [dz; 2]), d);
                             meilleur = meilleur.max(v);
                             essais.push((v, e));
                         }
@@ -278,10 +299,8 @@ impl Lieu {
             if mieux.is_some_and(|m| borne < m.0) {
                 break;
             }
-            let r = repere_usuel(e, o.inverse);
-            let Some(plan) = plateau::construire(g, r.largeur, r.longueur) else { continue };
-            let Some(a) = self.arrivee(&r, &plan, g) else { continue };
-            let p = self.poser(&self.sous(&r, 1.0), &a.pied, tour(&r), a.voie, a.longueur);
+            let Some(plan) = plateau::construire(g, e.largeur, e.longueur) else { continue };
+            let Some((a, p)) = self.etudier(&e, &plan, g) else { continue };
             let v = valeur(plan.places.len() * self.niveaux as usize - a.retirees.len(), &p, a.longueur);
             if mieux.is_none_or(|m| v > m.0) {
                 mieux = Some((v, e));
@@ -293,6 +312,10 @@ impl Lieu {
     /// Passerelle entre la voie et une façade, au bout d'une allée ou à travers une rangée de places : la
     /// plus courte, une place perdue comptant pour la longueur qu'elle vaut. `None` si aucune ne passe.
     pub fn arrivee(&self, e: &Emprise, plan: &Plan, g: &Gabarit) -> Option<ArriveeOut> {
+        self.etudier(e, plan, g).map(|x| x.0)
+    }
+
+    fn etudier(&self, e: &Emprise, plan: &Plan, g: &Gabarit) -> Option<(ArriveeOut, Pose)> {
         let mut obstacles = self.obstacles.clone();
         obstacles.push(coins(e).to_vec());
         let dir = |d: V2| e.u * d.x + e.v * d.y;
@@ -335,9 +358,12 @@ impl Lieu {
         axe.reverse();
         axe.dedup_by(|a, b| (*a - *b).len() < 1e-6);
         let l = axe.windows(2).map(|w| (w[1] - w[0]).len()).sum::<f64>().max(0.01);
-        let pied = self.pied(e, 1.0);
-        let p = self.poser(&self.sous(e, 1.0), &pied, 2.0 * (e.largeur + e.longueur), en.voie, l);
-        let h = p.cote + p.niveau as f64 * self.etage - en.voie;
+        let dz = if plan.demi_niveaux() { self.etage / 2.0 } else { 0.0 };
+        let monte = releve(e, x.pied.y, dz);
+        let pied = self.pied(e, dz, 1.0);
+        let p = self.poser(&self.sous(e, dz, 1.0), &pied, 2.0 * (e.largeur + e.longueur), en.voie, l, [dz, monte]);
+        let plancher = p.cote + p.niveau as f64 * self.etage + monte;
+        let h = plancher - en.voie;
         let profil = Profil::new(l, h.abs(), h < 0.0);
         let mut s = 0.0;
         let axe: Vec<[f64; 3]> = (0..axe.len())
@@ -357,7 +383,7 @@ impl Lieu {
         for (i, l) in [(0, e.longueur), (3, e.largeur), (1, e.longueur), (2, e.largeur)] {
             terre[i] = reste.by_ref().take(l.ceil().max(1.0) as usize).collect();
         }
-        Some(ArriveeOut {
+        let sortie = ArriveeOut {
             niveau: p.niveau,
             largeur: LARGEUR,
             contour: ruban(&axe, LARGEUR / 2.0),
@@ -371,15 +397,23 @@ impl Lieu {
             entree: p2(en.p),
             glisse: en.glisse,
             cote: p.cote,
+            plancher: r3(plancher),
             deblai: (p.deblai + tranchee).round(),
             amont: r3(extreme(1.0)),
             aval: r3(extreme(-1.0)),
-            pied: pied.iter().map(|q| q.map(r3)).collect(),
+            pied: pied
+                .iter()
+                .map(|q| {
+                    let s = releve(e, (v2(q[0], q[1]) - e.o).dot(e.v), dz);
+                    [q[0], q[1], q[2] + s, p.cote + s].map(r3)
+                })
+                .collect(),
             axe: axe.iter().map(|q| q.map(r3)).collect(),
             baie: (cote, etendue),
             retirees: x.retirees,
             terre,
-        })
+        };
+        Some((sortie, p))
     }
 }
 
@@ -402,11 +436,11 @@ impl ArriveeOut {
     }
 
     /// Suites de points du pied des façades où la terre dépasse le rez.
-    pub fn murs(&self) -> Vec<Vec<[f64; 3]>> {
+    pub fn murs(&self) -> Vec<Vec<[f64; 4]>> {
         let n = self.pied.len();
-        let retenu = |i: usize| self.pied[i % n][2] > self.cote + 0.05;
+        let retenu = |i: usize| self.pied[i % n][2] > self.pied[i % n][3] + 0.05;
         let Some(d) = (0..n).find(|&i| !retenu(i)) else { return vec![self.pied.iter().chain(self.pied.first()).copied().collect()] };
-        let mut l: Vec<Vec<[f64; 3]>> = vec![Vec::new()];
+        let mut l: Vec<Vec<[f64; 4]>> = vec![Vec::new()];
         for i in d..=d + n {
             if retenu(i) {
                 l.last_mut().unwrap().push(self.pied[i % n]);

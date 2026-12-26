@@ -37,8 +37,9 @@ function nivStalls() {
   nivCache = { layout, a, v };
   return v;
 }
-// Épures de giration du niveau affiché : aux bas des rampes qui en partent, aux hauts de celles qui y arrivent.
-function nivGirations() { const x = etage(); return layout.ouvrage.girations.filter((g) => (g.bas ? x.bas : x.haut)); }
+// Épures de giration du niveau affiché : aux bas des rampes qui en partent, aux hauts de celles qui y arrivent. La première
+// demi-rampe relie les deux moitiés d'un même niveau : elle sert aussi au dernier.
+function nivGirations() { const x = etage(), o = layout.ouvrage; return o.girations.filter((g) => (g.bas ? x.bas || (o.demi_niveaux && g.cle.startsWith("GI/1/")) : x.haut)); }
 // Rez payant : voies fléchées, îlots, barrières, bornes et local d'accueil.
 function drawControle(c) {
   const mid = (a, b) => toS([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
