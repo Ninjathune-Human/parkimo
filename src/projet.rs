@@ -435,6 +435,7 @@ impl Projet {
                 "etage": self.reglage("pente_etage"),
                 "poteau": self.reglage("pente_poteau"),
                 "parti": p.get("pente_parti").and_then(Value::as_str).filter(|x| *x != "auto"),
+                "file": site.get("file").filter(|f| f.is_object()),
             })
         } else {
             Value::Null

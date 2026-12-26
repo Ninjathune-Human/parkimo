@@ -428,3 +428,31 @@ fn l_etage_et_les_poteaux_suivent_les_reglages() {
     assert!((pente(&haut).etage - 3.6).abs() < 1e-6);
     assert_eq!(pente(&bas).etage, pente(&base).etage, "jamais sous 2,20 m libres");
 }
+
+/// La position donnée par le concepteur est tenue : le parc s'y pose, y reste au calcul suivant, et
+/// un bout tiré ne fait pas bouger l'autre.
+#[test]
+fn la_position_donnee_est_tenue() {
+    let r = |f: Value| json!({ "parti": "un", "file": f });
+    let bouts = |l: &Layout| pente(l).file;
+    let voulu = [[-20.0, -4.0], [10.0, -4.0]];
+    let l = etude(site(0.45, r(json!({ "p": voulu })), false));
+    let a = bouts(&l);
+    for k in 0..2 {
+        assert!((a[k][0] - voulu[k][0]).abs() < 2.6, "{a:?}");
+    }
+    assert!((longueur(a[0], a[1]) - pente(&l).longueur).abs() < 0.02);
+    // Repris tel quel, il ne bouge plus.
+    let b = bouts(&etude(site(0.45, r(json!({ "p": a })), false)));
+    for k in 0..2 {
+        assert!(longueur(a[k], b[k]) < 0.02, "{a:?} {b:?}");
+    }
+    // Le bout droit tiré : le gauche reste, les places suivent.
+    let long = etude(site(0.45, r(json!({ "p": [a[0], [a[1][0] + 10.0, a[1][1]]], "fixe": 0 })), false));
+    let c = bouts(&long);
+    assert!(longueur(a[0], c[0]) < 0.3, "{a:?} {c:?}");
+    assert!(c[1][0] > a[1][0] + 7.0 && long.stalls.len() > l.stalls.len());
+    // Glissé au-delà de la limite, il s'y arrête sans raccourcir.
+    let loin = bouts(&etude(site(0.45, r(json!({ "p": [[a[0][0] + 40.0, a[0][1]], [a[1][0] + 40.0, a[1][1]]] })), false)));
+    assert!((longueur(loin[0], loin[1]) - longueur(a[0], a[1])).abs() < 0.05 && loin[1][0] < 34.0, "{loin:?}");
+}

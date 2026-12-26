@@ -33,9 +33,9 @@ const PARTIES = [
   { id: "batiments", nom: "Bâtiments", pour: "surface silo", calques: ["pbati"], si: () => site.buildings.length, res: () => String(site.buildings.length), mats: ["batiment", "acrotere"], geo: () => site.buildings.map(rectPoly) },
   { id: "escalier", nom: "Escalier", pour: "pente", calques: ["noyaux"], si: () => pte() && pte().escalier, muet: true, res: () => "Au pignon", mats: ["noyau"], geo: () => [pte().escalier] },
   { id: "vehicules", nom: "Véhicules", pour: "surface silo pente", calques: ["vehicules"], res: () => `${tauxVehicules()} %`, mats: ["carrosserie", "vitrage"] },
-  { id: "terrain", nom: "Terrain", pour: "surface silo pente", calques: ["courbes"], si: () => params.pente || (baseShown() && basemap.contours), res: () => (pte() ? `${fmtInt(pte().deblai + pte().remblai)} m³ de terre` : $("#s-pente").textContent.split("%")[0] + "%") },
+  { id: "terrain", nom: "Terrain", pour: "surface silo pente", calques: ["courbes"], si: () => (params.pente && site.parcel.length > 2) || (baseShown() && basemap.contours), res: () => (site.parcel.length < 3 ? "Courbes de niveau" : pte() ? `${fmtInt(pte().deblai + pte().remblai)} m³ de terre` : $("#s-pente").textContent.split("%")[0] + "%") },
   { id: "limites", nom: "Limites", pour: "surface silo pente", calques: ["servitudes", "recul"], res: () => $("#s-parcel").textContent, geo: () => cotes(outline()) },
-  { id: "fond", nom: "Fond de carte", pour: "surface silo pente", calques: ["photo", "ovoirie", "bati", "vegetation", "parcelles", "numeros", "feuilles", "communes"], si: baseShown, res: () => "IGN" },
+  { id: "fond", nom: "Fond de carte", pour: "surface silo pente", calques: ["photo", "ovoirie", "bati", "parcelles", "numeros", "feuilles", "communes"], si: baseShown, res: () => "IGN" },
 ];
 const carre = ([x, y], r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
 const cotes = (P) => P.map((a, i) => bande([a, P[(i + 1) % P.length]], 0.8));
@@ -43,7 +43,8 @@ function bande(pts, w) { // axe épaissi de part et d'autre
   const n = pts.map((_, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l * w / 2, (b[0] - a[0]) / l * w / 2]; });
   return [...pts.map((p, i) => [p[0] + n[i][0], p[1] + n[i][1]]), ...pts.map((p, i) => [p[0] - n[i][0], p[1] - n[i][1]]).reverse()];
 }
-const parties = () => PARTIES.filter((p) => p.pour.includes(typeEtude()) && (!p.si || p.si()));
+// Sans terrain choisi, seules les couches du fond et le relief ont quelque chose à montrer.
+const parties = () => PARTIES.filter((p) => p.pour.includes(typeEtude()) && (!p.si || p.si()) && (site.parcel.length > 2 || ["fond", "terrain"].includes(p.id)));
 let PARTIE = null; // partie ouverte
 const partie = () => (PARTIE ? parties().find((p) => p.id === PARTIE) : null);
 const contours = (p) => { try { return lay() && p.geo ? p.geo().filter((q) => q && q.length > 2) : []; } catch (e) { return []; } }; // calcul en cours : rien à montrer
@@ -88,14 +89,15 @@ function garnir() {
   if (PARTIE === "comparatif") comparer();
   if (neuf) { $("#rg-corps").scrollTop = 0; syncDressUI(); placerReglages(); }
 }
-// À droite, à la hauteur de la partie ; sur téléphone, une feuille au-dessus de la barre.
+// En haut à droite, toujours à la même place ; sur téléphone, une feuille au-dessus de la barre.
 function placerReglages() {
   const box = $("#reglages"); if (box.hidden) return;
-  box.style.top = ""; box.style.setProperty("--droite", `${$("#niv").hidden ? 72 : $("#niv").offsetWidth + 28}px`); if (W >= 760) { const h = box.offsetHeight, max = H - h - 16, a = ancre(); box.style.top = `${Math.round(Math.max(16, Math.min(max, (a ? a[1] : H / 3) - 60)))}px`; }
+  // La liste des niveaux s'élargit avec leur nombre : sa place est réservée, le panneau ne bouge pas sous le doigt.
+  box.style.setProperty("--droite", `${W < 830 ? 72 : { silo: 126, pente: 88, surface: 72 }[typeEtude()]}px`);
   hauteurs(); redraw();
 }
 function ouvrirPartie(id) {
-  if (mode !== "edit") setMode("edit"); closeMenus(); PARTIE = id; $("#reglages").hidden = false; delete $("#reglages").dataset.cle; garnir(); updateParties(); updateConf(); if (vue3) vue3.vu.teinte = null;
+  if (mode !== "edit") setMode("edit"); closeMenus(); hoverEdge = null; PARTIE = id; $("#reglages").hidden = false; delete $("#reglages").dataset.cle; garnir(); updateParties(); updateConf(); if (vue3) vue3.vu.teinte = null;
   const r = $("#liste").querySelector(".choisie"); if (r) r.scrollIntoView({ inline: "center", block: "nearest" });
   // La vue se recadre à côté du panneau, sauf si elle a été déplacée à la main.
   if (!(EN3D ? vue3.bouge : vueMain)) fit(true);

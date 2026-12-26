@@ -17,7 +17,6 @@ LAYERS = [
     ("CAD_COMMUNES", 170, "DASHDOT", 50, "Cadastre : limites communales"),
     ("OCC_VOIRIE", 9, "Continuous", 13, "Occupation du sol : voirie (domaine non cadastre)"),
     ("OCC_BATI", 8, "Continuous", 25, "Occupation du sol : bati"),
-    ("OCC_VEGETATION", 94, "Continuous", 13, "Occupation du sol : vegetation"),
     ("TER_COURBES", 33, "Continuous", 13, "Relief : courbes de niveau, a leur altitude"),
     ("TER_COURBES_MAITRESSES", 32, "Continuous", 25, "Relief : courbes maitresses, a leur altitude"),
     ("TER_ALTITUDES", 32, "Continuous", 13, "Relief : altitude des courbes maitresses (m NGF)"),

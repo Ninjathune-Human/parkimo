@@ -54,11 +54,23 @@ pub struct Pente {
     pub poteau: f64,
     /// Parti montré ; absent = le mieux placé.
     pub parti: Option<Parti>,
+    /// Position voulue du parc ; absente = la meilleure le long de la route.
+    pub file: Option<FileIn>,
+}
+
+/// Position donnée par le concepteur : les deux bouts de la façade sur la route. Le parc s'y pose au
+/// plus près, à un nombre entier de portiques.
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct FileIn {
+    pub p: [P2; 2],
+    /// Bout qui reste en place quand l'autre est tiré ; absent : tout se déplace.
+    #[serde(default)]
+    pub fixe: Option<usize>,
 }
 
 impl Default for Pente {
     fn default() -> Self {
-        Pente { actif: false, routes: Vec::new(), voisins: Vec::new(), batis: Vec::new(), places: 0, largeur_route: 6.0, travee: 2, portee: 16.0, hauteur: 0.0, recul: 0.0, rampe_max: nf::PENTE_RAMPE_MAX.v, trottoir: esquisse::TROTTOIR, etage: 0.0, poteau: esquisse::POTEAU, parti: None }
+        Pente { actif: false, routes: Vec::new(), voisins: Vec::new(), batis: Vec::new(), places: 0, largeur_route: 6.0, travee: 2, portee: 16.0, hauteur: 0.0, recul: 0.0, rampe_max: nf::PENTE_RAMPE_MAX.v, trottoir: esquisse::TROTTOIR, etage: 0.0, poteau: esquisse::POTEAU, parti: None, file: None }
     }
 }
 
@@ -185,6 +197,9 @@ pub struct PenteOut {
     pub axe_route: Vec<P2>,
     /// Accès retenu sur la limite : celui du site, ou le bord de la plus haute des routes voisines.
     pub acces: P2,
+    /// Bouts de la façade sur la route, dans le sens de la route, et milieu de l'entrée des voitures.
+    pub file: [P2; 2],
+    pub porte: P2,
     pub elargissement: Vec<P2>,
     pub entree: Option<[P2; 2]>,
     pub transfert: Option<[P2; 4]>,
@@ -336,6 +351,8 @@ fn decrire(out: &mut Layout, site: &Site, x: &Parc, o: &Pente) {
         ouvertures: x.ouverture_pignons().map(r2),
         escalier: x.escalier().map(q4),
         entree: x.entree.map(|e| [p2(c.pos(e[0], 0.0)), p2(c.pos(e[1], 0.0))]),
+        file: if x.dans_le_sens() { [0.0, c.l] } else { [c.l, 0.0] }.map(|s| p2(c.pos(s, 0.0))),
+        porte: p2(c.pos(x.entree.map_or(c.l / 2.0, |e| (e[0] + e[1]) / 2.0), 0.0)),
         transfert: Some(quad(x.transfert[0], x.transfert[1], 0.0, p.stall_d)),
         ..Default::default()
     };

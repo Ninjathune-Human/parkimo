@@ -44,8 +44,8 @@
   --cad-bati-edge: rgba(92, 70, 44, .7);
   --cad-sheet: #C0447A;
   --cad-commune: #5546C2;
-  --veg: #3E8B39;
-  --veg-tint: rgba(118, 178, 96, .2);
+  --cad-photo: #FFE0A3;
+  --file: #D13A12;
   --occ-voirie: rgba(128, 132, 134, .34);
   --courbe: #8A4F1D;
   --gir-wheel: #2B50B8;
@@ -70,7 +70,7 @@
     --glass-shadow: 0 18px 48px rgba(0, 0, 0, .45); --field: rgba(238, 243, 240, .07);
     --ok: #3CC26E; --warn: #FFA43A; --bad: #FF5A4F; --field-strong: rgba(238, 243, 240, .22);
     --terre: #5A5140; --remblai: #6E6248; --sur-terre: #EADFC6; --cad: #FFC94D; --cad-halo: rgba(0, 0, 0, .55); --cad-label: #FFE7A8; --cad-bati: rgba(255, 228, 184, .2); --cad-bati-edge: rgba(255, 228, 184, .55);
-    --cad-sheet: #F47FB2; --cad-commune: #A99CFF; --veg: #86CF77; --veg-tint: rgba(120, 200, 100, .16); --occ-voirie: rgba(190, 196, 198, .22); --courbe: #E2A877; --gir-wheel: #8FB2FF; --gir-body: rgba(238, 243, 240, .13); --gir-body-edge: rgba(238, 243, 240, .55); color-scheme: dark;
+    --cad-sheet: #F47FB2; --cad-commune: #A99CFF; --file: #FF6A3D; --occ-voirie: rgba(190, 196, 198, .22); --courbe: #E2A877; --gir-wheel: #8FB2FF; --gir-body: rgba(238, 243, 240, .13); --gir-body-edge: rgba(238, 243, 240, .55); color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
@@ -83,7 +83,7 @@
   --glass-shadow: 0 18px 48px rgba(0, 0, 0, .45); --field: rgba(238, 243, 240, .07);
   --ok: #3CC26E; --warn: #FFA43A; --bad: #FF5A4F; --field-strong: rgba(238, 243, 240, .22);
   --terre: #5A5140; --remblai: #6E6248; --sur-terre: #EADFC6; --cad: #FFC94D; --cad-halo: rgba(0, 0, 0, .55); --cad-label: #FFE7A8; --cad-bati: rgba(255, 228, 184, .2); --cad-bati-edge: rgba(255, 228, 184, .55);
-  --cad-sheet: #F47FB2; --cad-commune: #A99CFF; --veg: #86CF77; --veg-tint: rgba(120, 200, 100, .16); --occ-voirie: rgba(190, 196, 198, .22); --courbe: #E2A877; --gir-wheel: #8FB2FF; --gir-body: rgba(238, 243, 240, .13); --gir-body-edge: rgba(238, 243, 240, .55); color-scheme: dark;
+  --cad-sheet: #F47FB2; --cad-commune: #A99CFF; --file: #FF6A3D; --occ-voirie: rgba(190, 196, 198, .22); --courbe: #E2A877; --gir-wheel: #8FB2FF; --gir-body: rgba(238, 243, 240, .13); --gir-body-edge: rgba(238, 243, 240, .55); color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -117,8 +117,8 @@ body {
 #projet-nom { overflow: hidden; text-overflow: ellipsis; }
 #b-new .notch { margin-left: auto; }
 /* Sans parcelle : ni bilan, ni parties, ni sorties. */
-body.vide :is(#total, #liste, #pied) { display: none; }
-body.vide #tete { padding-bottom: 12px; }
+body.vide :is(#total, #pied), #liste:empty { display: none; }
+body.vide #tete:has(+ #liste:empty) { padding-bottom: 12px; }
 #t-seg { display: flex; }
 #t-seg button { flex: 1; }
 #total { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 4px; }
@@ -147,7 +147,7 @@ body.vide #tete { padding-bottom: 12px; }
 .chip.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 
 /* Réglages de la partie choisie, reliés à elle sur la vue. */
-#reglages { position: absolute; z-index: 3; right: calc(env(safe-area-inset-right, 0px) + var(--droite, 72px)); top: 120px; width: 352px; max-height: calc(100% - 32px); display: flex; flex-direction: column; border-radius: var(--r-lg); }
+#reglages { position: absolute; z-index: 3; right: calc(env(safe-area-inset-right, 0px) + var(--droite, 72px)); top: calc(16px + env(safe-area-inset-top, 0px)); width: 352px; max-height: calc(100% - 32px); display: flex; flex-direction: column; border-radius: var(--r-lg); }
 #reglages header { display: flex; align-items: center; padding: 6px 6px 0 16px; }
 #reglages h2 { margin: 0 auto 0 0; font-size: 17px; font-weight: 600; }
 #rg-oeil { display: none; }
@@ -213,9 +213,19 @@ body.vide #tete { padding-bottom: 12px; }
 .field .unit { display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--label-2); font-size: 13px; }
 .field .unit:has(input) { height: var(--c-h); padding-right: 9px; border-radius: var(--c-r); background: var(--field); box-shadow: var(--filet); }
 .field .unit:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.field input[type="text"] { flex: 1; width: 0; min-width: 0; height: 100%; border: 0; background: none; outline: none; padding: 0 0 0 10px; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--label); }
+.field input:is([type="text"], [type="number"]) { flex: 1; width: 0; min-width: 0; height: 100%; border: 0; background: none; outline: none; padding: 0 0 0 10px; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--label); }
 .field input::placeholder { color: var(--label-2); opacity: 1; }
-@media (pointer: coarse) { .field input[type="text"] { font-size: 16px; } } /* en dessous, iOS agrandit la page */
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button { display: none; }
+/* Nombre entier réglé un à un. */
+.field .unit.pas:not(:has(input:focus)) { box-shadow: var(--filet); }
+.field .unit.pas { padding: 0; gap: 0; }
+.pas button { flex: none; width: 44px; height: 100%; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--c-r); background: none; color: var(--label); cursor: pointer; touch-action: manipulation; }
+.pas button:disabled { opacity: .3; cursor: default; }
+.pas button:active:not(:disabled) { background: var(--field-strong); }
+@media (hover: hover) { .pas button:hover:not(:disabled) { background: var(--field); } }
+.field .pas input { padding: 0 !important; text-align: center; font-weight: 600; }
+@media (pointer: coarse) { .field input:is([type="text"], [type="number"]) { font-size: 16px; } } /* en dessous, iOS agrandit la page */
 .deux { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .deux.boutons { padding: 8px 0 0; }
 .seg { display: inline-flex; gap: 2px; background: var(--field); border-radius: var(--c-r); padding: 2px; box-shadow: var(--filet); }
@@ -226,7 +236,7 @@ body.vide #tete { padding-bottom: 12px; }
   .seg button, #b-conf, #niv button { position: relative; }
   :is(.seg button, #b-conf, #niv button)::before { content: ""; position: absolute; inset: min(0px, (100% - 44px) / 2) 0; }
 }
-#vues { --c-h: var(--b-h); --c-r: var(--b-r); }
+#vues, #m-choix { --c-h: var(--b-h); --c-r: var(--b-r); }
 #vues button { min-width: 52px; }
 .pop { position: relative; display: inline-flex; }
 .pop select { appearance: none; -webkit-appearance: none; width: 100%; height: var(--c-h); font: inherit; font-size: 14px; color: var(--label); background: var(--glass-solid); border: 0; border-radius: var(--c-r); box-shadow: var(--filet); padding: 0 26px 0 10px; cursor: pointer; text-overflow: ellipsis; }
@@ -243,7 +253,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px
 #selbar .dim { font-size: 13px; color: var(--label-2); white-space: nowrap; }
 #selbar .unit { display: flex; align-items: center; gap: 6px; color: var(--label-2); font-size: 13px; white-space: nowrap; }
 #selbar .unit label { color: var(--label); }
-#selbar input[type="text"] {
+#selbar input:is([type="text"], [type="number"]) {
   width: 60px; min-height: 32px; text-align: right; font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--label);
   background: var(--field); border: 0; border-radius: var(--r-sm); padding: 0 8px;
 }
@@ -271,6 +281,8 @@ body.mapmode :is(#b-fit, #b-ia, #niv, #ia, #empty, #side, #toolbar, #selbar, #hi
 .res-empty { font-size: 14px; color: var(--label-2); padding: 12px 10px; }
 #maptools { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); border-radius: var(--r-lg); padding: 6px; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 32px); }
 #mapinfo { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); border-radius: 99px; padding: 7px 14px; font-size: 13px; color: var(--label); white-space: nowrap; font-variant-numeric: tabular-nums; max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; }
+/* Ce qu'il reste à faire : la seule chose colorée de l'écran, avec le bouton qui suit. */
+#mapinfo.invite, #hint.etape { background: var(--accent-plein); color: #FFF; border-color: transparent; font-size: 17px; font-weight: 600; padding: 12px 22px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
 #mapmsg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100% - 32px)); border-radius: var(--r-xl); padding: 16px 18px; font-size: 14px; line-height: 1.45; }
 #m-attrib { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(24px + env(safe-area-inset-bottom, 0px)); font-size: 11px; color: #FFFFFF; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); pointer-events: none; }
 #progress { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(360px, calc(100% - 32px)); border-radius: var(--r-xl); padding: 18px 20px; display: grid; gap: 10px; z-index: 5; }
@@ -287,11 +299,13 @@ body:has(.menu:not([hidden])) #hint, body:has(#empty:not([hidden])) #hint { opac
 @media (max-width: 760px) {
   #toast { top: calc(168px + env(safe-area-inset-top, 0px)); }
   #mapinfo { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+  #mapinfo.invite, #hint.etape { font-size: 15px; padding: 11px 18px; }
+  #maptools .lbl { display: none; }
   #m-attrib { bottom: calc(124px + env(safe-area-inset-bottom, 0px)); }
   #hint:not(.etape) { display: none; }
 }
 /* Étape à faire pour commencer : à la place des consignes de la carte. */
-#hint.etape { left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 32px); border-radius: 99px; padding: 7px 14px; font-size: 13px; color: var(--label); }
+#hint.etape { left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 32px); border-radius: 99px; }
 @media (max-width: 520px) {
   #selbar .dim, #selbar.gir .what, #sel-rwrap label { display: none; }
 }
@@ -409,7 +423,7 @@ body:has(#girbar:not([hidden])) #hint { opacity: 0; }
 #niv button[aria-checked="true"] small { color: rgba(255, 255, 255, .85); }
 
 /* Parc en pente : coupe au-dessus de la barre d'outils, partis dans les réglages des plateaux. */
-body.pente #hint { display: none; }
+body.pente #hint:not(.etape) { display: none; }
 #coupe { position: absolute; z-index: 2; left: var(--x0, 332px); right: calc(max(16px, env(safe-area-inset-right, 0px)) + 60px); bottom: calc(76px + env(safe-area-inset-bottom, 0px)); max-width: 640px; padding: 10px 12px; border-radius: var(--r-xl); }
 #partis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 6px 0; }
 #partis button { min-height: 44px; display: flex; flex-wrap: wrap; align-content: start; gap: 1px 8px; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--field); color: var(--label); font: inherit; font-size: 13px; line-height: 1.25; text-align: left; cursor: pointer; }

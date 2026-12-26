@@ -60,7 +60,8 @@ $("#sel-rot").addEventListener("click", () => {
 });
 $("#sel-auto").addEventListener("click", () => {
   if (sel && sel.type === "core") { site.noyaux = null; setSel(null); solve(false); commit(); markMine(); toast("Escaliers et ascenseurs replacés automatiquement"); return; }
-  site.slab = null; solve(false); updateSelbar(); commit(); markMine();
+  if (sel && sel.type === "file") delete site.file; else site.slab = null;
+  solve(false); updateSelbar(); commit(); markMine();
 });
 $("#sel-shape").addEventListener("click", () => { const o = site.buildings[sel.i]; o.shape = o.shape === "L" ? "rect" : "L"; updateSelbar(); solve(false); commit(); });
 

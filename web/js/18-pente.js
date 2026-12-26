@@ -17,7 +17,7 @@ function penteInput() {
     batis: p.pente_batis === false ? [] : pres(abords ? abords.batis : base && base.layers.bati).map((f) => f.contour),
     places: Math.max(0, Math.round(p.pente_places)), largeur_route: p.pente_route, travee: Math.min(4, Math.max(1, Math.round(p.pente_travee))), portee: p.pente_portee,
     hauteur: Math.max(0, p.pente_hauteur), recul: Math.max(0, p.pente_recul), rampe_max: p.pente_max / 100, trottoir: p.pente_trottoir, etage: Math.max(0, p.pente_etage), poteau: p.pente_poteau,
-    parti: p.pente_parti === "auto" ? null : p.pente_parti,
+    parti: p.pente_parti !== "auto" ? p.pente_parti : drag && drag.file0 ? drag.parti : null, file: site.file || null,
   };
 }
 

@@ -693,6 +693,10 @@ impl<'a> Parc<'a> {
         self.z(k, s, d) - self.plateaux[k].poutre
     }
 
+    /// La file se lit-elle dans le sens de la route ? Retournée, sa rampe est à l'autre bout.
+    pub fn dans_le_sens(&self) -> bool {
+        self.cadre.u.left().dot(self.cadre.v) * self.lieu.route.cote > 0.0
+    }
     pub fn largeur(&self) -> f64 {
         self.gabarit.largeur
     }

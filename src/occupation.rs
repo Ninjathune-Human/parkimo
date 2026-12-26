@@ -1,7 +1,7 @@
 //! Occupation du sol dans l'emprise importée.
 //!
 //! Surfaces définies : bâti (cadastre) et voirie (domaine non cadastré : l'emprise moins les
-//! parcelles). Tout le reste de l'emprise est de la végétation. Résultat en polygones à trous.
+//! parcelles). Résultat en polygones à trous.
 
 use crate::geom::{clean_ring, signed_area, v2, V2};
 use crate::model::P2;
@@ -25,9 +25,7 @@ pub struct OccIn {
 #[derive(Serialize, Default)]
 pub struct OccOut {
     pub voirie: Vec<PolyRings>,
-    pub vegetation: Vec<PolyRings>,
     pub voirie_area: f64,
-    pub vegetation_area: f64,
     pub bati_area: f64,
 }
 
@@ -132,16 +130,12 @@ pub fn occupation(inp: &OccIn) -> OccOut {
     let parcels_in = closed.intersection(&rect);
 
     let voirie = rect.difference(&parcels_in).difference(&bati);
-    let vegetation = parcels_in.difference(&bati);
 
     let (voirie, voirie_area) = polys_of(&voirie, 2.0);
-    let (vegetation, vegetation_area) = polys_of(&vegetation, 1.0);
     let (_, bati_area) = polys_of(&bati, 0.0);
     OccOut {
         voirie,
-        vegetation,
         voirie_area,
-        vegetation_area,
         bati_area,
     }
 }
@@ -155,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn surfaces_partition_the_selection() {
+    fn rue_et_bati_se_detachent_des_parcelles() {
         // Emprise 100 × 60 ; deux îlots de parcelles séparés par une rue de 10 m ;
         // un micro-interstice de 3 cm entre deux parcelles ; un bâtiment à cour intérieure.
         let parcels = vec![
@@ -182,21 +176,11 @@ mod tests {
             "bâti {}",
             out.bati_area
         );
-        assert!(
-            (out.vegetation_area - (6000.0 - 600.0 - 300.0)).abs() < 1.0,
-            "végétation {}",
-            out.vegetation_area
-        );
         assert_eq!(
             out.voirie.len(),
             1,
             "l'interstice de 3 cm ne doit pas devenir de la voirie"
         );
-        // La cour du bâtiment est de la végétation : un polygone de végétation de 100 m².
-        assert!(out.vegetation.iter().any(|p| p.len() == 1
-            && (signed_area(&p[0].iter().map(|q| v2(q[0], q[1])).collect::<Vec<_>>()) - 100.0)
-                .abs()
-                < 0.5));
     }
 
     #[test]
@@ -206,6 +190,6 @@ mod tests {
             parcels: vec![],
             bati: vec![],
         });
-        assert!((out.voirie_area - 100.0).abs() < 1e-6 && out.vegetation.is_empty());
+        assert!((out.voirie_area - 100.0).abs() < 1e-6);
     }
 }
