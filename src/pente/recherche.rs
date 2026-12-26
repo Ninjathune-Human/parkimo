@@ -17,6 +17,8 @@ const ANGLES: std::ops::RangeInclusive<i32> = -15..=15;
 const GLISSER: i32 = 40;
 const TOURNER: i32 = 30;
 const RACCOURCIR: usize = 8;
+/// De part et d'autre de la file, longueur de route qui la tient à distance (m).
+const LONGE: f64 = 20.0;
 /// Débord admis d'un essai avant réglage fin (m).
 const JEU: f64 = 0.8;
 
@@ -88,9 +90,11 @@ impl Recherche<'_> {
         let (sin, cos) = angle.to_radians().sin_cos();
         let mut u = corde.rot(cos, sin);
         let v = u.left() * l.route.cote;
-        // Éloignement de l'axe : la file reste à `ecart` de chacun de ses points.
+        // Éloignement de l'axe : la file reste à `ecart` de chacun de ses points, un par mètre, sur la portion
+        // qu'elle longe. Plus loin, la route peut revenir de l'autre côté de la parcelle.
+        let portion = |m: f64| (m.max(0.0) as usize).min(l.route.releve.len());
         let mut w = f64::NEG_INFINITY;
-        for &(q, _) in &l.route.releve {
+        for &(q, _) in &l.route.releve[portion(milieu - long / 2.0 - LONGE)..portion(milieu + long / 2.0 + LONGE + 1.0)] {
             let (x, y) = ((q - c).dot(u), (q - c).dot(v));
             let e = (x.abs() - long / 2.0).max(0.0);
             if e < l.ecart {
@@ -107,6 +111,15 @@ impl Recherche<'_> {
         let rec = recul(l, &cadre, self.gabarit.largeur, self.o.recul - JEU);
         let manque = (self.o.recul - rec).max(0.0);
         if manque > JEU {
+            return None;
+        }
+        // Ailleurs, elle ne passe pas sous le parc.
+        let couvre = |q: V2| {
+            let (s, d) = cadre.local(q);
+            let hors = |x: f64, max: f64| (-x).max(x - max).max(0.0);
+            hors(s, long).hypot(hors(d, self.gabarit.largeur)) < l.ecart - 0.05
+        };
+        if l.route.releve.iter().any(|&(q, _)| couvre(q)) {
             return None;
         }
         let parc = Parc::ebauche(l, self.gabarit, cadre, self.etage);

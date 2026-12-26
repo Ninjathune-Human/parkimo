@@ -81,7 +81,7 @@ function updateSelbar() {
   rotb.textContent = sel.type === "slab" ? "Tourner les allées" : "Pivoter 90°";
   $("#sel-auto").hidden = sel.type === "slab" ? !site.slab : sel.type === "file" ? !site.file : sel.type !== "core" || !site.noyaux;
   $("#sel-auto").textContent = sel.type === "slab" ? "Emprise automatique" : "Placement automatique";
-  if (sel.type === "file") { $("#sel-study").hidden = $("#sel-merge").hidden = true; $("#sel-what").textContent = "Position du parc"; $("#sel-dim").textContent = `${fmt1(pte().longueur)} m le long de la route`; return; }
+  if (sel.type === "file") { $("#sel-study").hidden = $("#sel-merge").hidden = true; $("#sel-what").textContent = "Position du parc"; $("#sel-dim").textContent = `${fmt1(pte().longueur)} m`; return; }
   if (sel.type === "core") {
     const n = layout.ouvrage.noyaux[sel.i], ev = layout.ouvrage.evacuation;
     $("#sel-study").hidden = $("#sel-merge").hidden = true;
