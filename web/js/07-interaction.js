@@ -42,9 +42,7 @@ function hitTest(w) {
     const m = slabMids(o); for (let k = 0; k < 4; k++) if (dist2(w, m[k]) < h2 * 2) return { kind: "sresize", k };
   }
   if (fileOn()) {
-    const [a, b] = pte().file, q = toS(w), pres = (p) => { const s = toS(p); return Math.hypot(s[0] - q[0], s[1] - q[1]); }, k = pres(a) <= pres(b) ? 0 : 1;
-    if (pres(k ? b : a) < (TACTILE ? 24 : 14)) return { kind: "fbout", k };
-    if ((site.entries.length && pres(pte().porte) < 18) || distSeg(w, a, b)[0] < h * 0.7) return { kind: "ffile" };
+    const f = priseFile(toS(w), [...pte().file, pte().porte].map(toS)); if (f) return f;
   }
   // Rampe le long des allées : elle se glisse le long de sa rangée ou vers une autre.
   if (VIS.pvoirie && layout && !layout.error && layout.ouvrage && layout.ouvrage.implantation === "rangee") { const R = layout.ouvrage.rampes; for (let i = 0; i < R.length; i++) if (pointInPoly(w, R[i].q)) return { kind: "ramp", i }; }
@@ -74,6 +72,7 @@ function updateSelbar() {
   if (sel && sel.type === "core" && !(coresOn() && layout.ouvrage.noyaux[sel.i])) sel = null;
   if (!sel || (sel.type !== "cadastre" && sel.type !== "building" && sel.type !== "core" && !(sel.type === "file" && fileOn()) && !(sel.type === "slab" && slabObj()) && !(sel.type === "gir" && girEditable()))) { bar.hidden = true; $("#hint").style.opacity = ""; return; }
   bar.hidden = false; $("#hint").style.opacity = "0";
+  bar.classList.toggle("file", sel.type === "file"); // en 3D, seule la position d'un parc en pente se règle
   bar.classList.toggle("gir", sel.type === "gir" && sel.e != null); // segment : sur téléphone, les réglages prennent la place du nom
   for (const id of ["#sel-arc", "#sel-rwrap", "#sel-tan"]) $(id).hidden = true;
   if (sel.type === "gir") { for (const id of ["#sel-study", "#sel-merge", "#sel-shape", "#sel-rot"]) $(id).hidden = true; girSelbar(); return; }
@@ -123,7 +122,7 @@ canvas.addEventListener("pointerdown", (ev) => {
   const hit = hitTest(w);
   drag = { kind: hit ? hit.kind : "pan", hit, sp, w0: w, moved: false, orig: JSON.stringify(site) };
   if (hit && (hit.kind === "smove" || hit.kind === "srotate" || hit.kind === "sresize")) { drag.slab0 = slabObj(); drag.noy0 = site.noyaux ? JSON.parse(JSON.stringify(site.noyaux)) : null; }
-  if (hit && (hit.kind === "fbout" || hit.kind === "ffile")) { drag.file0 = pte().file; drag.parti = pte().parti; }
+  if (hit && (hit.kind === "fbout" || hit.kind === "ffile")) Object.assign(drag, prendreFile(hit, w));
   if (hit && hit.kind === "core") { coreAnim = null; drag.core = { n: layout.ouvrage.noyaux[hit.i] }; }
   if (hit && hit.kind === "ramp") { const q = layout.ouvrage.rampes[hit.i].q; drag.r0 = [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2]; }
   if (hit) {
@@ -189,8 +188,7 @@ canvas.addEventListener("pointermove", (ev) => {
       if (best !== c.target) { c.target = best; c.tt = performance.now(); }
       redraw(); return;
     }
-    case "ffile": site.file = { p: drag.file0.map((p) => [p[0] + w[0] - drag.w0[0], p[1] + w[1] - drag.w0[1]]) }; break;
-    case "fbout": site.file = { p: drag.file0.map((p, k) => (k === h.k ? w : p)), fixe: 1 - h.k }; break;
+    case "ffile": case "fbout": tirerFile(drag, w); break;
     case "vertex": site.parcel[h.i] = [snap(w[0], 0.1), snap(w[1], 0.1)]; break;
     case "setback": { const e = edgeInfo(h.i); const s = (w[0] - e.apex[0]) * e.n[0] + (w[1] - e.apex[1]) * e.n[1]; site.setbacks[h.i] = Math.max(0, Math.min(40, snap(s, 0.5))); break; }
     case "arc": { const e = edgeRef(h.ref); let sg = -((w[0] - e.mid[0]) * e.n[0] + (w[1] - e.mid[1]) * e.n[1]); sg -= h.s * KNOB / view.s; let k = Math.max(-ARC_MAX, Math.min(ARC_MAX, snap(sg / e.L, 0.005))); if (Math.abs(k) < 0.01) k = 0; setK(h.ref, k); break; }
@@ -256,7 +254,7 @@ function endPointer(ev) {
   const now = performance.now(), dbl = now - lastTap.t < 350 && Math.hypot(sp[0] - lastTap.x, sp[1] - lastTap.y) < 16;
   if (d.kind === "drawtap") { (mode === "gir" ? onGirTap : onDrawTap)(toW(sp[0], sp[1]), dbl, sp); lastTap = { t: now, x: sp[0], y: sp[1] }; return; }
   if (d.kind === "stroke") { if (girLen(d.stroke) >= 1) girStroke(d.stroke); else onGirTap(toW(sp[0], sp[1]), false, sp); return; }
-  if (d.moved) { if (girDrag(d)) girEdited(); else if (d.kind !== "pan") { solve(false); if (d.file0) { if (!pte()) { site.file = JSON.parse(d.orig).file; solve(false); } syncFile(); updateSelbar(); } if (d.slab0) { syncSlab(); updateSelbar(); } commit(); markMine(); } return; }
+  if (d.moved) { if (girDrag(d)) girEdited(); else if (d.kind !== "pan") { solve(false); if (d.file0) poserFile(d); if (d.slab0) { syncSlab(); updateSelbar(); } commit(); markMine(); } return; }
   // Toucher simple
   lastTap = { t: dbl ? 0 : now, x: sp[0], y: sp[1] };
   // Double appui sur une rampe placée à la main : elle reprend sa place d'office.

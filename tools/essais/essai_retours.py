@@ -111,8 +111,8 @@ with sync_playwright() as p:
         a = F(); u = [(a["e"][1][i] - a["e"][0][i]) for i in (0, 1)]
         glisser(a["e"][1], [a["e"][1][i] - 0.4 * u[i] for i in (0, 1)]); c = F(); print("  ", a["l"], "→", c["l"]); assert c["main"] and c["l"] < a["l"] - 5 and c["n"] < a["n"] and math.dist(c["f"][0], a["f"][0]) < 1.5, (a, c)
         glisser(c["e"][2], [c["e"][2][i] + 0.2 * u[i] for i in (0, 1)]); g = F(); assert abs(g["l"] - c["l"]) < 0.1 and math.dist(g["f"][0], c["f"][0]) > 4, (c, g)
-        pg.evaluate("solve(false)"); assert max(math.dist(x, y) for x, y in zip(F()["f"], g["f"])) < 0.05
-        pg.screenshot(path=str(out / f"{name}-retours-pente.png")); pg.click("#sel-auto"); pg.wait_for_timeout(500); z = F(); assert not z["main"] and z["l"] == a["l"], (a, z)
+        parti = "pte().parti"; avant = pg.evaluate(parti); pg.evaluate("restore(snapshot())"); assert max(math.dist(x, y) for x, y in zip(F()["f"], g["f"])) < 0.01 and pg.evaluate(parti) == avant  # rouvert, il est au même endroit
+        pg.screenshot(path=str(out / f"{name}-retours-pente.png")); toucher(*F()["e"][2]); pg.wait_for_timeout(200); pg.click("#sel-auto"); pg.wait_for_timeout(500); z = F(); assert not z["main"] and z["l"] == a["l"], (a, z)
 
         # Terrain tracé point par point, puis fond sans terrain : ses couches restent réglables.
         pg.evaluate("enterMap()"); carte(); assert texte("#mapinfo").startswith("Touchez une parcelle") and texte("#m-ok") == "Mettre à jour le fond"

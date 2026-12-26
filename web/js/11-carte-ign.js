@@ -499,7 +499,7 @@ function reframeSite(a, b) {
   for (const o of site.buildings) { [o.cx, o.cy] = f([o.cx, o.cy]); o.w *= b.k / a.k; o.h *= b.k / a.k; }
   // Placements à la main : dalle, file d'un parc en pente, escaliers, rampes, voies, traverses, trajectoire.
   if (site.slab) [site.slab.cx, site.slab.cy] = f([site.slab.cx, site.slab.cy]);
-  if (site.file) site.file = { p: site.file.p.map(f) };
+  if (site.file) site.file = { ...site.file, p: site.file.p.map(f) };
   for (const e of [...(site.noyaux || []), ...(site.lanes || [])]) e.p = f(e.p);
   for (const k of ["rampes", "noue_off"]) if (site[k]) site[k] = site[k].map((p) => p && f(p));
   if (site.traverses) site.traverses = site.traverses.map((t) => t.map(f));

@@ -434,7 +434,8 @@ impl Projet {
                 "trottoir": self.reglage("pente_trottoir"),
                 "etage": self.reglage("pente_etage"),
                 "poteau": self.reglage("pente_poteau"),
-                "parti": p.get("pente_parti").and_then(Value::as_str).filter(|x| *x != "auto"),
+                // Choix automatique : le parti montré quand le parc a été placé à la main.
+                "parti": p.get("pente_parti").and_then(Value::as_str).filter(|x| *x != "auto").or(site.get("file").and_then(|f| f.get("parti")?.as_str())),
                 "file": site.get("file").filter(|f| f.is_object()),
             })
         } else {

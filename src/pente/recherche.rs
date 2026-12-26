@@ -166,13 +166,15 @@ impl Recherche<'_> {
         let voulu = (b - a).len();
         let pas = self.o.travee() as f64 * self.p.stall_w;
         let k0 = (((voulu.min(FILE_MAX) - self.gabarit.bouts()) / pas).round() as usize).max(1);
-        let milieu = abscisse((a + b) * 0.5);
-        // Écart de chaque bout, le long de la route seulement : la file la touche toujours.
+        // L'abscisse d'où cette file a été posée : son milieu en est à la perpendiculaire de la file. Une position rendue
+        // par le moteur est ainsi son propre premier essai.
+        let (u, centre) = ((b - a).norm(), (a + b) * 0.5);
+        let milieu = (0..30).fold(abscisse(centre), |m, _| m + (centre - point_a(axe, &self.cumul, m)).dot(u));
+        // Écart de chaque bout, le long de la file seulement : elle touche toujours la route.
         let mut essais: Vec<(f64, usize, f64, f64)> = Vec::new();
         for k in k0.saturating_sub(RACCOURCIR).max(1)..=k0 {
             let l = k as f64 * pas + self.gabarit.bouts();
             let corde = |m: f64| (point_a(axe, &self.cumul, m + l / 2.0) - point_a(axe, &self.cumul, m - l / 2.0)).norm();
-            let u = (b - a).norm();
             for dm in -4 * GLISSER..=4 * GLISSER {
                 let m = milieu + 0.25 * dm as f64;
                 let (c, t) = (point_a(axe, &self.cumul, m), corde(m));
@@ -184,7 +186,7 @@ impl Recherche<'_> {
                     }
                     let (sin, cos) = angle.to_radians().sin_cos();
                     let v = t.rot(cos, sin);
-                    let ecart = |bout: V2, s: f64| ((c + v * s - bout).dot(t)).abs();
+                    let ecart = |bout: V2, s: f64| ((c + v * s - bout).dot(v)).abs();
                     let (ea, eb) = (ecart(a, -l / 2.0), ecart(b, l / 2.0));
                     // Un degré vaut son effet au bout de la file.
                     let e = match fixe {

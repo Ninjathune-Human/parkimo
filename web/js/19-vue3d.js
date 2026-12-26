@@ -1,6 +1,6 @@
 // ============================================================================
 // Vue 3D des trois types d'étude : la scène décrite par le moteur (src/scene.rs), posée sur sa plate-forme et rendue par
-// three.js, chargé à la première ouverture. La vue ne décide rien : elle suit le plan. Axonométrie, matières, arêtes et
+// three.js, chargé à la première ouverture. Elle suit le plan ; seule la position d'un parc en pente s'y règle aussi. Axonométrie, matières, arêtes et
 // lumière viennent de Parkimo Structure (prototypes/squelette/vue3d.js).
 // ============================================================================
 let EN3D = false, vue3 = null, nivPlan = NIV;
@@ -305,7 +305,7 @@ class Vue3D {
   }
 
   // ---------------------------------------------------------------- suivi du plan
-  suivre() {
+  suivre(poser = !(drag && drag.en3d)) {
     const S = layout.scene, relief = baseShown() && basemap.relief || null, vu = this.vu; if (!S) return;
     this.nuit = new this.T.Color(C.ground).g < 0.2;
     if (relief !== this.relief) { this.relief = relief; if (relief) { const c = relief.z.filter((z) => z >= 0); this.moyen = c.reduce((s, z) => s + z, 0) / c.length / 100; } vu.S = null; }
@@ -314,8 +314,10 @@ class Vue3D {
     this.dalle = this.fini && S.naturel ? layout.ouvrage.dalle : null;
     const calques = JSON.stringify([VIS, RENDU, this.nuit, tauxVehicules()]), B = this.cadre(S), decor = JSON.stringify([B, S.vides, this.fini && [this.fini.cote, this.fini.montee, this.fini.niveaux, this.fini.liaisons, this.fini.acces], layout.pente && layout.pente.axe_route, calques, params.pente && params.pente_batis]), change = S !== vu.S || calques !== vu.calques;
     if (change) this.construire(S);
-    if (decor !== vu.decor || basemap !== vu.fond || (basemap && basemap.abords !== vu.abords)) this.terrain(S, B);
-    Object.assign(vu, { S, calques, decor, fond: basemap, abords: basemap && basemap.abords });
+    // Pendant qu'on déplace le parc, le terrain, plus long à refaire, se recoupe dès que le doigt s'arrête.
+    const sol = decor !== vu.decor || basemap !== vu.fond || (basemap && basemap.abords !== vu.abords); clearTimeout(this.pause);
+    if (sol && poser) this.terrain(S, B); else if (sol) this.pause = setTimeout(() => EN3D && lay() && this.suivre(true), 150);
+    Object.assign(vu, { S, calques }, sol && !poser ? {} : { decor, fond: basemap, abords: basemap && basemap.abords });
     const teinte = PARTIE + calques; if (change || teinte !== vu.teinte) this.eclairer(B); vu.teinte = teinte;
     const emprise = [...S.min, ...S.max, S.haut].join(); if (emprise !== vu.emprise && vu.emprise && !this.bouge) this.cadrer(true); vu.emprise = emprise;
     this.montrer(); this.rendre();
@@ -326,7 +328,7 @@ class Vue3D {
     // Parc enterré : un niveau profond se montre à la place de R-1, au fond de la fouille ; éclaté, sans le sol.
     this.leve = surface !== null && haut < surface ? this.S.niveaux[surface - 1].z - this.S.niveaux[haut].z : 0;
     for (const [n, g] of this.niveaux) { g.visible = surface !== null && n === sol ? a !== "eclate" : n <= haut; if (layout.ouvrage) for (const o of g.children) if (o.name === "poutre") o.visible = n < haut; }
-    const dep = a === "eclate" ? 1 : 0; if (dep !== this.dep) { this.dep = dep; this.cadrer(true); }
+    const dep = a === "eclate" ? 1 : 0; if (dep !== this.dep) { this.dep = dep; if (dep) setSel(null); this.cadrer(true); }
     this.r.shadowMap.needsUpdate = true;
   }
   // Éclaté : chaque niveau monte à la verticale jusqu'à découvrir en entier celui du dessous, l'un après l'autre.
@@ -362,7 +364,7 @@ class Vue3D {
     this.image = requestAnimationFrame((t) => {
       this.image = 0; const c = this.cible;
       if (c) { c.t0 ??= t; const k = Math.min(1, (t - c.t0) / c.ms), e = lisse(k); for (const q in c.vers) this.vue[q] = q === "s" ? c.de.s * (c.vers.s / c.de.s) ** e : c.de[q] + (c.vers[q] - c.de[q]) * e; if (k >= 1) { this.cible = null; c.fin && c.fin(); } else this.rendre(); }
-      this.placer(); this.r.render(this.s, this.cam); relier(); if (!this.cible && RENDU !== "trait") this.repos = setTimeout(() => this.soigner(), 140);
+      this.placer(); this.r.render(this.s, this.cam); relier(); this.tracerFile(); if (!this.cible && RENDU !== "trait") this.repos = setTimeout(() => this.soigner(), 140);
     });
   }
   soigner() {
@@ -421,24 +423,55 @@ class Vue3D {
   // Partie sous un point de la page.
   toucher(x, y) { const b = this.cv.getBoundingClientRect(); for (const m of this.sous(x - b.left, y - b.top)) { const id = partieDe(m === "marque" ? "place" : m); if (id) return id; } return null; }
 
+  // ---------------------------------------------------------------- façade d'un parc en pente : le trait du plan, lisible par-dessus l'ouvrage
+  // Ses bouts et l'entrée, à l'altitude du plateau haut ; rien quand les niveaux sont écartés.
+  file() {
+    if (!fileOn() || this.vue.dep > 0.02) return null; const { file, porte, niveaux: [n] } = pte(), [p, q] = n.dalle, [zp, zq] = n.altitudes, u = [q[0] - p[0], q[1] - p[1]], l2 = u[0] ** 2 + u[1] ** 2 || 1;
+    return [...file, porte].map((m) => [...m, zp + (zq - zp) * ((m[0] - p[0]) * u[0] + (m[1] - p[1]) * u[1]) / l2 + 0.3]);
+  }
+  ecran(p) { const v = this.vue, { d, h } = this.axes(), q = [p[0] - v.x, p[1] - v.y, p[2] - v.z], sc = (a) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2]; return [sc(d) * v.s + this.w / 2 - v.mx, this.h / 2 - v.my - sc(h) * v.s]; }
+  tracerFile() {
+    const g = $("#file3d"), F = this.file(); g.toggleAttribute("hidden", !F); if (!F) return;
+    const [a, b, e] = F.map((p) => this.ecran(p)), v = versAval(), f = this.ecran([F[2][0] + v[0], F[2][1] + v[1], F[2][2]]), k = drag && drag.en3d && drag.kind === "fbout" ? drag.hit.k : -1, [t1, t2, c1, c2, m] = g.children;
+    for (const t of [t1, t2]) for (const [n, x] of [["x1", a[0]], ["y1", a[1]], ["x2", b[0]], ["y2", b[1]]]) t.setAttribute(n, x);
+    [[c1, a], [c2, b]].forEach(([c, p], i) => { c.setAttribute("cx", p[0]); c.setAttribute("cy", p[1]); c.setAttribute("r", i === k ? 12 : 9); });
+    m.setAttribute("transform", `translate(${e[0]} ${e[1]}) rotate(${Math.atan2(f[1] - e[1], f[0] - e[0]) * 180 / Math.PI})`); m.classList.toggle("on", !!sel && sel.type === "file");
+  }
+  // Ce qui se prend du trait sous un point de la page, et à quelle altitude.
+  prise(x, y) { const F = this.file(), b = this.cv.getBoundingClientRect(), hit = F && priseFile([x - b.left, y - b.top], F.map((p) => this.ecran(p))); return hit && { hit, z: F[hit.kind === "fbout" ? hit.k : 2][2] }; }
+  saisir(x, y) {
+    const { hit, z } = this.prise(x, y) || {}, w = hit && this.point(x, y, z); if (!w) return false;
+    drag = { ...prendreFile(hit, w), en3d: true, z, sp: [x, y] }; return true;
+  }
+  tirer(x, y) {
+    if (!drag.moved && Math.hypot(x - drag.sp[0], y - drag.sp[1]) < 4) return; const w = this.point(x, y, drag.z); if (!w) return;
+    if (!drag.moved) setSel({ type: "file" }); drag.moved = true; tirerFile(drag, w); updateSelbar(); requestSolve(true);
+  }
+  lacher() { const d = drag; drag = null; if (d.moved) { solve(false); poserFile(d); commit(); markMine(); } else setSel({ type: "file" }); this.rendre(); }
+
   // ---------------------------------------------------------------- gestes : un doigt tourne, deux doigts déplacent, zooment et pivotent
-  point(px, py) { // sur le plan horizontal du point visé
+  point(px, py, z = this.vue.z) { // sur le plan horizontal du point visé, ou à l'altitude `z`
     const b = this.cv.getBoundingClientRect(), v = this.vue, { d, h, fr } = this.axes(); if (fr[2] > -0.03) return null;
-    const u = (px - b.left - this.w / 2 + v.mx) / v.s, w = (this.h / 2 - (py - b.top) - v.my) / v.s, t = -h[2] * w / fr[2]; return [v.x + d[0] * u + h[0] * w + fr[0] * t, v.y + d[1] * u + h[1] * w + fr[1] * t];
+    const u = (px - b.left - this.w / 2 + v.mx) / v.s, w = (this.h / 2 - (py - b.top) - v.my) / v.s, t = (z - v.z - h[2] * w) / fr[2]; return [v.x + d[0] * u + h[0] * w + fr[0] * t, v.y + d[1] * u + h[1] * w + fr[1] * t];
   }
   glisser(de, vers) { const a = this.point(...de), b = this.point(...vers); if (a && b) { this.vue.x += a[0] - b[0]; this.vue.y += a[1] - b[1]; } }
   zoomer(k, p) { const a = this.point(...p); this.vue.s = Math.min(200, Math.max(0.4, this.vue.s / k)); const b = this.point(...p); if (a && b) { this.vue.x += a[0] - b[0]; this.vue.y += a[1] - b[1]; } }
   tourner(da, de) { this.vue.az += da; this.vue.el = Math.min(1.5705, Math.max(0.06, this.vue.el + de)); }
   gestes() {
     const D = new Map(), cv = this.cv, paire = () => { const [a, b] = [...D.values()]; return { l: Math.hypot(a[0] - b[0], a[1] - b[1]), a: Math.atan2(b[1] - a[1], b[0] - a[0]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; };
-    cv.addEventListener("pointerdown", (e) => { closeMenus(); cv.setPointerCapture(e.pointerId); D.set(e.pointerId, [e.clientX, e.clientY, e.button || e.shiftKey]); this.appui = D.size === 1 && !e.button ? [e.clientX, e.clientY] : null; this.cible = null; this.bouge = true; });
+    cv.addEventListener("pointerdown", (e) => {
+      closeMenus(); if (drag && drag.en3d) { if (drag.moved) return; D.set(this.tient, drag.sp); drag = null; } // un second doigt posé d'emblée zoome ; le parc déjà en mouvement, il ne compte pas
+      cv.setPointerCapture(e.pointerId); this.cible = null; this.bouge = true; if (!D.size && !e.button && this.saisir(e.clientX, e.clientY)) { this.tient = e.pointerId; return; }
+      D.set(e.pointerId, [e.clientX, e.clientY, e.button || e.shiftKey]); this.appui = D.size === 1 && !e.button ? [e.clientX, e.clientY] : null;
+    });
     cv.addEventListener("pointermove", (e) => {
-      const p = D.get(e.pointerId); if (!p) return; const q = [e.clientX, e.clientY, p[2]];
+      if (drag && drag.en3d) { if (e.pointerId === this.tient) this.tirer(e.clientX, e.clientY); return; }
+      const p = D.get(e.pointerId); if (!p) { if (e.pointerType === "mouse") cv.classList.toggle("prise", !!this.prise(e.clientX, e.clientY)); return; } const q = [e.clientX, e.clientY, p[2]];
       if (D.size === 1) { D.set(e.pointerId, q); if (p[2]) this.glisser(p, q); else this.tourner((p[0] - q[0]) * 0.006, (q[1] - p[1]) * 0.005); }
       else if (D.size === 2) { const a = paire(); D.set(e.pointerId, q); const b = paire(); this.glisser(a.m, b.m); this.zoomer(a.l / Math.max(1, b.l), b.m); this.tourner(Math.atan2(Math.sin(b.a - a.a), Math.cos(b.a - a.a)), 0); }
       this.rendre();
     });
-    for (const n of ["pointerup", "pointercancel"]) cv.addEventListener(n, (e) => { if (n === "pointerup" && D.size === 1 && this.appui && Math.hypot(e.clientX - this.appui[0], e.clientY - this.appui[1]) < 5) { const id = this.toucher(e.clientX, e.clientY); if (id) ouvrirPartie(id); else fermerPartie(); } D.delete(e.pointerId); });
+    for (const n of ["pointerup", "pointercancel"]) cv.addEventListener(n, (e) => { if (drag && drag.en3d) { if (e.pointerId === this.tient) this.lacher(); return; } if (n === "pointerup" && D.size === 1 && this.appui && Math.hypot(e.clientX - this.appui[0], e.clientY - this.appui[1]) < 5) { setSel(null); const id = this.toucher(e.clientX, e.clientY); if (id) ouvrirPartie(id); else fermerPartie(); } D.delete(e.pointerId); });
     cv.addEventListener("contextmenu", (e) => e.preventDefault());
     cv.addEventListener("wheel", (e) => { e.preventDefault(); this.cible = null; this.bouge = true; this.zoomer(Math.exp(e.deltaY * (e.deltaMode ? 0.04 : 0.0012)), [e.clientX, e.clientY]); this.rendre(); }, { passive: false });
     cv.addEventListener("keydown", (e) => { const k = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, 0.08], ArrowDown: [0, -0.08] }[e.key], z = { "+": 0.9, "-": 1.1 }[e.key]; if (!k && !z) return; e.preventDefault(); e.stopPropagation(); this.bouge = true; if (k) this.tourner(...k); else this.vue.s /= z; this.rendre(); });

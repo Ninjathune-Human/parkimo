@@ -447,6 +447,18 @@ fn la_position_donnee_est_tenue() {
     for k in 0..2 {
         assert!(longueur(a[k], b[k]) < 0.02, "{a:?} {b:?}");
     }
+    // De biais et sur une route coudée non plus, où qu'on l'ait posé.
+    let coudee = |f: Value| {
+        let mut v = site(0.45, r(f), false);
+        v["pente"]["routes"] = json!([{ "axe": [[-70.0, 4.0], [0.0, 0.0], [70.0, 3.0]], "largeur": 5.0 }]);
+        etude(v)
+    };
+    for (x, long, biais) in [(-22.0, 22.0, 0.0), (-20.0, 28.0, -5.0), (-14.0, 24.0, -7.0), (-8.0, 30.0, 4.0), (2.0, 20.0, -3.0)] {
+        let l = coudee(json!({ "p": [[x, -4.0], [x + long, -4.0 + biais]] }));
+        let a = bouts(&l);
+        let b = bouts(&coudee(json!({ "p": a })));
+        assert!((0..2).all(|k| longueur(a[k], b[k]) < 0.02), "{x} : {a:?} {b:?}");
+    }
     // Le bout droit tiré : le gauche reste, les places suivent.
     let long = etude(site(0.45, r(json!({ "p": [a[0], [a[1][0] + 10.0, a[1][1]]], "fixe": 0 })), false));
     let c = bouts(&long);

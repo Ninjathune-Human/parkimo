@@ -731,8 +731,19 @@ function drawFile() {
   ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.strokeStyle = C["glass-solid"]; ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = C.file; ctx.lineWidth = 4; ctx.stroke();
   [a, b].forEach((p, k) => { ctx.beginPath(); ctx.arc(p[0], p[1], k === tire ? 12 : 9, 0, Math.PI * 2); ctx.fillStyle = C.file; ctx.fill(); ctx.strokeStyle = C["glass-solid"]; ctx.lineWidth = 2; ctx.stroke(); });
 }
-// Après un déplacement, la position enregistrée est celle que le moteur a retenue.
-function syncFile() { if (site.file && fileOn()) site.file = { p: pte().file }; }
+// Prise du trait au point `q` de l'écran, en plan comme en 3D : un bout, ou le tout par le trait ou l'entrée.
+function priseFile(q, [a, b, entree]) {
+  const loin = (p) => Math.hypot(p[0] - q[0], p[1] - q[1]), k = loin(a) <= loin(b) ? 0 : 1;
+  return loin(k ? b : a) < (TACTILE ? 24 : 14) ? { kind: "fbout", k } : loin(entree) < 18 || distSeg(q, a, b)[0] < (TACTILE ? 14 : 10) ? { kind: "ffile" } : null;
+}
+// Le trait suit le pointeur depuis le point `w0` où il a été pris.
+const prendreFile = (hit, w0) => ({ kind: hit.kind, hit, w0, moved: false, orig: JSON.stringify(site), file0: pte().file, parti: pte().parti }); // le parti montré est gardé
+function tirerFile(d, w) {
+  const v = [w[0] - d.w0[0], w[1] - d.w0[1]], k = d.kind === "fbout" ? d.hit.k : -1;
+  site.file = { p: d.file0.map((p, i) => (k < 0 || i === k ? [p[0] + v[0], p[1] + v[1]] : p)), parti: d.parti, ...(k < 0 ? {} : { fixe: 1 - k }) };
+}
+// Au lâcher, la position enregistrée est celle que le moteur a retenue ; hors de portée, celle d'avant.
+function poserFile(d) { if (!pte()) { site.file = JSON.parse(d.orig).file; solve(false); } if (site.file && fileOn()) site.file = { p: pte().file, parti: d.parti }; updateSelbar(); }
 const slabOn = () => !!(layout && layout.ouvrage && VIS.structure && mode === "edit");
 // Rotation : pastille dans le prolongement du coin opposé aux repères de la trame (toujours dégagé).
 function slabRotHandle() { const o = slabObj(), d = layout.ouvrage.dalle[2], v = [d[0] - o.cx, d[1] - o.cy], k = 34 / view.s / (Math.hypot(v[0], v[1]) || 1); return [d[0] + v[0] * k, d[1] + v[1] * k]; }

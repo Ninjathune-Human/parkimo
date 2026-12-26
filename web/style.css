@@ -477,9 +477,20 @@ body:has(#ia:not([hidden])) #coupe { display: none; }
 /* Vue 3D : même place que le plan, sous les mêmes panneaux ; seuls restent les calques qu'elle montre. */
 #vue3d { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; visibility: hidden; opacity: 0; transition: opacity var(--fast) linear, visibility 0s var(--fast); }
 #vue3d:active { cursor: grabbing; }
+#vue3d.prise { cursor: move; }
 #vue3d:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 body.en3d #vue3d { visibility: visible; opacity: 1; transition: opacity var(--fast) linear; }
-body.en3d :is(#hint, #selbar), body:has(#reglages:not([hidden])) #hint { display: none; }
+/* Façade d'un parc en pente, tracée par-dessus la 3D. */
+#file3d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+body:not(.en3d) #file3d { display: none; }
+#file3d line { stroke: var(--file); stroke-width: 4; stroke-linecap: round; }
+#file3d .fond { stroke: var(--glass-solid); stroke-width: 7; }
+#file3d > circle { fill: var(--file); stroke: var(--glass-solid); stroke-width: 2; }
+#file3d g circle { fill: var(--ground); stroke: var(--label); stroke-width: 1.5; }
+#file3d g path { fill: none; stroke: var(--label); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#file3d g.on circle { fill: var(--accent); stroke: var(--ground); }
+#file3d g.on path { stroke: var(--ground); }
+body.en3d :is(#hint, #selbar:not(.file)), body:has(#reglages:not([hidden])) #hint { display: none; }
 #rendu { position: absolute; z-index: 2; left: var(--x0, 332px); top: calc(16px + env(safe-area-inset-top, 0px)); --c-h: 44px; --c-r: 12px; background: var(--glass); }
 #rendu button { min-width: 84px; }
 body:not(.en3d) #rendu { display: none; }
@@ -523,6 +534,7 @@ body:not(.en3d) #rendu { display: none; }
   #rendu { top: auto; left: 12px; bottom: calc(132px + var(--feuille, 0px) + env(safe-area-inset-bottom, 0px)); }
   #rendu button { min-width: 0; padding: 0 9px; }
   #selbar, #girbar { left: 12px; right: 12px; max-width: none; bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
+  body:not(.en3d):has(#selbar:not([hidden])) .fab, body.en3d:has(#selbar.file:not([hidden])) :is(.fab, #rendu) { visibility: hidden; } /* la barre les couvre */
   #coupe { left: 12px; right: 12px; bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-height: 500px) { #coupe-tete { display: none; } #coupe-vue { min-height: 0; } }
