@@ -84,6 +84,34 @@ with sync_playwright() as p:
                 pg.evaluate("ouvrirPartie('rampe')"); pg.wait_for_timeout(300); pg.wait_for_function(POSEE, timeout=30000)
                 a = pg.evaluate("(() => { const a = ancre(), r = vue3.cv.getBoundingClientRect(); return a && [vue3.toucher(a[0] + r.left, a[1] + r.top), !document.querySelector('#lien').hasAttribute('hidden')]; })()")
                 verifier(a and a[0] == "rampe" and a[1] == (nom != "iphone"), f"pente : la rampe est reliée à ses réglages ({a})"); pg.evaluate("fermerPartie()"); pg.wait_for_function(POSEE, timeout=30000)
+                # Le trait rouge se prend en 3D comme sur le plan, sans bouger la vue ; deux doigts posés dessus zooment.
+                F = lambda: pg.evaluate("({ f: pte().file, e: vue3.file().map((p) => vue3.ecran(p)), l: pte().longueur, main: !!site.file, v: [vue3.vue.x, vue3.vue.az, vue3.vue.s] })")
+                def tirer(a, z, n=8):
+                    P = [(a[0] + (z[0] - a[0]) * i / n, a[1] + (z[1] - a[1]) * i / n) for i in range(n + 1)]
+                    if tactile:
+                        s = ctx.new_cdp_session(pg); s.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": P[0][0], "y": P[0][1]}]})
+                        for q in P[1:]: s.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": q[0], "y": q[1]}]}); pg.wait_for_timeout(20)
+                        s.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+                    else:
+                        pg.mouse.move(*P[0]); verifier(pg.evaluate("vue3.cv.classList.contains('prise')"), "pente : le curseur annonce la prise"); pg.mouse.down(); [pg.mouse.move(*q) for q in P[1:]]; pg.wait_for_timeout(100); pg.mouse.up()
+                    pg.wait_for_timeout(500); pg.wait_for_function(POSEE, timeout=30000)
+                a = F(); u = [a["e"][1][i] - a["e"][0][i] for i in (0, 1)]; loin = lambda p, q: sum((x - y) ** 2 for x, y in zip(p, q)) ** 0.5
+                tirer(a["e"][1], [a["e"][1][i] - 0.4 * u[i] for i in (0, 1)]); c = F()
+                verifier(c["main"] and c["l"] < a["l"] - 5 and loin(c["f"][0], a["f"][0]) < 2.5 and c["v"] == a["v"], f"pente : un bout tiré raccourcit le parc, vue immobile ({a['l']} → {c['l']})")
+                pg.screenshot(path=str(out / f"3d-{nom}-position.png")); tirer(c["e"][2], [c["e"][2][i] + 0.2 * u[i] for i in (0, 1)]); g = F()
+                verifier(abs(g["l"] - c["l"]) < 0.1 and loin(g["f"][0], c["f"][0]) > 3, "pente : l'entrée déplace le parc"); verifier(min(loin(p, g["f"][0]) for p in pg.evaluate("pte().niveaux[0].dalle")) < 0.05, "pente : le trait est sur la façade")
+                verifier(pg.is_visible("#sel-auto") and pg.evaluate("document.querySelector('#selbar').getBoundingClientRect().right <= innerWidth"), "pente : la barre propose le placement automatique")
+                pg.evaluate("undo()"); pg.wait_for_function(POSEE, timeout=30000); verifier(loin(F()["f"][0], c["f"][0]) < 0.05, "pente : le déplacement s'annule")
+                if tactile:
+                    s = ctx.new_cdp_session(pg); e = F()["e"][2]; doigts = lambda genre, *P: s.send("Input.dispatchTouchEvent", {"type": genre, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(P)]})
+                    doigts("touchStart", e); doigts("touchStart", e, (e[0] + 60, e[1])); [doigts("touchMove", (e[0] - 4 * k, e[1]), (e[0] + 60 + 4 * k, e[1])) for k in range(1, 9)]; doigts("touchEnd"); h = F()
+                    verifier(h["v"][2] > 1.5 * c["v"][2] and loin(h["f"][0], c["f"][0]) < 0.05, "pente : deux doigts sur le trait zooment"); pg.click("#b-fit"); pg.wait_for_function(POSEE, timeout=30000)
+                    q = F()["e"][2]; pg.touchscreen.tap(*q); pg.wait_for_timeout(200)
+                else: pg.mouse.click(*F()["e"][2]); pg.wait_for_timeout(200)
+                pg.click("#sel-auto"); pg.wait_for_timeout(300); pg.wait_for_function(POSEE, timeout=30000); verifier(not F()["main"] and F()["l"] == a["l"], "pente : retour au placement automatique")
+                pg.click('#niv button[data-n="eclate"]'); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); verifier(not pg.is_visible("#file3d line:last-of-type") and not pg.is_visible("#selbar"), "pente : éclaté, le trait s'efface")
+                pg.click('#niv button[data-n="dernier"]'); pg.wait_for_timeout(150); pg.wait_for_function(POSEE); pg.click("#b-fit"); pg.wait_for_function(POSEE)
+        verifier(not pg.is_visible("#file3d line:last-of-type"), "hors pente, pas de trait")
         # Plate-forme : toucher le sol autour du parc l'ouvre ; la cote saisie déplace le parc ; le calage la rend.
         verifier(pg.evaluate("vue3.au(3, 7) === layout.plateforme.cote"), "le silo est à la cote de sa plate-forme")
         verifier(pg.evaluate("() => { const r = layout.plateforme.repere, q = new vue3.T.Vector3(...r, vue3.au(...r)); vue3.placer(); vue3.cam.updateMatrixWorld(); q.project(vue3.cam); const L = vue3.sous((q.x + 1) / 2 * vue3.w, (1 - q.y) / 2 * vue3.h); return L.includes('terrain') && partieDe('terrain') === 'plateforme'; }"), "la plate-forme se touche en 3D")

@@ -31,10 +31,21 @@ let BAREME = JSON.parse(JSON.stringify(BAREME_0));
 try { const sv = JSON.parse(localStorage.getItem("trame.bareme") || "null"); if (Array.isArray(sv) && sv.length === BAREME.length) sv.forEach((r, i) => { for (const k of ["t", "e"]) if (Array.isArray(r[k]) && r[k].length === 2 && r[k].every((v) => isFinite(v) && v >= 0)) BAREME[i][k] = r[k]; }); } catch (e) { /* stockage indisponible */ }
 function saveBareme() { try { localStorage.setItem("trame.bareme", JSON.stringify(BAREME)); } catch (e) { /* stockage indisponible */ } }
 function fmtEuro(v) { return v >= 1e6 ? (v / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " M€" : Math.round(v / 1e3).toLocaleString("fr-FR") + " k€"; }
+// iPadOS réduit les claviers « numeric » et « decimal » à une petite palette flottante. Un champ de type nombre, sans autre
+// indication, y ouvre le grand clavier sur ses chiffres.
+function grandClavier() {
+  if (!(navigator.maxTouchPoints > 1 && /iPad|Macintosh/.test(navigator.userAgent))) return;
+  const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  document.querySelectorAll("input[inputmode]").forEach((i) => {
+    const v = i.value; i.removeAttribute("inputmode"); i.type = "number"; i.step = "any";
+    Object.defineProperty(i, "value", { get, set(x) { set.call(this, String(x).replace(/\s/g, "").replace(",", ".")); } }); i.value = v;
+  });
+}
 function buildBareme() {
   const inp = (i, k, j) => `<input type="text" inputmode="numeric" autocomplete="off" data-i="${i}" data-k="${k}" data-j="${j}" value="${BAREME[i][k][j]}" aria-label="${k === "t" ? "Travaux seuls" : "Études et MOE"}, ${j ? "maximum" : "minimum"}, ${BAREME[i].a} à ${BAREME[i].b} places">`;
   $("#c-bar").innerHTML = '<tr><th>Places</th><th>Travaux seuls (€/place)</th><th>Avec études + MOE</th></tr>' + BAREME.map((r, i) =>
     `<tr data-i="${i}"><td>${r.a} à ${r.b}</td><td>${inp(i, "t", 0)} – ${inp(i, "t", 1)}</td><td>${inp(i, "e", 0)} – ${inp(i, "e", 1)}</td></tr>`).join("");
+  grandClavier();
 }
 $("#c-bar").addEventListener("input", (ev) => {
   const t = ev.target, v = parseFloat(String(t.value).replace(/\s/g, "").replace(",", ".")); if (!isFinite(v) || v < 0) return;
@@ -87,7 +98,7 @@ function syncParamsUI() {
   const auto = params.angle === null;
   $("#o-auto").setAttribute("aria-pressed", String(auto)); $("#o-fixed").setAttribute("aria-pressed", String(!auto));
   $("#o-range").hidden = auto; if (!auto) $("#o-range").value = Math.round(params.angle);
-  updateParties(); majVues();
+  bornerPas(); updateParties(); majVues();
 }
 // Niveau par lequel on entre dans un silo sur un terrain connu ; en automatique, celui que le calcul a retenu.
 function champEntree() {
@@ -107,6 +118,12 @@ for (const k of PKEYS) $("#p-" + k).addEventListener("input", (ev) => {
   const v = k in LIBRES && !ev.target.value.trim() ? LIBRES[k] : parseFloat(ev.target.value.replace(",", ".")); if (!isFinite(v)) return;
   if (k.startsWith("pf_cote")) figerCotes(); params[k] = v; if (k === "silo_niveaux") champsNiveaux(); clearTimeout(paramTimer); paramTimer = setTimeout(() => { lastAngle = null; solve(false); commit(); }, 120);
 });
+// Un de plus, un de moins : le champ reprend la main, comme s'il avait été rempli.
+document.querySelectorAll(".pas").forEach((g) => g.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-pas]"), i = g.querySelector("input"); if (!b) return;
+  i.value = Math.max(+i.dataset.min, Math.min(+i.dataset.max, Math.round(parseFloat(i.value) || 0) + +b.dataset.pas)); i.dispatchEvent(new Event("input")); bornerPas();
+}));
+function bornerPas() { document.querySelectorAll(".pas").forEach((g) => { const i = g.querySelector("input"), v = parseFloat(i.value); g.firstElementChild.disabled = v <= +i.dataset.min; g.lastElementChild.disabled = v >= +i.dataset.max; }); }
 $("#prog-seg").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-g]"); if (!b || b.dataset.g === params.programme) return;
   params.programme = b.dataset.g; syncParamsUI(); solve(false); commit();

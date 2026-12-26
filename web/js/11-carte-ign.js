@@ -16,7 +16,7 @@ const CAD_TYPES = { parcelles: "parcelle", bati: "batiment", feuilles: "feuille"
 const LAYER_DEFAULTS = {
   places: true, pvoirie: true, girations: true, noyaux: true, structure: true, facades: true, incendie: true, pietons: true, sens: true, ilots: true, rampes: true, pbati: true, servitudes: true, recul: true, vehicules: true, arbres: true,
   courbes: true, pentes: true,
-  ovoirie: true, bati: true, vegetation: true,
+  ovoirie: true, bati: true,
   photo: true, parcelles: true, numeros: true, feuilles: false, communes: true,
   girroues: true, girenv: true, girmarge: true, girconf: true, girplaces: true,
 };
@@ -30,7 +30,7 @@ let mineSite = null;  // « Mon site » mis de côté pendant la consultation d'
 // ---- Carte plein écran (mode « map »)
 const France = toMerc(2.6, 46.6);
 const mapv = { x: France[0], y: France[1], z: 6 };
-let mapRect = null, mapCad = true, mapStatus = { ok: 0, err: 0 };
+let mapRect = null, mapStatus = { ok: 0, err: 0 };
 const tiles = new Map();
 function mToS(x, y) { const r = mpp(mapv.z); return [W / 2 + (x - mapv.x) / r, H / 2 - (y - mapv.y) / r]; }
 function sToM(sx, sy) { const r = mpp(mapv.z); return [mapv.x + (sx - W / 2) * r, mapv.y - (sy - H / 2) * r]; }
@@ -60,8 +60,9 @@ function tileFailure() {
   if (tmsIdx < TMS.length - 1) { tmsIdx++; tiles.clear(); mapStatus = { ok: 0, err: 0 }; redraw(); }
   else $("#mapmsg").hidden = false;
 }
+// À la finesse de l'écran : sur un iPad ou un iPhone, un niveau de plus que la carte.
 function drawTiles(L, alpha) {
-  const tz = Math.max(0, Math.min(L.max, Math.round(mapv.z))), n = 2 ** tz, r = mpp(mapv.z), ts = 256 * 2 ** (mapv.z - tz);
+  const tz = Math.max(0, Math.min(L.max, Math.round(mapv.z + Math.log2(Math.min(2, DPR))))), n = 2 ** tz, r = mpp(mapv.z), ts = 256 * 2 ** (mapv.z - tz);
   const [x0, y1] = sToM(0, 0), [x1, y0] = sToM(W, H);
   const tx0 = Math.max(0, Math.floor((x0 + HALF) / (2 * HALF) * n)), tx1 = Math.min(n - 1, Math.floor((x1 + HALF) / (2 * HALF) * n));
   const ty0 = Math.max(0, Math.floor((HALF - y1) / (2 * HALF) * n)), ty1 = Math.min(n - 1, Math.floor((HALF - y0) / (2 * HALF) * n));
@@ -79,15 +80,88 @@ function drawTiles(L, alpha) {
   ctx.globalAlpha = 1;
 }
 function rectCorners(r) { return [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]]; }
+
+// ---- Cadastre et communes : mêmes traits fins et mêmes écritures sur la carte et sur le plan.
+const surPhoto = () => mode === "map" || (VIS.photo && !!basemap.img);
+function traitCadastre(couleur, l, tirets = []) {
+  ctx.lineJoin = "round"; ctx.setLineDash(tirets);
+  ctx.strokeStyle = surPhoto() ? "rgba(0, 0, 0, .4)" : C["cad-halo"]; ctx.lineWidth = l + 1; ctx.stroke();
+  ctx.strokeStyle = couleur; ctx.lineWidth = l; ctx.stroke(); ctx.setLineDash([]);
+}
+const police = (taille, graisse) => `${graisse} ${taille}px ${getComputedStyle(document.body).fontFamily}`;
+function ecrire(texte, s, taille, graisse, couleur) {
+  const photo = surPhoto(); ctx.font = police(taille, graisse); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  ctx.lineWidth = 2.4; ctx.strokeStyle = photo ? "rgba(0, 0, 0, .6)" : C["cad-halo"]; ctx.strokeText(texte, s[0], s[1]); ctx.fillStyle = photo ? "#FFF" : couleur; ctx.fillText(texte, s[0], s[1]);
+}
+// Numéro au milieu de sa parcelle, s'il y tient et si un nom de commune n'y est pas déjà.
+let nomsPoses = [];
+function numeroter(f, ecran, l, h) {
+  const t = f.p.numero ? String(+f.p.numero) : ""; if (!t || h < 13 || l < 6 * t.length + 6 || nomsPoses.some((n) => Math.abs(n.s[0] - ecran[0]) < n.l / 2 + 8 && Math.abs(n.s[1] - ecran[1]) < 15)) return;
+  ecrire(t, ecran, 10, 500, C["cad-label"]);
+}
+// Nom posé dans ce que l'on voit d'un territoire : au plus large s'il est vu en entier, sinon dans sa plus haute bande visible.
+function nommer(nom, anneaux, [x0, y0, x1, y1]) {
+  ctx.font = police(13, 600); const l = ctx.measureText(nom).width + 20, entier = anneaux.every((r) => r.every(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1)); let mieux = null;
+  for (let y = y0; y <= y1 && (entier || !mieux); y += 20) {
+    const X = []; for (const r of anneaux) r.forEach((a, i) => { const b = r[(i + 1) % r.length]; if ((a[1] > y) !== (b[1] > y)) X.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); });
+    X.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < X.length; k += 2) { const a = Math.max(X[k], x0), b = Math.min(X[k + 1], x1); if (b - a >= l && (!mieux || b - a > mieux.l)) mieux = { l: b - a, s: [(a + b) / 2, y] }; }
+  }
+  if (mieux) { ecrire(nom, mieux.s, 13, 600, C["cad-commune"]); nomsPoses.push({ s: mieux.s, l: l - 20 }); }
+}
+
+// ---- Terrain choisi sur la carte : parcelles touchées, ou contour tracé point par point (Mercator).
+const PARCELLES_Z = 16.6, MARGE = 80; // en deçà, trop de parcelles à l'écran ; autour du terrain, voies et relief voisins (m)
+let choix = "parcelles", terrainActuel = null, mapTrait = [], mapChoisies = new Set(), choixFait = false, aChoisir = null, lectureTimer = null;
+// Vecteurs de l'IGN lus au fil de la carte, par carreaux, une fois chacun.
+const lecture = (type, cote, garder, cle) => ({ type, cote, garder, cle, lus: new Set(), attente: 0, objets: new Map() });
+const CADASTRE = lecture("parcelle", 500, ["idu", "section", "numero", "contenance", "nom_com"], "idu"), COMMUNES = lecture("ADMINEXPRESS-COG-CARTO-PE.LATEST:commune", 20000, ["code_insee", "nom_officiel"], "code_insee");
+function lire(L) {
+  const [x0, y1] = sToM(0, 0), [x1, y0] = sToM(W, H), c = L.cote;
+  for (let i = Math.floor(x0 / c); i <= Math.floor(x1 / c); i++) for (let j = Math.floor(y0 / c); j <= Math.floor(y1 / c); j++) {
+    const k = i + "," + j, o = [i * c, j * c]; if (L.lus.has(k)) continue; L.lus.add(k); L.attente++;
+    const [w, s] = fromMerc(...o), [e, n] = fromMerc(o[0] + c, o[1] + c), loc = ([lon, lat]) => { const [x, y] = toMerc(lon, lat); return [x - o[0], y - o[1]]; }, ici = ([x, y]) => [x + o[0], y + o[1]];
+    wfs(L.type, `${s},${w},${n},${e},urn:ogc:def:crs:EPSG::4326`, () => {}).then((F) => {
+      for (const g of F) { const f = !L.objets.has(g.properties[L.cle]) && featureOf(g, loc, L.garder); if (f) L.objets.set(f.p[L.cle], { p: f.p, lp: ici(f.lp), polys: f.polys.map((q) => q.map((r) => r.map(ici))), bb: [...ici(f.bb), ...ici(f.bb.slice(2))] }); }
+    }).catch(() => L.lus.delete(k)).finally(() => { L.attente--; if (mode === "map") { preselection(); updateMapUI(); redraw(); } });
+  }
+}
+function lireCarte() { clearTimeout(lectureTimer); lectureTimer = setTimeout(() => { if (mode !== "map") return; if (mapv.z >= 11) lire(COMMUNES); if (mapv.z >= PARCELLES_Z) lire(CADASTRE); updateMapUI(false); }, 150); }
+const visibles = (L) => { const [x0, y1] = sToM(0, 0), [x1, y0] = sToM(W, H); return [...L.objets.values()].filter(({ bb }) => bb[2] > x0 && bb[0] < x1 && bb[3] > y0 && bb[1] < y1); };
+const parcelleA = ([x, y]) => [...CADASTRE.objets.values()].find((f) => x > f.bb[0] && x < f.bb[2] && y > f.bb[1] && y < f.bb[3] && f.polys.some((q) => q.reduce((d, r) => d !== pointInPoly([x, y], r), false)));
+const choisies = () => [...mapChoisies].map((k) => CADASTRE.objets.get(k)).filter(Boolean);
+// Parcelle cherchée par sa référence : choisie dès que le cadastre est lu.
+function preselection() { const f = aChoisir && parcelleA(aChoisir); if (f) { aChoisir = null; mapChoisies.add(f.p.idu); choixFait = true; cadrerZone(); } }
+// La zone importée suit le terrain, avec ses abords ; ses coins restent réglables.
+function cadrerZone() {
+  const P = choix === "trait" ? mapTrait : choisies().flatMap((f) => f.polys.flatMap((q) => q[0])); if (!P.length) { mapRect = null; return; }
+  const m = MARGE / cosAt(P[0][1]), X = P.map((p) => p[0]), Y = P.map((p) => p[1]); mapRect = { x0: Math.min(...X) - m, y0: Math.min(...Y) - m, x1: Math.max(...X) + m, y1: Math.max(...Y) + m };
+}
+const surfaceChoisie = () => (choix === "trait" ? Math.abs(polyArea(mapTrait.map(([x, y]) => [x - mapTrait[0][0], y - mapTrait[0][1]]))) * cosAt(mapTrait[0][1]) ** 2 : choisies().reduce((s, f) => s + (f.p.contenance || 0), 0));
+const terrainPret = () => (choix === "trait" ? mapTrait.length > 2 && surfaceChoisie() >= 100 : choisies().length > 0);
 function drawMap() {
   ctx.fillStyle = C.ground; ctx.fillRect(0, 0, W, H);
   drawTiles(ORTHO, 1);
-  if (mapCad && mapv.z >= 15) drawTiles(CADR, 0.95);
+  const pres = mapv.z >= PARCELLES_Z, F = pres ? visibles(CADASTRE) : [], r = mpp(mapv.z);
+  const chemin = (L) => { ctx.beginPath(); for (const f of L) for (const q of f.polys) for (const a of q) { a.forEach((p, i) => { const s = mToS(p[0], p[1]); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); }); ctx.closePath(); } };
+  if (mapv.z >= 15 && (!pres || CADASTRE.attente)) drawTiles(CADR, 0.7);
+  if (F.length) { chemin(F); traitCadastre(C["cad-photo"], 0.8); }
+  const actuel = !choixFait && terrainActuel;
+  if (actuel || (choix === "parcelles" && mapChoisies.size)) { chemin(actuel ? [{ polys: [[actuel]] }] : choisies()); ctx.fillStyle = C.accent; ctx.globalAlpha = 0.35; ctx.fill("evenodd"); ctx.globalAlpha = 1; traitCadastre(C.accent, 2.5); }
+  nomsPoses = [];
+  if (mapv.z >= 11) {
+    const N = visibles(COMMUNES); if (mapv.z < 15) { chemin(N); traitCadastre(C["cad-photo"], 1, [8, 4, 2, 4]); } // au-delà, ce tracé simplifié ne suit plus le terrain
+    for (const f of N) nommer(f.p.nom_officiel, f.polys.flatMap((q) => q.map((a) => a.map((p) => mToS(p[0], p[1])))), [16, 96, W - 16, H - 150]);
+  }
+  for (const f of F) numeroter(f, mToS(...f.lp), (f.bb[2] - f.bb[0]) / r, (f.bb[3] - f.bb[1]) / r);
+  if (choix === "trait" && mapTrait.length) {
+    const S = mapTrait.map((p) => mToS(p[0], p[1])); ctx.beginPath(); S.forEach((s, i) => (i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1])));
+    if (S.length > 2) { ctx.closePath(); ctx.fillStyle = C.accent; ctx.globalAlpha = 0.25; ctx.fill(); ctx.globalAlpha = 1; } traitCadastre(C.accent, 2.5); S.forEach((s) => squareHandle(s, false, 11));
+  }
   if (mapRect) {
     const a = mToS(mapRect.x0, mapRect.y1), b = mToS(mapRect.x1, mapRect.y0);
-    ctx.fillStyle = "rgba(8, 12, 10, .5)"; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ctx.fill("evenodd");
-    ctx.strokeStyle = C.accent; ctx.lineWidth = 2; ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
-    rectCorners(mapRect).forEach((c) => squareHandle(mToS(c[0], c[1]), true, 12));
+    ctx.beginPath(); ctx.rect(a[0], a[1], b[0] - a[0], b[1] - a[1]); traitCadastre("#FFF", 1.2, [6, 5]);
+    rectCorners(mapRect).forEach((c) => { const s = mToS(c[0], c[1]); ctx.beginPath(); ctx.arc(s[0], s[1], 5.5, 0, Math.PI * 2); ctx.fillStyle = "#FFF"; ctx.fill(); ctx.strokeStyle = "rgba(0, 0, 0, .4)"; ctx.lineWidth = 1; ctx.stroke(); });
   }
   const lat = fromMerc(mapv.x, mapv.y)[1] * Math.PI / 180;
   drawScale(1 / (mpp(mapv.z) * Math.cos(lat)));
@@ -97,26 +171,33 @@ function defaultRect(wm, hm, cx = mapv.x, cy = mapv.y) {
   mapRect = { x0: cx - w, y0: cy - h, x1: cx + w, y1: cy + h };
 }
 function photoZoom(r) { let z = ORTHO.max; while (z > 12 && Math.max(r.x1 - r.x0, r.y1 - r.y0) / mpp(z) > 4096) z--; return z; }
-function updateMapUI() {
-  $("#m-ok").disabled = !mapRect;
-  $("#m-cad").setAttribute("aria-pressed", String(mapCad)); $("#m-cad").classList.toggle("on", mapCad);
-  const info = $("#mapinfo");
-  if (!mapRect) { info.textContent = mapv.z < 14 ? "Cherchez le terrain de votre projet" : "Touchez Zone pour cadrer le terrain"; return; }
-  const k = cosAt((mapRect.y0 + mapRect.y1) / 2), w = (mapRect.x1 - mapRect.x0) * k, h = (mapRect.y1 - mapRect.y0) * k;
-  const area = w * h >= 10000 ? fmt1(w * h / 10000) + " ha" : fmtInt(w * h) + " m²";
-  info.textContent = `${fmtInt(w)} × ${fmtInt(h)} m, ${area}, photo ${nf2.format(mpp(photoZoom(mapRect)) * k)} m/pixel`;
+// Ce qu'il reste à faire, mis en avant tant que le terrain n'est pas choisi ; ensuite, ce qui est choisi.
+function updateMapUI(relire = true) {
+  if (relire) lireCarte();
+  const actuel = !choixFait && !!terrainActuel, n = choisies().length, s = terrainPret() ? surfaceChoisie() : 0, m2 = s >= 10000 ? fmt1(s / 10000) + " ha" : fmtInt(s) + " m²", info = $("#mapinfo"), invite = !actuel && !terrainPret();
+  for (const b of $("#m-choix").children) b.setAttribute("aria-pressed", String(b.dataset.c === choix));
+  $("#m-ok").disabled = !mapRect || invite; { const t = $("#m-ok").firstChild; t.firstChild.data = actuel ? "Mettre à jour" : "Étudier"; t.lastChild.textContent = actuel ? " le fond" : " ce terrain"; }
+  info.classList.toggle("invite", invite);
+  info.textContent = actuel ? "Touchez une parcelle pour l'ajouter ou la retirer" : !invite ? (choix === "trait" ? `${mapTrait.length} sommets, ${m2}` : `${n} parcelle${n > 1 ? "s" : ""}, ${m2}`)
+    : mapv.z < 14 ? "Cherchez l'adresse de votre terrain"
+    : choix === "trait" ? (mapTrait.length ? "Touchez pour poser le sommet suivant" : "Touchez la carte pour poser le premier sommet")
+    : mapv.z < PARCELLES_Z ? "Zoomez jusqu'aux parcelles" : CADASTRE.attente && !visibles(CADASTRE).length ? "Lecture du cadastre…" : "Touchez les parcelles de votre terrain";
 }
 const nf2 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function enterMap() {
   setMode("edit"); closeMenus(); setSel(null);
   mode = "map"; document.body.classList.add("mapmode"); $("#mapui").hidden = false; $("#mapmsg").hidden = true;
-  mapStatus = { ok: 0, err: 0 };
+  mapStatus = { ok: 0, err: 0 }; mapChoisies = new Set(); mapTrait = []; choix = "parcelles"; choixFait = false; aChoisir = null; mapRect = terrainActuel = null;
   if (basemap) {
     mapRect = { ...basemap.mrect };
     const span = Math.max(mapRect.x1 - mapRect.x0, mapRect.y1 - mapRect.y0);
     mapv.x = (mapRect.x0 + mapRect.x1) / 2; mapv.y = (mapRect.y0 + mapRect.y1) / 2;
     mapv.z = Math.min(19, Math.log2((2 * HALF) / 256 * Math.min(W, H) * 0.6 / span));
+    const { O, k } = basemap, carte = ([x, y]) => [x / k + O[0], y / k + O[1]];
+    for (const f of basemap.layers.parcelles) if (f.p.idu && !CADASTRE.objets.has(f.p.idu)) CADASTRE.objets.set(f.p.idu, { p: f.p, lp: carte(f.lp), polys: f.polys.map((q) => q.map((r) => r.map(carte))), bb: [...carte(f.bb), ...carte(f.bb.slice(2))] });
+    // Terrain déjà à l'étude : montré tel qu'il a été choisi.
+    if (exampleName === "mine" && site.parcel.length) { terrainActuel = outline().map(carte); if ((site.cadastre || []).length) mapChoisies = new Set(site.cadastre); else { choix = "trait"; mapTrait = site.parcel.map(carte); } }
   }
   updateMapUI(); redraw();
   if (!basemap && matchMedia("(pointer: fine)").matches) setTimeout(() => $("#q").focus(), 60);
@@ -126,14 +207,11 @@ function exitMap() {
   canvas.classList.remove("dragging"); redraw();
 }
 
-// Interaction carte : glisser pour se déplacer, coins et intérieur de l'emprise pour l'ajuster.
+// Interaction carte : glisser pour se déplacer, toucher pour choisir ; sommets et coins de la zone se glissent.
 function mapHit(sp) {
-  if (!mapRect) return null;
-  const cs = rectCorners(mapRect);
-  for (let k = 0; k < 4; k++) { const p = mToS(cs[k][0], cs[k][1]); if (Math.hypot(p[0] - sp[0], p[1] - sp[1]) < 20) return { kind: "mcorner", k }; }
-  const a = mToS(mapRect.x0, mapRect.y1), b = mToS(mapRect.x1, mapRect.y0);
-  if (sp[0] > a[0] && sp[0] < b[0] && sp[1] > a[1] && sp[1] < b[1]) return { kind: "mmove" };
-  return null;
+  const pres = (p, d) => { const s = mToS(p[0], p[1]); return Math.hypot(s[0] - sp[0], s[1] - sp[1]) < d; };
+  if (choix === "trait") { const k = mapTrait.findIndex((p) => pres(p, 18)); if (k >= 0) return { kind: "msommet", k }; }
+  const k = mapRect ? rectCorners(mapRect).findIndex((c) => pres(c, 20)) : -1; return k >= 0 ? { kind: "mcorner", k } : null;
 }
 function mapDown(sp) {
   closeResults();
@@ -141,21 +219,35 @@ function mapDown(sp) {
   drag = { kind: h ? h.kind : "mpan", k: h && h.k, sp, sp0: sp, start: mapRect && { ...mapRect }, moved: false };
   canvas.classList.add("dragging");
 }
+// Point du tracé, aimanté au sommet de parcelle voisin.
+function aimanter(sp) {
+  let mieux = sToM(...sp), d = 12; if (mapv.z < PARCELLES_Z) return mieux;
+  for (const f of visibles(CADASTRE)) for (const q of f.polys) for (const p of q[0]) { const s = mToS(p[0], p[1]), e = Math.hypot(s[0] - sp[0], s[1] - sp[1]); if (e < d) { d = e; mieux = p; } }
+  return mieux;
+}
 function mapMove(sp) {
   if (!drag) return;
   const dx = sp[0] - drag.sp[0], dy = sp[1] - drag.sp[1];
-  if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
   drag.moved = true;
   if (drag.kind === "mpan") { const r = mpp(mapv.z); mapv.x -= dx * r; mapv.y += dy * r; drag.sp = sp; }
-  else if (drag.kind === "mmove") {
-    const a = sToM(...drag.sp0), b = sToM(...sp), s = drag.start;
-    mapRect = { x0: s.x0 + b[0] - a[0], y0: s.y0 + b[1] - a[1], x1: s.x1 + b[0] - a[0], y1: s.y1 + b[1] - a[1] };
-  } else if (drag.kind === "mcorner") {
+  else if (drag.kind === "msommet") { mapTrait[drag.k] = aimanter(sp); choixFait = true; cadrerZone(); }
+  else if (drag.kind === "mcorner") {
     const opp = rectCorners(drag.start)[(drag.k + 2) % 4], p = sToM(...sp), min = 20 / cosAt(p[1]);
     const x0 = Math.min(opp[0], p[0]), x1 = Math.max(opp[0], p[0]), y0 = Math.min(opp[1], p[1]), y1 = Math.max(opp[1], p[1]);
     if (x1 - x0 > min && y1 - y0 > min) mapRect = { x0, y0, x1, y1 };
   }
   updateMapUI(); redraw();
+}
+// Toucher : une parcelle s'ajoute ou se retire ; en tracé, un sommet se pose ou se retire.
+function mapTap(d, sp) {
+  if (choix === "trait") { if (d.kind === "msommet") mapTrait.splice(d.k, 1); else mapTrait.push(aimanter(sp)); }
+  else {
+    if (mapv.z < PARCELLES_Z) { if (mapv.z >= 11) mapZoomAt(sp, 18); return; }
+    const f = parcelleA(sToM(...sp)); if (!f) return;
+    if (!mapChoisies.delete(f.p.idu)) mapChoisies.add(f.p.idu);
+  }
+  choixFait = true; cadrerZone(); updateMapUI(); redraw();
 }
 function mapZoomAt(sp, z) {
   const before = sToM(sp[0], sp[1]);
@@ -256,13 +348,10 @@ function markActive() { results.forEach((_, i) => { const b = $("#res-" + i); if
 function closeResults() { $("#results").hidden = true; $("#q").setAttribute("aria-expanded", "false"); }
 function pick(r) {
   closeResults(); $("#q").value = r.label; $("#q-clear").hidden = false; $("#q").blur();
-  [mapv.x, mapv.y] = toMerc(r.lon, r.lat); mapv.z = r.zoom;
-  if (r.kind !== "commune" && r.kind !== "poi") {
-    defaultRect(260, 200);
-    // L'emprise et ses poignées doivent tenir à l'écran, téléphone compris.
-    const fitZ = Math.log2(Math.min((W * 0.8) / (mapRect.x1 - mapRect.x0), (H * 0.6) / (mapRect.y1 - mapRect.y0)) * (2 * HALF) / 256);
-    mapv.z = Math.min(r.zoom, fitZ);
-  }
+  [mapv.x, mapv.y] = toMerc(r.lon, r.lat); mapv.z = Math.min(r.zoom, 18);
+  // Ailleurs, un autre terrain : on repart de zéro.
+  if (mapRect && Math.hypot((mapRect.x0 + mapRect.x1) / 2 - mapv.x, (mapRect.y0 + mapRect.y1) / 2 - mapv.y) > 1500) { mapRect = null; mapChoisies.clear(); mapTrait = []; choixFait = true; }
+  if (r.kind === "parcel") { choix = "parcelles"; aChoisir = [mapv.x, mapv.y]; preselection(); }
   updateMapUI(); redraw();
 }
 $("#q").addEventListener("input", (ev) => {
@@ -289,7 +378,7 @@ function progress(show, pct, text) {
 async function wfs(type, bbox, onCount) {
   const out = [];
   for (let start = 0, page = 0; page < 25; page++) {
-    const r = await fetch(GEO.wfs + "?" + new URLSearchParams({ SERVICE: "WFS", VERSION: "2.0.0", REQUEST: "GetFeature", TYPENAMES: "CADASTRALPARCELS.PARCELLAIRE_EXPRESS:" + type, OUTPUTFORMAT: "application/json", BBOX: bbox, COUNT: "1000", STARTINDEX: String(start) }));
+    const r = await fetch(GEO.wfs + "?" + new URLSearchParams({ SERVICE: "WFS", VERSION: "2.0.0", REQUEST: "GetFeature", TYPENAMES: type.includes(":") ? type : "CADASTRALPARCELS.PARCELLAIRE_EXPRESS:" + type, OUTPUTFORMAT: "application/json", BBOX: bbox, COUNT: "1000", STARTINDEX: String(start) }));
     if (!r.ok) throw new Error(type + " : HTTP " + r.status);
     const j = await r.json(), f = j.features || [];
     out.push(...f); onCount(out.length);
@@ -350,7 +439,7 @@ async function importArea() {
   // Vecteurs : Parcellaire Express (PCI), même emprise.
   const bbox = `${latS},${lonW},${latN},${lonE},urn:ogc:def:crs:EPSG::4326`;
   const loc = ([lon, lat]) => { const [x, y] = toMerc(lon, lat); return [+((x - O[0]) * k).toFixed(2), +((y - O[1]) * k).toFixed(2)]; };
-  const KEEP = { parcelles: ["idu", "section", "numero", "contenance", "nom_com", "code_insee"], bati: ["type"], feuilles: ["section", "feuille", "nom_com"], communes: [] };
+  const KEEP = { parcelles: ["idu", "section", "numero", "contenance", "nom_com", "code_insee"], bati: ["type"], feuilles: ["section", "feuille", "nom_com"], communes: ["nom_com"] };
   const vectors = Promise.all(Object.entries(CAD_TYPES).map(([key, type]) =>
     wfs(type, bbox, (c) => { count[key] = c; status(); })
       .then((fs) => [key, fs.map((f) => featureOf(f, loc, KEEP[key])).filter(Boolean)])
@@ -376,13 +465,30 @@ async function importArea() {
   computeOccupation(); computeContours();
   progress(false);
   saveBasemap();
+  if (choixFait && terrainPret()) poserTerrain(contourChoisi(), choix === "trait" ? [] : [...mapChoisies]);
   exitMap(); syncExample(); updateLayersUI(); lastAngle = null; setSel(null); solve(false); commit(); fit();
   const msgs = [];
   if (failed) msgs.push(`${failed} tuile${failed > 1 ? "s" : ""} photo manquante${failed > 1 ? "s" : ""}`);
   if (vecFailed) msgs.push("certaines couches cadastrales n'ont pas pu être chargées");
   if (relief === undefined) msgs.push("le relief n'a pas pu être chargé");
-  if (msgs.length || site.parcel.length) toast(msgs.join(", ") || "Fond mis à jour");
+  if (msgs.length || (site.parcel.length && !choixFait)) toast(msgs.join(", ") || "Fond mis à jour");
 }
+// Contour du terrain choisi sur la carte, dans le repère du fond importé.
+function contourChoisi() {
+  const loc = ([x, y]) => [+((x - basemap.O[0]) * basemap.k).toFixed(2), +((y - basemap.O[1]) * basemap.k).toFixed(2)];
+  if (choix === "trait") return [mapTrait.map(loc)];
+  const L = choisies().flatMap((f) => f.polys.map((q) => q[0].map(loc))), u = L.length > 1 ? Engine.union(L) : null;
+  return (u && u.rings && u.rings.length ? u.rings : L).map((r) => simplifyRing(r, 0.12));
+}
+// Le terrain devient la parcelle d'étude ; les objets posés dessus restent s'il s'agit du même endroit.
+function poserTerrain(anneaux, cadastre) {
+  const surface = (r) => Math.abs(polyArea(r)), ring = anneaux.reduce((m, r) => (surface(r) > surface(m) ? r : m)), garde = site.parcel.some((p) => pointInPoly(p, ring)) || ring.some((p) => pointInPoly(p, site.parcel));
+  const objets = garde ? { exclusions: site.exclusions, buildings: site.buildings, landscapes: site.landscapes, basins: site.basins } : { exclusions: [], buildings: [], landscapes: [], basins: [] }, acces = garde && site.entries[0] && site.entries[0].edge < site.parcel.length ? entryPoint(site.entries[0]) : null;
+  site = { ...objets, arcs: ring.map(() => 0), parcel: ring, setbacks: ring.map(() => 3), entries: [], cadastre };
+  const e = acces && nearEdge(acces); site.entries = [e ? { edge: e.i, t: Math.max(0.02, Math.min(0.98, e.t)) } : { edge: plusLongue(ring), t: ENTRY_T }]; exampleName = "mine";
+  toast(anneaux.length > 1 ? "Parcelles non contiguës : seule la plus grande emprise est conservée" : `${cadastre.length ? pluriel(cadastre.length, "parcelle") : "Terrain tracé"} à l'étude, ${fmtInt(surface(ring))} m²`);
+}
+const plusLongue = (P) => P.reduce((m, a, i) => { const b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return L > m.L ? { L, i } : m; }, { L: 0, i: 0 }).i;
 // Recale le site d'un ancien repère local vers le nouveau.
 function reframeSite(a, b) {
   const f = ([x, y]) => { const X = x / a.k + a.O[0], Y = y / a.k + a.O[1]; return [+((X - b.O[0]) * b.k).toFixed(3), +((Y - b.O[1]) * b.k).toFixed(3)]; };
@@ -391,6 +497,13 @@ function reframeSite(a, b) {
   site.landscapes = site.landscapes.map((e) => e.map((p) => [...f(p), ...p.slice(2)]));
   site.basins = (site.basins || []).map((e) => e.map((p) => [...f(p), ...p.slice(2)]));
   for (const o of site.buildings) { [o.cx, o.cy] = f([o.cx, o.cy]); o.w *= b.k / a.k; o.h *= b.k / a.k; }
+  // Placements à la main : dalle, file d'un parc en pente, escaliers, rampes, voies, traverses, trajectoire.
+  if (site.slab) [site.slab.cx, site.slab.cy] = f([site.slab.cx, site.slab.cy]);
+  if (site.file) site.file = { ...site.file, p: site.file.p.map(f) };
+  for (const e of [...(site.noyaux || []), ...(site.lanes || [])]) e.p = f(e.p);
+  for (const k of ["rampes", "noue_off"]) if (site[k]) site[k] = site[k].map((p) => p && f(p));
+  if (site.traverses) site.traverses = site.traverses.map((t) => t.map(f));
+  if (site.gir && site.gir.pts) site.gir.pts = site.gir.pts.map((p) => [...f(p), ...p.slice(2)]);
 }
 
 // ---- Persistance du fond (IndexedDB : la photo dépasse la taille admise par localStorage)
@@ -426,7 +539,7 @@ let VIS = layerVis(), PHOTO_OPACITY = VIS.opacity || 1;
 function saveVis() { try { localStorage.setItem("trame.layers", JSON.stringify({ ...VIS, opacity: PHOTO_OPACITY })); } catch (e) { /* stockage indisponible */ } }
 const baseShown = () => !!basemap && exampleName === "mine";
 
-// ---- Occupation du sol : voirie = emprise − parcelles − bâti ; le reste de l'emprise est de la végétation.
+// ---- Occupation du sol : voirie = emprise − parcelles − bâti.
 function computeOccupation() {
   if (!basemap || !Engine.ex) return;
   const L = basemap.layers, r = basemap.rect;
@@ -438,17 +551,8 @@ function computeOccupation() {
     for (const [x, y] of poly[0]) { bb[0] = Math.min(bb[0], x); bb[1] = Math.min(bb[1], y); bb[2] = Math.max(bb[2], x); bb[3] = Math.max(bb[3], y); }
     return { polys: [poly], bb, p: {} };
   };
-  basemap.occ = { voirie: out.voirie.map(feat), vegetation: out.vegetation.map(feat), areas: { voirie: out.voirie_area, vegetation: out.vegetation_area, bati: out.bati_area } };
+  basemap.occ = { voirie: out.voirie.map(feat), areas: { voirie: out.voirie_area, bati: out.bati_area } };
 }
-let vegPat = null;
-function vegPattern() {
-  if (vegPat) return vegPat;
-  const c = document.createElement("canvas"); c.width = c.height = 9 * DPR;
-  const g = c.getContext("2d"); g.strokeStyle = C.veg; g.lineWidth = 1.1 * DPR;
-  g.beginPath(); g.moveTo(0, 0); g.lineTo(c.width, c.height); g.moveTo(-c.width / 2, c.height / 2); g.lineTo(c.width / 2, c.height * 1.5); g.moveTo(c.width / 2, -c.height / 2); g.lineTo(c.width * 1.5, c.height / 2); g.stroke();
-  vegPat = ctx.createPattern(c, "repeat"); return vegPat;
-}
-
 // ---- Rendu du fond dans le plan
 function drawBasemap() {
   if (!baseShown()) return;
@@ -456,36 +560,33 @@ function drawBasemap() {
   const tl = toS([r.x0, r.y1]), br = toS([r.x1, r.y0]);
   if (VIS.photo && b.img) { ctx.globalAlpha = PHOTO_OPACITY; ctx.drawImage(b.img, tl[0], tl[1], br[0] - tl[0], br[1] - tl[1]); ctx.globalAlpha = 1; }
   ctx.save(); ctx.beginPath(); ctx.rect(tl[0], tl[1], br[0] - tl[0], br[1] - tl[1]); ctx.clip();
-  const [vx0, vy1] = toW(0, 0), [vx1, vy0] = toW(W, H);
+  const [vx0, vy1] = toW(0, 0), [vx1, vy0] = toW(W, H), photo = surPhoto();
   const inView = (bb) => !(bb[2] < vx0 || bb[0] > vx1 || bb[3] < vy0 || bb[1] > vy1);
   const path = (list) => { ctx.beginPath(); for (const f of list) if (inView(f.bb)) for (const poly of f.polys) for (const ring of poly) pathPoly(ring); };
   // Couche Occupation du sol
   if (b.occ && VIS.ovoirie && b.occ.voirie.length) { path(b.occ.voirie); ctx.fillStyle = C["occ-voirie"]; ctx.fill("evenodd"); }
-  if (b.occ && VIS.vegetation && b.occ.vegetation.length) {
-    path(b.occ.vegetation); ctx.fillStyle = C["veg-tint"]; ctx.fill("evenodd"); ctx.fillStyle = vegPattern(); ctx.fill("evenodd");
-  }
   if (VIS.bati && L.bati.length) {
     path(L.bati); ctx.fillStyle = C["cad-bati"]; ctx.fill("evenodd"); ctx.strokeStyle = C["cad-bati-edge"]; ctx.lineWidth = 1; ctx.stroke();
   }
   if (VIS.parcelles && L.parcelles.length) {
-    path(L.parcelles); ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = C.cad; ctx.lineWidth = 1.2; ctx.stroke();
+    path(L.parcelles); traitCadastre(photo ? C["cad-photo"] : C.cad, 0.8);
   }
   if (VIS.feuilles && L.feuilles.length) {
-    path(L.feuilles); ctx.setLineDash([10, 5]); ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = C["cad-sheet"]; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+    path(L.feuilles); traitCadastre(C["cad-sheet"], 1.4, [10, 5]);
   }
   if (VIS.communes && L.communes.length) {
-    path(L.communes); ctx.setLineDash([14, 4, 3, 4]); ctx.strokeStyle = C["cad-halo"]; ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = C["cad-commune"]; ctx.lineWidth = 2.5; ctx.stroke(); ctx.setLineDash([]);
+    path(L.communes); traitCadastre(photo ? C["cad-photo"] : C["cad-commune"], 1.6, [14, 4, 3, 4]);
   }
-  const font = getComputedStyle(document.body).fontFamily;
-  const label = (text, p, size, color) => { const s = toS(p); ctx.font = `600 ${size}px ${font}`; ctx.lineWidth = 3; ctx.strokeStyle = C["cad-halo"]; ctx.strokeText(text, s[0], s[1]); ctx.fillStyle = color; ctx.fillText(text, s[0], s[1]); };
-  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
-  if (VIS.numeros && VIS.parcelles) for (const f of L.parcelles) {
-    if (!inView(f.bb) || (f.bb[2] - f.bb[0]) * view.s < 26 || (f.bb[3] - f.bb[1]) * view.s < 14 || !f.p.numero) continue;
-    label(String(+f.p.numero), f.lp, 11, C["cad-label"]);
-  }
-  if (VIS.feuilles) for (const f of L.feuilles) if (inView(f.bb) && f.p.section && (f.bb[2] - f.bb[0]) * view.s > 60) label(f.p.section, f.lp, 15, C["cad-sheet"]);
+  nomsPoses = [];
+  // Nom des communes dans la partie visible de la zone, à côté de la colonne et du panneau.
+  const x0 = W < 760 ? 12 : $("#side").getBoundingClientRect().right + 12, x1 = W < 760 || $("#reglages").hidden ? W : $("#reglages").getBoundingClientRect().left, cadre = [Math.max(tl[0], x0), Math.max(tl[1] + 16, W < 760 ? $("#tete").getBoundingClientRect().bottom + 24 : 32), Math.min(br[0], x1 - 12), Math.min(br[1], H) - 16];
+  if (VIS.communes) for (const f of L.communes) if (inView(f.bb) && nomCommune(f)) nommer(f.nom, f.polys.flatMap((q) => q.map((r) => r.map(toS))), cadre);
+  if (VIS.numeros && VIS.parcelles) for (const f of L.parcelles) if (inView(f.bb)) numeroter(f, toS(f.lp), (f.bb[2] - f.bb[0]) * view.s, (f.bb[3] - f.bb[1]) * view.s);
+  if (VIS.feuilles) for (const f of L.feuilles) if (inView(f.bb) && f.p.section && (f.bb[2] - f.bb[0]) * view.s > 60) ecrire(f.p.section, toS(f.lp), 14, 600, C["cad-sheet"]);
   ctx.restore();
 }
+// Un fond importé avant que les noms ne soient lus les retrouve par ses parcelles.
+function nomCommune(f) { if (f.nom === undefined) { const q = basemap.layers.parcelles.find((p) => p.p.nom_com && f.polys.some((a) => pointInPoly(p.lp, a[0]))); f.nom = f.p.nom_com || (q ? q.p.nom_com : ""); } return f.nom; }
 function drawCadSel() {
   if (!sel || sel.type !== "cadastre" || !baseShown()) return;
   const f = basemap.layers.parcelles[sel.i]; if (!f) return;
@@ -526,10 +627,8 @@ function studyParcel(i, merge) {
     ring = out.rings[0]; split = out.rings.length > 1;
   } else ring = f.polys.reduce((m, p) => (Math.abs(polyArea(p[0])) > Math.abs(polyArea(m)) ? p[0] : m), f.polys[0][0]);
   ring = simplifyRing(ring, 0.12);
-  let li = 0, lb = 0;
-  ring.forEach((a, j) => { const b = ring[(j + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > lb) { lb = L; li = j; } });
   const keep = merge ? site : { exclusions: [], buildings: [], landscapes: [], basins: [] };
-  site = { ...keep, arcs: [], parcel: ring, setbacks: ring.map(() => 3), entries: [{ edge: li, t: ENTRY_T }], cadastre: [...(merge ? site.cadastre || [] : []), f.p.idu].filter(Boolean) };
+  site = { ...keep, arcs: [], parcel: ring, setbacks: ring.map(() => 3), entries: [{ edge: plusLongue(ring), t: ENTRY_T }], cadastre: [...(merge ? site.cadastre || [] : []), f.p.idu].filter(Boolean) };
   exampleName = "mine"; syncExample(); lastAngle = null; setSel(null); solve(false); commit();
   if (split) toast("Parcelles non contiguës : seule la plus grande emprise est conservée");
   else toast(merge ? `Parcelle ${cadName(f)} ajoutée, ${fmtInt(Math.abs(polyArea(ring)))} m²` : `Parcelle ${cadName(f)} à l'étude${params.pente ? "" : ", reculs de 3 m, accès sur la plus longue limite"}`);
@@ -562,11 +661,9 @@ $("#sel-merge").addEventListener("click", () => sel && sel.type === "cadastre" &
 // ---- Barre d'outils carte
 for (const b of ["#n-map", "#b-zone"]) $(b).addEventListener("click", () => { closeMenus(); enterMap(); });
 $("#m-back").addEventListener("click", exitMap);
-$("#m-rect").addEventListener("click", () => {
-  const k = cosAt(mapv.y), r = mpp(mapv.z) * k;
-  defaultRect(Math.max(80, Math.min(1500, W * 0.55 * r)), Math.max(60, Math.min(1500, H * 0.45 * r)));
-  updateMapUI(); redraw();
+$("#m-choix").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-c]"); if (!b || b.dataset.c === choix) return;
+  choix = b.dataset.c; choixFait = true; cadrerZone(); updateMapUI(); redraw();
 });
-$("#m-cad").addEventListener("click", () => { mapCad = !mapCad; updateMapUI(); redraw(); });
 $("#m-ok").addEventListener("click", importArea);
 

@@ -35,7 +35,6 @@ pub struct CadIn {
     pub communes: Vec<Feat>,
     pub bati: Vec<Feat>,
     pub voirie: Vec<PolyRings>,
-    pub vegetation: Vec<PolyRings>,
 }
 
 /// Insertion d'un bloc d'habillage, dans le repère local du plan.
@@ -586,9 +585,6 @@ pub fn export(inp: &ExportIn) -> ExportOut {
     for p in &c.voirie {
         w.area("OCC_VOIRIE", p, Some(&Fill::Solid));
     }
-    for p in &c.vegetation {
-        w.area("OCC_VEGETATION", p, Some(&veg_fill));
-    }
     // Bâti découpé à l'emprise (surfaces), contours cadastraux limités à l'emprise (lignes).
     let rect_mp = clip.map(|[x0, y0, x1, y1]| {
         MultiPolygon::new(vec![to_poly(&[
@@ -641,6 +637,12 @@ pub fn export(inp: &ExportIn) -> ExportOut {
         for p in &f.polys {
             for r in p {
                 w.ring_clipped("CAD_COMMUNES", r, clip);
+            }
+        }
+        if let (Some(l), Some(lp)) = (&f.label, f.lp) {
+            if label_ok(lp) {
+                let (x, y) = (w.tf)(lp[0], lp[1]);
+                w.text("CAD_COMMUNES", x, y, 6.0, l, true);
             }
         }
     }
@@ -1087,7 +1089,7 @@ mod tests {
                     label: Some("116".into()),
                     lp: Some([60.0, 40.0]),
                 }],
-                vegetation: vec![vec![
+                voirie: vec![vec![
                     vec![[-20.0, -20.0], [0.0, -20.0], [0.0, 0.0], [-20.0, 0.0]],
                     vec![[-15.0, -15.0], [-15.0, -5.0], [-5.0, -5.0], [-5.0, -15.0]],
                 ]],

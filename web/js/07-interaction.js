@@ -41,12 +41,16 @@ function hitTest(w) {
     if (dist2(w, slabRotHandle()) < h2 * 2) return { kind: "srotate" };
     const m = slabMids(o); for (let k = 0; k < 4; k++) if (dist2(w, m[k]) < h2 * 2) return { kind: "sresize", k };
   }
+  if (fileOn()) {
+    const f = priseFile(toS(w), [...pte().file, pte().porte].map(toS)); if (f) return f;
+  }
   // Rampe le long des allées : elle se glisse le long de sa rangée ou vers une autre.
   if (VIS.pvoirie && layout && !layout.error && layout.ouvrage && layout.ouvrage.implantation === "rangee") { const R = layout.ouvrage.rampes; for (let i = 0; i < R.length; i++) if (pointInPoly(w, R[i].q)) return { kind: "ramp", i }; }
   if (VIS.noyaux && coresOn()) { const N = layout.ouvrage.noyaux; for (let i = N.length - 1; i >= 0; i--) if (pointInPoly(w, N[i].q)) return { kind: "core", i }; }
   if (VIS.pbati) for (let i = site.buildings.length - 1; i >= 0; i--) if (dist2(w, doorGeom(site.buildings[i]).p) < h2 * 1.2) return { kind: "door", i };
-  for (let i = 0; i < site.entries.length; i++) if (site.entries[i].edge < site.parcel.length && dist2(w, entryPoint(site.entries[i])) < h2 * 1.3) return { kind: "entry", i };
-  for (let i = 0; i < site.parcel.length; i++) if (dist2(w, site.parcel[i]) < h2) return { kind: "vertex", i };
+  if (!fileOn()) for (let i = 0; i < site.entries.length; i++) if (site.entries[i].edge < site.parcel.length && dist2(w, entryPoint(site.entries[i])) < h2 * 1.3) return { kind: "entry", i };
+  // Sommet : sa zone de toucher laisse libre le milieu d'un côté court.
+  for (let i = 0, n = site.parcel.length; i < n; i++) { const p = site.parcel[i], l = Math.min(dist2(p, site.parcel[(i + 1) % n]), dist2(p, site.parcel[(i + n - 1) % n])); if (dist2(w, p) < Math.min(h2, 0.12 * l)) return { kind: "vertex", i }; }
   { let hit = null; eachRing((r, P) => { for (let i = 0; i < P.length && !hit; i++) { const ref = { ...r, i }, k = kOf(ref); if (k && dist2(w, arcKnob(ref)) < h2) hit = { kind: "arc", ref, s: Math.sign(k) }; } }, true); if (hit) return hit; }
   if (setbacksOn()) for (let i = 0; i < site.parcel.length; i++) { const e = edgeInfo(i); if (e.L * view.s >= 40 && dist2(w, setbackHandle(i)) < h2) return { kind: "setback", i }; }
   // Trait de la trajectoire : sélectionne le segment touché.
@@ -66,16 +70,18 @@ function setSel(s) { sel = s; updateSelbar(); redraw(); }
 function updateSelbar() {
   const bar = $("#selbar");
   if (sel && sel.type === "core" && !(coresOn() && layout.ouvrage.noyaux[sel.i])) sel = null;
-  if (!sel || (sel.type !== "cadastre" && sel.type !== "building" && sel.type !== "core" && !(sel.type === "slab" && slabObj()) && !(sel.type === "gir" && girEditable()))) { bar.hidden = true; $("#hint").style.opacity = ""; return; }
+  if (!sel || (sel.type !== "cadastre" && sel.type !== "building" && sel.type !== "core" && !(sel.type === "file" && fileOn()) && !(sel.type === "slab" && slabObj()) && !(sel.type === "gir" && girEditable()))) { bar.hidden = true; $("#hint").style.opacity = ""; return; }
   bar.hidden = false; $("#hint").style.opacity = "0";
+  bar.classList.toggle("file", sel.type === "file"); // en 3D, seule la position d'un parc en pente se règle
   bar.classList.toggle("gir", sel.type === "gir" && sel.e != null); // segment : sur téléphone, les réglages prennent la place du nom
   for (const id of ["#sel-arc", "#sel-rwrap", "#sel-tan"]) $(id).hidden = true;
   if (sel.type === "gir") { for (const id of ["#sel-study", "#sel-merge", "#sel-shape", "#sel-rot"]) $(id).hidden = true; girSelbar(); return; }
   const shape = $("#sel-shape"), rotb = $("#sel-rot");
   shape.hidden = sel.type !== "building"; rotb.hidden = sel.type !== "building" && sel.type !== "slab";
   rotb.textContent = sel.type === "slab" ? "Tourner les allées" : "Pivoter 90°";
-  $("#sel-auto").hidden = sel.type === "slab" ? !site.slab : sel.type !== "core" || !site.noyaux;
-  $("#sel-auto").textContent = sel.type === "core" ? "Placement automatique" : "Emprise automatique";
+  $("#sel-auto").hidden = sel.type === "slab" ? !site.slab : sel.type === "file" ? !site.file : sel.type !== "core" || !site.noyaux;
+  $("#sel-auto").textContent = sel.type === "slab" ? "Emprise automatique" : "Placement automatique";
+  if (sel.type === "file") { $("#sel-study").hidden = $("#sel-merge").hidden = true; $("#sel-what").textContent = "Position du parc"; $("#sel-dim").textContent = `${fmt1(pte().longueur)} m le long de la route`; return; }
   if (sel.type === "core") {
     const n = layout.ouvrage.noyaux[sel.i], ev = layout.ouvrage.evacuation;
     $("#sel-study").hidden = $("#sel-merge").hidden = true;
@@ -116,10 +122,12 @@ canvas.addEventListener("pointerdown", (ev) => {
   const hit = hitTest(w);
   drag = { kind: hit ? hit.kind : "pan", hit, sp, w0: w, moved: false, orig: JSON.stringify(site) };
   if (hit && (hit.kind === "smove" || hit.kind === "srotate" || hit.kind === "sresize")) { drag.slab0 = slabObj(); drag.noy0 = site.noyaux ? JSON.parse(JSON.stringify(site.noyaux)) : null; }
+  if (hit && (hit.kind === "fbout" || hit.kind === "ffile")) Object.assign(drag, prendreFile(hit, w));
   if (hit && hit.kind === "core") { coreAnim = null; drag.core = { n: layout.ouvrage.noyaux[hit.i] }; }
   if (hit && hit.kind === "ramp") { const q = layout.ouvrage.rampes[hit.i].q; drag.r0 = [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2]; }
   if (hit) {
     if (hit.kind === "move") setSel({ type: hit.type, i: hit.i });
+    else if (hit.kind === "fbout" || hit.kind === "ffile") setSel({ type: "file" });
     else if (hit.kind === "vertex") setSel({ type: "vertex", i: hit.i });
     else if (hit.kind === "entry") setSel({ type: "entry", i: hit.i });
     else if (hit.kind === "door") setSel({ type: "building", i: hit.i });
@@ -180,6 +188,7 @@ canvas.addEventListener("pointermove", (ev) => {
       if (best !== c.target) { c.target = best; c.tt = performance.now(); }
       redraw(); return;
     }
+    case "ffile": case "fbout": tirerFile(drag, w); break;
     case "vertex": site.parcel[h.i] = [snap(w[0], 0.1), snap(w[1], 0.1)]; break;
     case "setback": { const e = edgeInfo(h.i); const s = (w[0] - e.apex[0]) * e.n[0] + (w[1] - e.apex[1]) * e.n[1]; site.setbacks[h.i] = Math.max(0, Math.min(40, snap(s, 0.5))); break; }
     case "arc": { const e = edgeRef(h.ref); let sg = -((w[0] - e.mid[0]) * e.n[0] + (w[1] - e.mid[1]) * e.n[1]); sg -= h.s * KNOB / view.s; let k = Math.max(-ARC_MAX, Math.min(ARC_MAX, snap(sg / e.L, 0.005))); if (Math.abs(k) < 0.01) k = 0; setK(h.ref, k); break; }
@@ -240,12 +249,12 @@ function endPointer(ev) {
   if (pinch) { if (pointers.size < 2) pinch = null; return; }
   canvas.classList.remove("dragging");
   const d = drag; drag = null; if (!d) return;
-  if (mode === "map") return;
+  if (mode === "map") { if (!d.moved && ev.type === "pointerup") mapTap(d, sp); return; }
   if (d.kind === "core") { if (d.moved) dropCore(d.core); else if (W >= 760) ouvrirPartie("escaliers"); return; }
   const now = performance.now(), dbl = now - lastTap.t < 350 && Math.hypot(sp[0] - lastTap.x, sp[1] - lastTap.y) < 16;
   if (d.kind === "drawtap") { (mode === "gir" ? onGirTap : onDrawTap)(toW(sp[0], sp[1]), dbl, sp); lastTap = { t: now, x: sp[0], y: sp[1] }; return; }
   if (d.kind === "stroke") { if (girLen(d.stroke) >= 1) girStroke(d.stroke); else onGirTap(toW(sp[0], sp[1]), false, sp); return; }
-  if (d.moved) { if (girDrag(d)) girEdited(); else if (d.kind !== "pan") { solve(false); if (d.slab0) { syncSlab(); updateSelbar(); } commit(); markMine(); } return; }
+  if (d.moved) { if (girDrag(d)) girEdited(); else if (d.kind !== "pan") { solve(false); if (d.file0) poserFile(d); if (d.slab0) { syncSlab(); updateSelbar(); } commit(); markMine(); } return; }
   // Toucher simple
   lastTap = { t: dbl ? 0 : now, x: sp[0], y: sp[1] };
   // Double appui sur une rampe placée à la main : elle reprend sa place d'office.
@@ -268,12 +277,14 @@ function endPointer(ev) {
     if (h.kind === "evertex" && site[POLY[h.type]][h.i].length > 3) { removePolyVertex(h.type, h.i, h.k); return; }
     if (h.kind === "move" && POLY[h.type]) { const P = site[POLY[h.type]][h.i], nb = nearRing(P, (i) => vk(P[i]), toW(sp[0], sp[1])); if (nb && nb.d < HIT()) { insertPolyVertex(h.type, h.i, nb.i, nb.t); return; } }
   }
+  // Un côté touché se règle, même court : point, déplacement, arc. Sur la dalle, il faut le toucher de plus près.
+  const bord = !h || ["pedge", "setback", "cadastre", "slab"].includes(h.kind) ? bordA(sp, ev.pointerType === "mouse" || (h && h.kind === "slab") ? 12 : 22) : null;
+  setHoverEdge(bord); if (bord) { setSel(null); return; }
   const w = toW(sp[0], sp[1]);
   // Dans l'étude, une partie passe avant la parcelle cadastrale qui la porte.
   if (h && h.kind === "cadastre") { const id = pointInPoly(w, outline()) && partieSous(w); setSel(id ? null : { type: "cadastre", i: h.i }); if (id) ouvrirPartie(id); return; }
   const sous = !h || W >= 760 || h.kind === "slab" ? partieSous(w) : null;
   if (h && h.kind === "slab") { setSel({ type: "slab" }); if (sous) ouvrirPartie(sous); return; }
-  { const nb = nearAnyEdge(toW(sp[0], sp[1])); setHoverEdge(nb && nb.d * view.s < 12 && edgeRef(nb.ref).L * view.s >= 100 ? nb.ref : null); }
   if ((!h || h.kind === "pedge" || h.kind === "setback") && places.res && VIS.girplaces) { const k = stallAt(toW(sp[0], sp[1])); if (k >= 0) { openPlace(k); return; } }
   if (!h || h.kind === "pedge" || h.kind === "setback") setSel(null);
   if (sous && (!h || h.kind === "move")) ouvrirPartie(sous); else if (!h) fermerPartie();
@@ -347,7 +358,7 @@ function onDrawTap(w, dbl, sp) {
 }
 function finishDraft() {
   const P = draft.slice(); if (P.length < 3 || Math.abs(polyArea(P)) < 100) { toast("Parcelle trop petite"); return; }
-  let li = 0, lb = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > lb) { lb = L; li = i; } }
+  const li = plusLongue(P);
   site = { parcel: P, setbacks: P.map((_, i) => (i === li ? 5 : 3)), exclusions: [], buildings: [], landscapes: [], basins: [], entries: [{ edge: li, t: ENTRY_T }] };
   setMode("edit"); exampleName = "mine"; syncExample(); lastAngle = null; solve(false); commit(); fit(); toast("Parcelle créée, recul 5 m sur la limite la plus longue, 3 m ailleurs");
 }

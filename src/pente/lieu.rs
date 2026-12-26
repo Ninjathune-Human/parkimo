@@ -373,6 +373,12 @@ impl Lieu {
         } else {
             cote
         };
+        // Position donnée : la route est celle qu'elle longe.
+        let (cote, acces) = o.file.map_or((cote, acces), |f| {
+            let m = (v2(f.p[0][0], f.p[0][1]) + v2(f.p[1][0], f.p[1][1])) * 0.5;
+            let (_, q, i) = plus_pres(m, &[&p[..], &p[..1]].concat());
+            (i, q)
+        });
         let terrain = site
             .relief
             .as_ref()

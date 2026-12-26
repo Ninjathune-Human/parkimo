@@ -7,7 +7,7 @@ const DXF_LAYERS = {
   vehicules: ["HAB_VEHICULES"], arbres: ["HAB_ARBRES"],
   pbati: ["PRJ_BATIMENTS", "PRJ_ESPACES_VERTS", "PRJ_BASSIN_TALUS_HAUT", "PRJ_BASSIN_TALUS_BAS"], servitudes: ["PRJ_SERVITUDES"], recul: ["PRJ_RECUL"],
   courbes: ["TER_COURBES", "TER_COURBES_MAITRESSES", "TER_ALTITUDES"],
-  ovoirie: ["OCC_VOIRIE"], bati: ["OCC_BATI"], vegetation: ["OCC_VEGETATION"],
+  ovoirie: ["OCC_VOIRIE"], bati: ["OCC_BATI"],
   parcelles: ["CAD_PARCELLES"], numeros: ["CAD_NUMEROS"], feuilles: ["CAD_FEUILLES"], communes: ["CAD_COMMUNES"],
   girroues: ["GIR_TRAJECTOIRE", "GIR_ROUES"], girenv: ["GIR_CARROSSERIE", "GIR_VEHICULE"], girmarge: ["GIR_MARGE"], girconf: ["GIR_CONFLITS"],
 };
@@ -58,10 +58,9 @@ async function exportDxf() {
       emprise: [r.x0, r.y0, r.x1, r.y1],
       parcelles: L.parcelles.map((f) => f2(f, f.p.numero ? String(+f.p.numero) : null)),
       feuilles: L.feuilles.map((f) => f2(f, f.p.section)),
-      communes: L.communes.map((f) => f2(f)),
+      communes: L.communes.map((f) => f2(f, nomCommune(f))),
       bati: L.bati.map((f) => f2(f)),
       voirie: occ ? occ.voirie.flatMap((f) => f.polys) : [],
-      vegetation: occ ? occ.vegetation.flatMap((f) => f.polys) : [],
     };
     commune = (L.parcelles.find((f) => f.p.nom_com) || { p: {} }).p.nom_com || "";
   }

@@ -194,7 +194,7 @@ const PARCELLE_EXEMPLE = JSON.stringify(EXAMPLES.ruisseau().parcel);
 function accueil() {
   // Un exemple retouché reste un exemple tant que sa parcelle est la même.
   const mien = exampleName === "mine" && (!!basemap || JSON.stringify(site.parcel) !== PARCELLE_EXEMPLE), vide = !site.parcel.length, choisir = vide && baseShown() && mode !== "draw", h = $("#hint");
-  $("#b-zone").hidden = mien; $("#n-map").hidden = !mien; $("#b-export").classList.toggle("primary", mien); $("#n-blank").hidden = !mien && !mineSite && !basemap;
+  $("#b-zone").hidden = mien && !choisir; $("#b-zone").textContent = choisir ? "Choisir le terrain" : "Définir la zone de projet"; $("#n-map").hidden = !mien; $("#b-export").classList.toggle("primary", mien); $("#n-blank").hidden = !mien && !mineSite && !basemap;
   document.body.classList.toggle("vide", vide); h.classList.toggle("etape", choisir);
   h.textContent = mode === "draw" ? "Touchez pour placer les sommets, puis le premier pour fermer. Échap annule." : choisir ? "Touchez la parcelle de votre projet" : "Glissez sommets, reculs, accès et bâtiments. Touchez un bord pour ajouter un sommet ou l'arrondir.";
 }

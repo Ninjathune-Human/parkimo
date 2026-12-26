@@ -4,8 +4,8 @@
 let C = {};
 function readColors() {
   const cs = getComputedStyle(document.documentElement);
-  for (const k of ["glass-solid", "sep", "ground", "grid", "grid-strong", "parcel", "parcel-edge", "asphalt", "stripe", "island", "tree", "tree-edge", "building", "building-edge", "building-label", "slab", "excl", "setback", "pmr", "irve", "pmr-irve", "accent", "label", "label-2", "cad", "cad-halo", "cad-label", "cad-bati", "cad-bati-edge", "cad-sheet", "cad-commune", "veg", "veg-tint", "occ-voirie", "courbe", "label-3", "ok", "warn", "bad", "gir-wheel", "gir-body", "gir-body-edge"]) C[k] = cs.getPropertyValue("--" + k).trim();
-  hatch = null; vegPat = null;
+  for (const k of ["glass-solid", "sep", "ground", "grid", "grid-strong", "parcel", "parcel-edge", "asphalt", "stripe", "island", "tree", "tree-edge", "building", "building-edge", "building-label", "slab", "excl", "setback", "pmr", "irve", "pmr-irve", "accent", "label", "label-2", "cad", "cad-halo", "cad-label", "cad-bati", "cad-bati-edge", "cad-sheet", "cad-commune", "cad-photo", "file", "occ-voirie", "courbe", "label-3", "ok", "warn", "bad", "gir-wheel", "gir-body", "gir-body-edge"]) C[k] = cs.getPropertyValue("--" + k).trim();
+  hatch = null;
 }
 let hatch = null;
 function hatchPattern() {
@@ -624,7 +624,7 @@ function drawScale(pxPerM) {
   const len = m * pxPerM, narrow = W < 760;
   // Plan : en haut à droite, à côté du bouton de cadrage ou sous l'en-tête d'un téléphone ; carte : en bas à droite.
   const top = !narrow && mode !== "map";
-  const x = W - (narrow ? 16 : top ? 74 : 24) - len, y = top ? 44 : mode !== "map" ? Math.round($("#tete").getBoundingClientRect().bottom) + 26 : H - (narrow ? 96 : 30);
+  const x = (top && !$("#reglages").hidden ? $("#reglages").getBoundingClientRect().left - 16 : W - (narrow ? 16 : top ? 74 : 24)) - len, y = top ? 44 : mode !== "map" ? Math.round($("#tete").getBoundingClientRect().bottom) + 26 : H - (narrow ? 140 : 30);
   const text = m >= 1000 ? m / 1000 + " km" : m + " m";
   ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.lineTo(x + len, y - 5); ctx.moveTo(x + len / 2, y); ctx.lineTo(x + len / 2, y - 3);
   ctx.font = `600 11px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.lineJoin = "round";
@@ -721,6 +721,29 @@ function slabObj() {
   const d = ov.dalle;
   return { cx: (d[0][0] + d[1][0] + d[2][0] + d[3][0]) / 4, cy: (d[0][1] + d[1][1] + d[2][1] + d[3][1]) / 4, w: ov.longueur, h: ov.largeur, rot: site.slab ? site.slab.rot : ov.angle };
 }
+// Parc en pente : sa façade sur la route, un trait à deux poignées. Tirer un bout l'allonge ou le tourne, glisser le trait
+// ou l'entrée le déplace ; le moteur le pose au plus près, contre la route et sans déborder.
+const fileOn = () => !!(mode === "edit" && pte() && pte().file);
+const pointAcces = (en) => (fileOn() ? pte().porte : entryPoint(en));
+function versAval() { const [a, , , d] = pte().niveaux[0].dalle, l = Math.hypot(d[0] - a[0], d[1] - a[1]) || 1; return [(d[0] - a[0]) / l, (d[1] - a[1]) / l]; }
+function drawFile() {
+  if (!fileOn()) return; const [a, b] = pte().file.map(toS), tire = drag && drag.moved && drag.hit && drag.hit.kind === "fbout" ? drag.hit.k : -1;
+  ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.strokeStyle = C["glass-solid"]; ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = C.file; ctx.lineWidth = 4; ctx.stroke();
+  [a, b].forEach((p, k) => { ctx.beginPath(); ctx.arc(p[0], p[1], k === tire ? 12 : 9, 0, Math.PI * 2); ctx.fillStyle = C.file; ctx.fill(); ctx.strokeStyle = C["glass-solid"]; ctx.lineWidth = 2; ctx.stroke(); });
+}
+// Prise du trait au point `q` de l'écran, en plan comme en 3D : un bout, ou le tout par le trait ou l'entrée.
+function priseFile(q, [a, b, entree]) {
+  const loin = (p) => Math.hypot(p[0] - q[0], p[1] - q[1]), k = loin(a) <= loin(b) ? 0 : 1;
+  return loin(k ? b : a) < (TACTILE ? 24 : 14) ? { kind: "fbout", k } : loin(entree) < 18 || distSeg(q, a, b)[0] < (TACTILE ? 14 : 10) ? { kind: "ffile" } : null;
+}
+// Le trait suit le pointeur depuis le point `w0` où il a été pris.
+const prendreFile = (hit, w0) => ({ kind: hit.kind, hit, w0, moved: false, orig: JSON.stringify(site), file0: pte().file, parti: pte().parti }); // le parti montré est gardé
+function tirerFile(d, w) {
+  const v = [w[0] - d.w0[0], w[1] - d.w0[1]], k = d.kind === "fbout" ? d.hit.k : -1;
+  site.file = { p: d.file0.map((p, i) => (k < 0 || i === k ? [p[0] + v[0], p[1] + v[1]] : p)), parti: d.parti, ...(k < 0 ? {} : { fixe: 1 - k }) };
+}
+// Au lâcher, la position enregistrée est celle que le moteur a retenue ; hors de portée, celle d'avant.
+function poserFile(d) { if (!pte()) { site.file = JSON.parse(d.orig).file; solve(false); } if (site.file && fileOn()) site.file = { p: pte().file, parti: d.parti }; updateSelbar(); }
 const slabOn = () => !!(layout && layout.ouvrage && VIS.structure && mode === "edit");
 // Rotation : pastille dans le prolongement du coin opposé aux repères de la trame (toujours dégagé).
 function slabRotHandle() { const o = slabObj(), d = layout.ouvrage.dalle[2], v = [d[0] - o.cx, d[1] - o.cy], k = 34 / view.s / (Math.hypot(v[0], v[1]) || 1); return [d[0] + v[0] * k, d[1] + v[1] * k]; }
@@ -729,14 +752,18 @@ function slabMids(o) { const cs = objCorners(o); return cs.map((c, k) => [(c[0] 
 // Après une modification, l'emprise enregistrée prend les dimensions retenues par le moteur.
 function syncSlab() { const o = slabObj(); if (site.slab && o) site.slab = { cx: +o.cx.toFixed(3), cy: +o.cy.toFixed(3), w: o.w, h: o.h, rot: site.slab.rot }; }
 
+const BORD_MIN = 20; // côté le plus court que l'on règle (px) : en dessous, il faut zoomer
 // Boutons au milieu d'une limite survolée : ajouter un sommet, arrondir le segment. Sur la limite de
 // parcelle, ils passent côté extérieur, hors des poignées de recul et des places.
 function edgeBtns(r) {
-  const e = r && !(r.g === "gir" && !girEditable()) && edgeRef(r); if (!e || e.L * view.s < 100) return [];
-  const a = toS(e.apex), d = r.g === "parcel" ? EBTN.out : 0, m = [a[0] - e.n[0] * d, a[1] + e.n[1] * d];
+  const e = r && !(r.g === "gir" && !girEditable()) && edgeRef(r); if (!e || e.L * view.s < BORD_MIN) return [];
+  const a = toS(e.apex);
   // Boutons posés sur le segment, dans son inclinaison (écran) : « + » côté gauche (ou haut), arc côté droit.
   let ux = e.u[0], uy = -e.u[1]; if (ux < -1e-6 || (Math.abs(ux) <= 1e-6 && uy > 0)) { ux = -ux; uy = -uy; }
-  const ang = Math.atan2(uy, ux);
+  const ang = Math.atan2(uy, ux), G = EBTN.gap, au = (d) => [a[0] - e.n[0] * d, a[1] + e.n[1] * d], bord = canvas.getBoundingClientRect();
+  // Dehors, ils peuvent passer sous un panneau ou sortir de l'écran : ils se posent alors dedans.
+  const l = Math.abs(ux) * G + EBTN.r, h = Math.abs(uy) * G + EBTN.r, libre = ([x, y]) => [[-l, -h], [l, -h], [l, h], [-l, h]].every(([i, j]) => document.elementFromPoint(bord.left + x + i, bord.top + y + j) === canvas);
+  const m = r.g !== "parcel" ? a : libre(au(EBTN.out)) ? au(EBTN.out) : au(-EBTN.out);
   return [{ part: "add", x: m[0] - ux * EBTN.gap, y: m[1] - uy * EBTN.gap, ang, mx: m[0], my: m[1] }, { part: "move", x: m[0], y: m[1], ang, mx: m[0], my: m[1] }, { part: "curve", x: m[0] + ux * EBTN.gap, y: m[1] + uy * EBTN.gap, ang, mx: m[0], my: m[1] }];
 }
 // Icône de suppression près de l'élément sélectionné (poignée, accès ou objet entier).
@@ -773,11 +800,16 @@ function deleteHandle() {
 }
 function drawEdgeBtns() {
   if (mode !== "edit") return;
-  for (const b of edgeBtns(hoverEdge)) {
-    ctx.save(); ctx.translate(b.x, b.y);
+  const B = edgeBtns(hoverEdge); if (!B.length) return;
+  // Le segment réglé est surligné ; ses boutons lui sont reliés.
+  const e = edgeRef(hoverEdge), a = toS(e.apex); ctx.strokeStyle = C.accent; ctx.lineCap = "round"; ctx.lineWidth = 3; ctx.beginPath();
+  for (let j = 0; j <= 24; j++) { const s = toS(e.at(j / 24)); j ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); } ctx.stroke();
+  ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(B[1].x, B[1].y); ctx.stroke();
+  for (const b of B) {
+    ctx.save(); ctx.translate(b.x, b.y); ctx.scale(EBTN.r / 9, EBTN.r / 9);
     ctx.shadowColor = "rgba(0, 0, 0, .22)"; ctx.shadowBlur = 6; ctx.shadowOffsetY = 1.5;
     const on = b.part === "curve" && kOf(hoverEdge) !== 0;
-    ctx.beginPath(); ctx.arc(0, 0, EBTN.r, 0, Math.PI * 2); ctx.fillStyle = on ? C.accent : C["glass-solid"]; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fillStyle = on ? C.accent : C["glass-solid"]; ctx.fill();
     ctx.shadowColor = "transparent"; ctx.strokeStyle = C.sep; ctx.lineWidth = 1; ctx.stroke();
     ctx.strokeStyle = on ? C.ground : C.accent; ctx.lineWidth = 1.5; ctx.lineCap = "round"; ctx.beginPath();
     if (b.part === "add") { ctx.moveTo(-4, 0); ctx.lineTo(4, 0); ctx.moveTo(0, -4); ctx.lineTo(0, 4); }
@@ -794,9 +826,10 @@ function edgeBtnAt(sp) {
 function edgeUnder(sp) {
   if (mode !== "edit" || !site.parcel.length) return null;
   if (hoverEdge) { const b = edgeBtns(hoverEdge)[0]; if (b && Math.hypot(sp[0] - b.mx, sp[1] - b.my) <= EBTN.gap + EBTN.r + 8) return hoverEdge; }
-  const nb = nearAnyEdge(toW(sp[0], sp[1]));
-  return nb && nb.d * view.s < 12 && edgeRef(nb.ref).L * view.s >= 100 ? nb.ref : null;
+  return bordA(sp, 12);
 }
+// Côté à `tol` pixels au plus de ce point.
+function bordA(sp, tol) { const nb = nearAnyEdge(toW(sp[0], sp[1])); return nb && nb.d * view.s < tol && edgeRef(nb.ref).L * view.s >= BORD_MIN ? nb.ref : null; }
 function setHoverEdge(r) { if (!sameRef(r, hoverEdge)) { hoverEdge = r; redraw(); } }
 
 function drawHandles() {
@@ -819,12 +852,13 @@ function drawHandles() {
     ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(p[0], p[1]); ctx.stroke();
     ctx.beginPath(); ctx.arc(p[0], p[1], 5.5, 0, Math.PI * 2); ctx.fillStyle = on ? C.accent : C.ground; ctx.fill(); ctx.strokeStyle = C.accent; ctx.lineWidth = 1.8; ctx.stroke();
   } }, true);
-  // Accès
+  drawFile();
+  // Accès ; dans un parc en pente, l'entrée des voitures, posée sur la file.
   site.entries.forEach((en, i) => {
-    if (en.edge >= site.parcel.length) return;
-    const p = toS(entryPoint(en)), on = sel && sel.type === "entry" && sel.i === i;
+    if (en.edge >= site.parcel.length || (fileOn() && i)) return;
+    const p = toS(pointAcces(en)), on = sel && (sel.type === "file" || (sel.type === "entry" && sel.i === i));
     ctx.beginPath(); ctx.arc(p[0], p[1], 9, 0, Math.PI * 2); ctx.fillStyle = on ? C.accent : C.ground; ctx.fill(); ctx.strokeStyle = on ? C.ground : C.label; ctx.lineWidth = 1.5; ctx.stroke();
-    const nn = edgeInfo(en.edge).nAt(en.t);
+    const nn = fileOn() ? versAval() : edgeInfo(en.edge).nAt(en.t);
     arrow(p[0], p[1], nn[0], -nn[1], 4, on ? C.ground : C.label, 1.6);
   });
   // Sommets de parcelle

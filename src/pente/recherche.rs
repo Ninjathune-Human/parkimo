@@ -3,8 +3,8 @@
 
 use super::lieu::{abscisses, plus_pres, point_a, Lieu};
 use super::parc::{rampe, recul, Cadre, Gabarit, Parc, Profil};
-use super::Pente;
-use crate::geom::V2;
+use super::{FileIn, Pente};
+use crate::geom::{v2, V2};
 use crate::model::Params;
 
 /// Plus longue file étudiée (m).
@@ -13,6 +13,10 @@ const FILE_MAX: f64 = 120.0;
 const ETAGE_MAX: f64 = 4.5;
 /// Angles essayés entre la file et la route (degrés), avant réglage fin ; un sur deux en calcul rapide.
 const ANGLES: std::ops::RangeInclusive<i32> = -15..=15;
+/// Autour d'une position donnée : glissement (m) et rotation (degrés) essayés, portiques en moins.
+const GLISSER: i32 = 40;
+const TOURNER: i32 = 30;
+const RACCOURCIR: usize = 8;
 /// Débord admis d'un essai avant réglage fin (m).
 const JEU: f64 = 0.8;
 
@@ -148,7 +152,75 @@ impl Recherche<'_> {
         Some(Essai { cout: e.cout + cout_rampe(r.l, r.p), ..e })
     }
 
+    /// La file au plus près de la position donnée par le concepteur : ce qui tient, rampe comprise, et
+    /// dont les bouts s'écartent le moins de ceux qu'il a posés.
+    fn placer_pres(&self, f: FileIn) -> Option<Cadre> {
+        let axe = &self.lieu.route.axe;
+        let [a, b] = f.p.map(|q| v2(q[0], q[1]));
+        let abscisse = |q: V2| {
+            let (_, r, i) = plus_pres(q, axe);
+            self.cumul[i] + (r - axe[i]).len()
+        };
+        let (a, b) = if abscisse(b) < abscisse(a) { (b, a) } else { (a, b) };
+        let fixe = f.fixe.map(|k| if (a - v2(f.p[0][0], f.p[0][1])).len() < 1e-9 { k } else { 1 - k });
+        let voulu = (b - a).len();
+        let pas = self.o.travee() as f64 * self.p.stall_w;
+        let k0 = (((voulu.min(FILE_MAX) - self.gabarit.bouts()) / pas).round() as usize).max(1);
+        // L'abscisse d'où cette file a été posée : son milieu en est à la perpendiculaire de la file. Une position rendue
+        // par le moteur est ainsi son propre premier essai.
+        let (u, centre) = ((b - a).norm(), (a + b) * 0.5);
+        let milieu = (0..30).fold(abscisse(centre), |m, _| m + (centre - point_a(axe, &self.cumul, m)).dot(u));
+        // Écart de chaque bout, le long de la file seulement : elle touche toujours la route.
+        let mut essais: Vec<(f64, usize, f64, f64)> = Vec::new();
+        for k in k0.saturating_sub(RACCOURCIR).max(1)..=k0 {
+            let l = k as f64 * pas + self.gabarit.bouts();
+            let corde = |m: f64| (point_a(axe, &self.cumul, m + l / 2.0) - point_a(axe, &self.cumul, m - l / 2.0)).norm();
+            for dm in -4 * GLISSER..=4 * GLISSER {
+                let m = milieu + 0.25 * dm as f64;
+                let (c, t) = (point_a(axe, &self.cumul, m), corde(m));
+                let tourne = (t.x * u.y - t.y * u.x).atan2(t.dot(u)).to_degrees();
+                for da in -TOURNER..=TOURNER {
+                    let angle = tourne + da as f64;
+                    if angle.abs() > TOURNER as f64 {
+                        continue;
+                    }
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    let v = t.rot(cos, sin);
+                    let ecart = |bout: V2, s: f64| ((c + v * s - bout).dot(v)).abs();
+                    let (ea, eb) = (ecart(a, -l / 2.0), ecart(b, l / 2.0));
+                    // Un degré vaut son effet au bout de la file.
+                    let e = match fixe {
+                        Some(0) => 3.0 * ea + eb,
+                        Some(_) => ea + 3.0 * eb,
+                        None => ea + eb + 2.0 * (voulu - l).abs(),
+                    } + (da as f64).to_radians().abs() * l;
+                    essais.push((e, k, m, angle));
+                }
+            }
+        }
+        essais.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut rampes = 0;
+        for (_, k, m, angle) in essais {
+            let poses = [false, true].into_iter().filter(|&r| !r || self.gabarit.bas.is_some());
+            let tient: Vec<Essai> = poses.filter_map(|r| self.poser(k, m, angle, r)).filter(|e| e.recul > self.o.recul - 0.005).collect();
+            if tient.is_empty() {
+                continue;
+            }
+            rampes += 1;
+            if let Some(e) = tient.into_iter().filter_map(|e| self.avec_rampe(e)).min_by(|x, y| x.cout.total_cmp(&y.cout)) {
+                return Some(e.cadre);
+            }
+            if rampes > 60 {
+                break;
+            }
+        }
+        None
+    }
+
     fn placer(&self) -> Option<Cadre> {
+        if let Some(f) = self.o.file {
+            return self.placer_pres(f);
+        }
         let travee = self.o.travee();
         let places = |k: usize| self.gabarit.repartir(k * travee, self.p).map_or(0, |r| r.places);
         // Devant la route : l'étendue de la parcelle projetée sur l'axe.

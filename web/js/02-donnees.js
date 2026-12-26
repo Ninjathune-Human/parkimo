@@ -44,7 +44,8 @@ let SKEL = false; // squelette des voies affiché (réglage de présentation, ho
 const PILL = { w: 68, h: 32 }; // pastilles du squelette
 let pills = []; // pastilles posées au dernier dessin (centres écran), pour le toucher
 let hoverEdge = null; // limite de parcelle survolée (ou touchée) : porte les boutons Sommet / Courbe
-const EBTN = { r: 9, gap: 22, out: 16 }; // `out` : décalage vers l'extérieur sur la limite de parcelle
+const TACTILE = matchMedia("(pointer: coarse)").matches;
+const EBTN = TACTILE ? { r: 14, gap: 34, out: 30 } : { r: 9, gap: 22, out: 16 }; // `out` : décalage vers l'extérieur sur la limite de parcelle
 try { NSKEL = localStorage.getItem("trame.nskel") === "1"; } catch (e) { /* stockage indisponible */ }
 try { SKEL = localStorage.getItem("trame.skel") === "1"; } catch (e) { /* stockage indisponible */ }
 

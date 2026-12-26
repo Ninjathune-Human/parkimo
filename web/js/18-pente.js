@@ -17,7 +17,7 @@ function penteInput() {
     batis: p.pente_batis === false ? [] : pres(abords ? abords.batis : base && base.layers.bati).map((f) => f.contour),
     places: Math.max(0, Math.round(p.pente_places)), largeur_route: p.pente_route, travee: Math.min(4, Math.max(1, Math.round(p.pente_travee))), portee: p.pente_portee,
     hauteur: Math.max(0, p.pente_hauteur), recul: Math.max(0, p.pente_recul), rampe_max: p.pente_max / 100, trottoir: p.pente_trottoir, etage: Math.max(0, p.pente_etage), poteau: p.pente_poteau,
-    parti: p.pente_parti === "auto" ? null : p.pente_parti,
+    parti: p.pente_parti !== "auto" ? p.pente_parti : (site.file && site.file.parti) || null, file: site.file || null,
   };
 }
 
@@ -176,7 +176,7 @@ $("#p-pente_batis").addEventListener("change", (ev) => { params.pente_batis = ev
 $("#coupe-i").addEventListener("input", (ev) => { coupeI = +ev.target.value; updateCoupe(); redraw(); });
 $("#partis").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-p]"); if (!b || b.getAttribute("aria-checked") === "true") return;
-  params.pente_parti = b.dataset.p; coupeI = null; solve(false); commit();
+  params.pente_parti = b.dataset.p; if (site.file) delete site.file.parti; coupeI = null; solve(false); commit();
 });
 
 // Coupe au droit d'un portique, dessinée par le moteur : mise à l'échelle du panneau.

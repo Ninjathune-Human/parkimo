@@ -4,8 +4,10 @@
 function solve(quick) {
   if (!Engine.ex || site.parcel.length < 3) { layout = null; gir = null; updateStats(quick); redraw(); return; }
   const t0 = performance.now();
+  const avant = layout;
   try { layout = Engine.solve(engineInput(quick, false, !!quick)); } catch (e) { layout = { error: String(e) }; }
   lastMs = performance.now() - t0;
+  if (quick && drag && drag.file0 && !pte()) layout = avant; // hors de portée : le parc attend au dernier endroit où il tient
   if (!quick && layout && !layout.error) lastAngle = layout.angle;
   // Parc en pente, ou passerelle vers un étage : le moteur a pu déplacer l'entrée le long de la voie.
   const ac = !quick && layout && ((layout.pente && layout.pente.acces) || (layout.ouvrage && layout.ouvrage.arrivee && layout.ouvrage.arrivee.entree)), en = site.entries[0];

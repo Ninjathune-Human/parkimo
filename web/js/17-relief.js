@@ -159,7 +159,12 @@ function drawSteep() {
   ctx.restore();
 }
 let contourPaths = null; // courbes tracées une fois pour toutes dans le repère du plan
+// Les courbes laissent lire le nom des communes.
 function drawContours() {
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); for (const n of nomsPoses) ctx.rect(n.s[0] - n.l / 2 - 5, n.s[1] - 10, n.l + 10, 20);
+  ctx.clip("evenodd"); tracerCourbes(); ctx.restore();
+}
+function tracerCourbes() {
   const c = baseShown() && VIS.courbes && basemap.contours;
   if (!c) return;
   if (!contourPaths || contourPaths.of !== c) {
