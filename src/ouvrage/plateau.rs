@@ -32,7 +32,7 @@ pub enum Densite {
 }
 
 /// Implantation des rampes droites entre niveaux (voir `docs/corpus-rampes.md`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Implantation {
     /// Celle qui garde le plus de places par niveau courant.
@@ -78,6 +78,9 @@ pub enum Implantation {
     /// portes), les allées passant autour : sur un plan carré, le parking entoure la tour.
     #[serde(rename = "helice_anneau")]
     HeliceAnneau,
+    /// Un seul module et, le long de sa façade haute, hors des rangées, une rampe droite à double sens : le
+    /// plus étroit des parcs à rampe.
+    Laterale,
 }
 
 impl Implantation {
@@ -94,6 +97,7 @@ impl Implantation {
             Implantation::HeliceFacade => "helice_facade",
             Implantation::HeliceCentre => "helice_centre",
             Implantation::HeliceAnneau => "helice_anneau",
+            Implantation::Laterale => "laterale",
         }
     }
 }
@@ -207,6 +211,22 @@ impl Gabarit {
             self.bout()
         }
     }
+    /// Rampe à double sens le long d'un seul module.
+    pub fn laterale(&self) -> bool {
+        self.rampe.is_some() && self.implantation == Implantation::Laterale
+    }
+    /// Rampe latérale : ses deux bords en travers. Sa voie côté module est à deux rayons de giration de l'allée :
+    /// 13,00 m de demi-tour, à 2,00 m du bord de l'allée d'un côté, à 1,50 m de celui de la rampe de l'autre.
+    fn bande_laterale(&self) -> (f64, f64) {
+        let demi_tour = self.d + giration::marge() + 2.0 * giration::rayon() - giration::demi_droite();
+        let v0 = self.facade + demi_tour.max(self.module() + self.pv);
+        (v0, v0 + nf::VOIE_DROITE_DOUBLE_SENS.v + 2.0 * (self.rampe_largeur - nf::VOIE_DROITE_SENS_UNIQUE.v).max(0.0))
+    }
+    /// Longueur de dalle qu'il faut à une rampe latérale de `lr` mètres : une allée transversale et un quart de
+    /// tour à chaque bout.
+    fn longueur_laterale(&self, lr: f64) -> f64 {
+        lr + 2.0 * (self.facade + self.pu + giration::marge() + giration::rayon())
+    }
     /// Tours hélicoïdales hors de la dalle.
     pub fn exterieur(&self) -> bool {
         self.rampe.is_some() && self.implantation == Implantation::HeliceExt
@@ -247,7 +267,7 @@ impl Gabarit {
             let ve = self.large(neufert::HELICE_VOIE_EXT);
             return self.pu + self.large(neufert::HELICE_BORDURE) + ve - giration::demi_droite() - self.allee / 4.0 + self.allee;
         }
-        if self.rives || (self.rampe.is_some() && self.implantation == Implantation::Pignon) {
+        if (self.rives && !self.laterale()) || (self.rampe.is_some() && self.implantation == Implantation::Pignon) {
             self.d + self.allee_x1()
         } else {
             self.pu + self.allee_x1()
@@ -269,6 +289,10 @@ pub fn travers(g: &Gabarit, larg: f64) -> Option<Travers> {
         // Deux demi-plateaux d'un module et leur joint.
         let largeur = 2.0 * g.facade + 2.0 * m + g.joint();
         return (larg + 1e-9 >= largeur).then_some(Travers { modules: 2, demi: false, largeur });
+    }
+    if g.laterale() {
+        let largeur = g.bande_laterale().1 + g.pv + g.facade;
+        return (larg + 1e-9 >= largeur).then_some(Travers { modules: 1, demi: false, largeur });
     }
     let dispo = larg - 2.0 * g.facade;
     if dispo <= 0.0 {
@@ -326,7 +350,15 @@ pub fn lignes_v(g: &Gabarit, t: &Travers) -> Vec<f64> {
         .map(|k| (g.vb(k - 1) + m, g.vb(k)))
         .collect();
     let mut out = vec![g.facade + g.pv / 2.0];
+    if g.laterale() {
+        // Une file derrière la rangée haute, entre le module et la rampe.
+        if g.densite == Densite::Courte {
+            out.extend([g.facade + d - r, g.facade + m - d + r]);
+        }
+        out.push(g.facade + m + g.pv / 2.0);
+    }
     match g.densite {
+        _ if g.laterale() => {}
         Densite::Longue => out.extend(dos.iter().map(|&(a, b)| (a + b) / 2.0)),
         Densite::Moyenne => {
             for &(a, b) in &dos {
@@ -388,6 +420,9 @@ pub fn dimensions_proches(g: &Gabarit, larg: f64, l: f64) -> (f64, f64) {
     if g.en_u() {
         best = 2.0 * g.facade + 2.0 * m + g.joint();
     }
+    if g.laterale() {
+        best = g.bande_laterale().1 + g.pv + g.facade;
+    }
     let (debut, debut2) = (g.facade + g.bout(), g.facade + g.bout2());
     let k = ((l - debut - debut2) / g.w).round().max(1.0);
     (best, debut + debut2 + k * g.w)
@@ -409,22 +444,22 @@ pub fn compte(g: &Gabarit, larg: f64, l: f64) -> Option<(usize, Travers, Long)> 
     Some((n, t, lo))
 }
 
-type Evaluation = Option<(bool, usize, Travers, Long)>;
+pub type Evaluation = Option<(bool, usize, Travers, Long, Option<Implantation>)>;
 
-/// Pour la recherche : rampes placées (ou inutiles), places d'un niveau courant. Un plateau où les
+/// Pour la recherche : rampes placées (ou inutiles), places d'un niveau courant, dimensions et implantation. Un plateau où les
 /// rampes demandées ne tiennent pas passe après tous ceux où elles tiennent. Avec des rampes, le
 /// plateau ne dépend que des modules et des places par rangée (des deux implantations) : un même
 /// découpage n'est construit qu'une fois.
-type Cle = (u32, bool, [u32; 6], bool);
+pub type Cle = (u32, bool, [u32; 7], [bool; 2]);
 
-fn evalue(g: &Gabarit, larg: f64, l: f64, memo: &mut std::collections::HashMap<Cle, Evaluation>) -> Evaluation {
+pub fn evalue(g: &Gabarit, larg: f64, l: f64, memo: &mut std::collections::HashMap<Cle, Evaluation>) -> Evaluation {
     if g.rampe.is_none() {
-        return compte(g, larg, l).map(|(n, t, lo)| (true, n, t, lo));
+        return compte(g, larg, l).map(|(n, t, lo)| (true, n, t, lo, None));
     }
     let t = travers(&Gabarit { implantation: Implantation::Rangee, ..*g }, larg)?;
     let gi = |i: Implantation| Gabarit { implantation: i, ..*g };
     let n = |i: Implantation| long(&gi(i), l).map_or(0, |lo| lo.par_rangee);
-    let demi = travers(&gi(Implantation::DemiNiveaux), larg).is_some();
+    let tient = [Implantation::DemiNiveaux, Implantation::Laterale].map(|i| travers(&gi(i), larg).is_some());
     let cle = (
         t.modules,
         t.demi,
@@ -435,12 +470,15 @@ fn evalue(g: &Gabarit, larg: f64, l: f64, memo: &mut std::collections::HashMap<C
             n(Implantation::Helice),
             n(Implantation::HeliceDouble),
             n(Implantation::HeliceAnneau),
+            n(Implantation::Laterale),
         ],
-        demi,
+        tient,
     );
     *memo
         .entry(cle)
-        .or_insert_with(|| construire(g, larg, l).map(|p| (!p.rampes.is_empty(), p.places.len(), p.travers, p.long)))
+        .or_insert_with(|| {
+            construire(g, larg, l).map(|p| (!p.rampes.is_empty(), p.places.len(), p.travers, p.long, p.implantation))
+        })
 }
 
 /// Place en repère local : [fond a, fond b, avant b, avant a] et sa clé BIM.
@@ -555,6 +593,19 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Deux demi-plateaux de part et d'autre du milieu, celui des v les plus grands un demi-étage plus haut.
+    pub fn demi_niveaux(&self) -> bool {
+        self.implantation == Some(Implantation::DemiNiveaux)
+    }
+    /// Sur un versant, le côté des v les plus grands va à l'amont : demi-plateau haut, ou rampe latérale, qui laisse
+    /// la vue et la façade ouverte aux places.
+    pub fn versant(&self) -> bool {
+        Self::a_l_amont(self.implantation)
+    }
+    pub fn a_l_amont(i: Option<Implantation>) -> bool {
+        matches!(i, Some(Implantation::DemiNiveaux | Implantation::Laterale))
+    }
+
     pub fn largeur(&self) -> f64 {
         self.travers.largeur
     }
@@ -1244,6 +1295,37 @@ fn en_helice(c: &Cadre, g: &Gabarit) -> Result<Esquisse, String> {
     })
 }
 
+/// Rampe latérale : une rampe droite à double sens au milieu de la façade haute, qui monte vers le second bout, et
+/// ses girations (montée ou descente, entrée, axe, contour). On circule à droite : on monte par la voie côté
+/// module, on descend par l'autre. À chaque bout, un demi-tour par l'allée transversale relie l'allée à la rampe :
+/// voie unique de 4,00 m pour la montée, voie extérieure de 3,00 m pour la descente (NF P 91-100, § 3.3). Les
+/// deux sens s'y croisent, comme au bout de toute allée.
+#[allow(clippy::type_complexity)]
+fn en_lateral(g: &Gabarit, lo: &Long, lr: f64) -> (RampeLoc, Vec<(bool, bool, Vec<V2>, Vec<V2>)>) {
+    let (r, mg, hs) = (giration::rayon(), giration::marge(), giration::demi_droite());
+    let ((v0, v1), a0, x0) = (g.bande_laterale(), g.facade + g.d, g.facade + g.pu);
+    let (um, uc, ue) = ((lo.longueur - lr) / 2.0, x0 + mg + r, x0 + hs + r);
+    // Montée : du milieu de l'allée, on serre à gauche pour prendre le demi-tour.
+    let (vi, va) = (v0 + hs, a0 + g.allee - mg);
+    let dv = va - (vi - 2.0 * r);
+    let monte = Trace::depuis(v2(uc + long_s(dv, r) + AMORCE, va), PI).droit(AMORCE);
+    let monte = en_s(monte, PI, -dv, r).tourne(-FRAC_PI_2).tourne(-FRAC_PI_2).droit(um - uc).troncons;
+    let (ve, vb) = (v1 - hs, a0 + hs);
+    let descend = Trace::depuis(v2(um, ve), PI).gabarit(r, hs, hs).droit(um - ue).tourne(FRAC_PI_2).droit(ve - vb - 2.0 * r).tourne(FRAC_PI_2).droit(AMORCE).troncons;
+    // Au second bout, les mêmes en miroir, parcourus dans l'autre sens.
+    let miroir = |l: Vec<V2>| l.into_iter().rev().map(|p| v2(lo.longueur - p.x, p.y)).collect::<Vec<_>>();
+    let mut tours = Vec::new();
+    for (montee, t) in [(true, &monte), (false, &descend)] {
+        let (axe, contour) = (giration::axe(t), giration::contour(t));
+        tours.push((montee, montee, axe.clone(), contour.clone()));
+        tours.push((montee, !montee, miroir(axe), miroir(contour)));
+    }
+    let (q, m) = (rect(um, v0, um + lr, v1), (v0 + v1) / 2.0);
+    let (bas, haut) = (v2(um, m), v2(um + lr, m));
+    let rampe = RampeLoc { q, contour: q.to_vec(), bas, haut, axe: vec![bas, haut], longueur: lr, montee: true, double_sens: true, forme: Forme::Droite, trou: Vec::new(), cle: "RA/1".into() };
+    (rampe, tours)
+}
+
 /// Demi-rampe en U à double sens au premier bout (repère du plateau ; le second bout s'en déduit
 /// par un demi-tour). Elle relie l'allée du demi-plateau bas (v petits) à celle du demi-plateau
 /// haut, décalé d'un demi-étage. On circule à droite : la montée tourne deux fois à droite par la
@@ -1314,8 +1396,9 @@ pub fn construire(g: &Gabarit, larg: f64, l: f64) -> Option<Plan> {
             Implantation::HeliceDouble,
             Implantation::HeliceCentre,
             Implantation::HeliceAnneau,
+            Implantation::Laterale,
         ] {
-            if g.enterre && matches!(implantation, Implantation::DemiNiveaux | Implantation::Inclines) {
+            if g.enterre && matches!(implantation, Implantation::DemiNiveaux | Implantation::Inclines | Implantation::Laterale) {
                 continue;
             }
             let Some(p) = construire(&Gabarit { implantation, ..*g }, larg, l) else { continue };
@@ -1339,6 +1422,12 @@ pub fn construire(g: &Gabarit, larg: f64, l: f64) -> Option<Plan> {
             super::fr2(2.0 * g.facade + 2.0 * g.module() + g.joint()),
             super::fr2(larg)
         ));
+        return Some(p);
+    }
+    // Rampe latérale sur une emprise trop étroite : plateau sans rampe, refusé.
+    if g.laterale() && travers(g, larg).is_none() {
+        let mut p = construire(&Gabarit { implantation: Implantation::Rangee, rampe: None, ..*g }, larg, l)?;
+        p.refus.push(format!("Rampe latérale : {} m de large, la dalle en offre {}", super::fr2(g.bande_laterale().1 + g.pv + g.facade), super::fr2(larg)));
         return Some(p);
     }
     let t = travers(g, larg)?;
@@ -1375,11 +1464,22 @@ pub fn construire(g: &Gabarit, larg: f64, l: f64) -> Option<Plan> {
     // Allées transversales aux deux bouts, sur toute la largeur intérieure (en demi-niveaux, les
     // demi-rampes en U en tiennent lieu).
     let (v0, v1) = (g.facade, t.largeur - g.facade);
-    if !g.en_u() {
+    if g.laterale() {
+        // La rangée basse se prolonge devant les allées transversales ; celles-ci vont jusqu'à la rampe.
+        for (nom, u, s) in [("X1A", debut, -1.0), ("X2A", fin, 1.0)] {
+            for j in 0..(g.allee / w + 1e-9) as usize {
+                let (a, b) = (u + s * j as f64 * w, u + s * (j + 1) as f64 * w);
+                let (ua, ub) = (a.min(b), a.max(b));
+                places.push(PlaceLoc { q: [v2(ua, v0), v2(ub, v0), v2(ub, v0 + d), v2(ua, v0 + d)], cle: format!("{nom}/{}", j + 1), rive: false });
+            }
+        }
+        allees.push((rect(g.facade, v0 + d, debut, v1), "AL/X1".into()));
+        allees.push((rect(fin, v0 + d, lo.longueur - g.facade, v1), "AL/X2".into()));
+    } else if !g.en_u() {
         allees.push((rect(debut - g.allee_x1(), v0, debut, v1), "AL/X1".into()));
         allees.push((rect(fin, v0, fin + g.allee, v1), "AL/X2".into()));
     }
-    let rives = g.rives && !g.en_u() && !g.exterieur();
+    let rives = g.rives && !g.en_u() && !g.exterieur() && !g.laterale();
 
     // Files longitudinales.
     let axes_v = lignes_v(g, &t);
@@ -1470,6 +1570,33 @@ pub fn construire(g: &Gabarit, larg: f64, l: f64) -> Option<Plan> {
                     });
                 }
             }
+        }
+    } else if let Some(lr) = g.rampe.filter(|_| g.laterale()) {
+        if g.allee < nf::VOIE_DROITE_DOUBLE_SENS.v - 1e-9 {
+            refus.push(format!("Rampe latérale : allée de {} m, il en faut {} à double sens (NF P 91-100, § 3.3)", super::fr2(g.allee), super::fr2(nf::VOIE_DROITE_DOUBLE_SENS.v)));
+        } else if lo.longueur < g.longueur_laterale(lr) - 1e-9 {
+            refus.push(format!("Rampe latérale : dalle de {} m de long, il en faut {} pour une rampe de {} m et deux demi-tours", super::fr2(lo.longueur), super::fr2(g.longueur_laterale(lr)), super::fr2(lr)));
+        } else {
+            implantation = Some(Implantation::Laterale);
+            let (rampe, tours) = en_lateral(g, &lo, lr);
+            for (montee, entree, axe, contour) in tours {
+                girations.push(Giration {
+                    cle: format!("GI/1/{}{}", if montee { "M" } else { "D" }, if entree { "E" } else { "S" }),
+                    libelle: libelle(entree, montee),
+                    rampe: rampe.cle.clone(),
+                    montee,
+                    entree,
+                    axe,
+                    contour,
+                    conflits: Vec::new(),
+                });
+            }
+            // Paliers, des allées transversales à la rampe : sans recul pour y entrer de la façade.
+            let (a, b) = (rampe.q[0], rampe.q[2]);
+            allees.push((rect(debut, a.y, a.x, v1), "AL/P1".into()));
+            allees.push((rect(b.x, a.y, fin, v1), "AL/P2".into()));
+            zones.push(rampe.q);
+            rampes.push(rampe);
         }
     } else if let Some(lr) = g.rampe {
         let imp = match g.implantation {
@@ -1813,6 +1940,75 @@ impl Emprise {
     pub fn monde(&self, p: V2) -> V2 {
         self.o + self.u * p.x + self.v * p.y
     }
+    /// Distance d'un point du site à la dalle ; 0 dedans.
+    pub fn distance(&self, p: V2) -> f64 {
+        let d = p - self.o;
+        let hors = |x: f64, l: f64| (-x).max(x - l).max(0.0);
+        hors(d.dot(self.u), self.longueur).hypot(hors(d.dot(self.v), self.largeur))
+    }
+}
+
+/// Plus grands rectangles libres de la région `rings` (pair-impair) tournée de `deg` degrés, sur une trame au
+/// pas `pas` (m) : centre dans le repère tourné, étendue en x et en y.
+pub fn rectangles(rings: &[Vec<V2>], deg: f64, pas: f64, mut vu: impl FnMut(V2, f64, f64)) {
+    let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin());
+    let rr = rotate_rings(rings, c, -s);
+    let (mut lo, mut hi) = (v2(f64::MAX, f64::MAX), v2(f64::MIN, f64::MIN));
+    for p in rr.iter().flatten() {
+        lo = v2(lo.x.min(p.x), lo.y.min(p.y));
+        hi = v2(hi.x.max(p.x), hi.y.max(p.y));
+    }
+    if hi.x <= lo.x || hi.y <= lo.y {
+        return;
+    }
+    let nx = ((hi.x - lo.x) / pas).ceil() as usize;
+    let ny = ((hi.y - lo.y) / pas).ceil() as usize;
+    let mut iv: Vec<(f64, f64)> = Vec::new();
+    let mut haut = vec![0u32; nx];
+    let mut pile: Vec<(usize, u32)> = Vec::with_capacity(nx);
+    let mut ligne = vec![false; nx];
+    for j in 0..ny {
+        let (ya, yb) = (lo.y + j as f64 * pas, lo.y + (j + 1) as f64 * pas);
+        strip_intervals(&rr, ya, yb, &mut iv);
+        ligne.iter_mut().for_each(|x| *x = false);
+        for &(a, b) in &iv {
+            let i0 = (((a - lo.x) / pas) - 1e-9).ceil().max(0.0) as usize;
+            let i1 = ((((b - lo.x) / pas) + 1e-9).floor() as usize).min(nx);
+            for x in ligne.iter_mut().take(i1).skip(i0) {
+                *x = true;
+            }
+        }
+        for i in 0..nx {
+            haut[i] = if ligne[i] { haut[i] + 1 } else { 0 };
+        }
+        // Rectangles maximaux dont le bas est la rangée j (histogramme et pile).
+        pile.clear();
+        for i in 0..=nx {
+            let h = if i < nx { haut[i] } else { 0 };
+            let mut debut = i;
+            while let Some(&(s0, h0)) = pile.last() {
+                if h0 <= h {
+                    break;
+                }
+                pile.pop();
+                let centre = v2(lo.x + (s0 as f64 + (i - s0) as f64 / 2.0) * pas, lo.y + (j as f64 + 1.0 - h0 as f64 / 2.0) * pas);
+                vu(centre, (i - s0) as f64 * pas, h0 as f64 * pas);
+                debut = s0;
+            }
+            if h > 0 && pile.last().map_or(true, |&(_, h0)| h0 < h) {
+                pile.push((debut, h));
+            }
+        }
+    }
+}
+
+/// Emprise de centre `centre` (repère tourné de `deg` degrés), allées selon x ou selon y de ce repère.
+pub fn emprise_tournee(centre: V2, deg: f64, le_long_de_x: bool, largeur: f64, longueur: f64) -> Emprise {
+    let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin());
+    // Repère : u le long des allées, v à sa gauche ; rotation inverse vers le plan.
+    let (ul, vl) = if le_long_de_x { (v2(1.0, 0.0), v2(0.0, 1.0)) } else { (v2(0.0, 1.0), v2(-1.0, 0.0)) };
+    let (u, v) = (ul.rot(c, s), vl.rot(c, s));
+    Emprise { o: centre.rot(c, s) - u * (longueur / 2.0) - v * (largeur / 2.0), u, v, largeur, longueur }
 }
 
 /// Cherche, parmi les orientations `angles` (degrés), le plateau qui contient le plus de places
@@ -1830,92 +2026,20 @@ pub fn chercher(
     let mut best: Option<(bool, usize, f64, Emprise)> = None;
     let mut memo = std::collections::HashMap::new();
     let densite = 2.0 / (g.w * g.module());
-    let mut iv: Vec<(f64, f64)> = Vec::new();
     for &deg in angles {
-        let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin());
-        let rr = rotate_rings(rings, c, -s);
-        let (mut lo, mut hi) = (v2(f64::MAX, f64::MAX), v2(f64::MIN, f64::MIN));
-        for p in rr.iter().flatten() {
-            lo = v2(lo.x.min(p.x), lo.y.min(p.y));
-            hi = v2(hi.x.max(p.x), hi.y.max(p.y));
-        }
-        if hi.x <= lo.x || hi.y <= lo.y {
-            continue;
-        }
-        let nx = ((hi.x - lo.x) / pas).ceil() as usize;
-        let ny = ((hi.y - lo.y) / pas).ceil() as usize;
-        let mut haut = vec![0u32; nx];
-        let mut pile: Vec<(usize, u32)> = Vec::with_capacity(nx);
-        let mut ligne = vec![false; nx];
-        for j in 0..ny {
-            let (ya, yb) = (lo.y + j as f64 * pas, lo.y + (j + 1) as f64 * pas);
-            strip_intervals(&rr, ya, yb, &mut iv);
-            ligne.iter_mut().for_each(|x| *x = false);
-            for &(a, b) in &iv {
-                let i0 = (((a - lo.x) / pas) - 1e-9).ceil().max(0.0) as usize;
-                let i1 = ((((b - lo.x) / pas) + 1e-9).floor() as usize).min(nx);
-                for x in ligne.iter_mut().take(i1).skip(i0) {
-                    *x = true;
+        rectangles(rings, deg, pas, |centre, wx, hy| {
+            let borne = (wx * hy * densite) as usize + 1;
+            if best.is_some_and(|b| b.0 && borne < b.1) {
+                return;
+            }
+            for (larg, l, le_long_de_x) in [(hy, wx, true), (wx, hy, false)].into_iter().take(if sens_impose { 1 } else { 2 }) {
+                let Some((ok, n, t, lg, _)) = evalue(g, larg, l, &mut memo) else { continue };
+                let aire = t.largeur * lg.longueur;
+                if best.map_or(true, |b| (ok, n) > (b.0, b.1) || (ok == b.0 && n == b.1 && aire < b.2 - 1e-6)) {
+                    best = Some((ok, n, aire, emprise_tournee(centre, deg, le_long_de_x, t.largeur, lg.longueur)));
                 }
             }
-            for i in 0..nx {
-                haut[i] = if ligne[i] { haut[i] + 1 } else { 0 };
-            }
-            // Rectangles maximaux dont le bas est la rangée j (histogramme et pile).
-            pile.clear();
-            for i in 0..=nx {
-                let h = if i < nx { haut[i] } else { 0 };
-                let mut debut = i;
-                while let Some(&(s0, h0)) = pile.last() {
-                    if h0 <= h {
-                        break;
-                    }
-                    pile.pop();
-                    let (wx, hy) = ((i - s0) as f64 * pas, h0 as f64 * pas);
-                    let borne = (wx * hy * densite) as usize + 1;
-                    if best.map_or(true, |b| !b.0 || borne >= b.1) {
-                        let cx = lo.x + (s0 as f64 + (i - s0) as f64 / 2.0) * pas;
-                        let cy = lo.y + (j as f64 + 1.0 - h0 as f64 / 2.0) * pas;
-                        let opts: &[(f64, f64, bool)] = if sens_impose {
-                            &[(hy, wx, true)]
-                        } else {
-                            &[(hy, wx, true), (wx, hy, false)]
-                        };
-                        for &(larg, l, le_long_de_x) in opts {
-                            let Some((ok, n, t, lg)) = evalue(g, larg, l, &mut memo) else { continue };
-                            let aire = t.largeur * lg.longueur;
-                            if best.map_or(true, |b| (ok, n) > (b.0, b.1) || (ok == b.0 && n == b.1 && aire < b.2 - 1e-6)) {
-                                // Repère : u le long des allées, v à sa gauche ; rotation inverse vers le plan.
-                                let (ul, vl) = if le_long_de_x {
-                                    (v2(1.0, 0.0), v2(0.0, 1.0))
-                                } else {
-                                    (v2(0.0, 1.0), v2(-1.0, 0.0))
-                                };
-                                let (u, v) = (ul.rot(c, s), vl.rot(c, s));
-                                let centre = v2(cx, cy).rot(c, s);
-                                let o = centre - u * (lg.longueur / 2.0) - v * (t.largeur / 2.0);
-                                best = Some((
-                                    ok,
-                                    n,
-                                    aire,
-                                    Emprise {
-                                        o,
-                                        u,
-                                        v,
-                                        largeur: t.largeur,
-                                        longueur: lg.longueur,
-                                    },
-                                ));
-                            }
-                        }
-                    }
-                    debut = s0;
-                }
-                if h > 0 && pile.last().map_or(true, |&(_, h0)| h0 < h) {
-                    pile.push((debut, h));
-                }
-            }
-        }
+        });
     }
     best.map(|(_, n, _, e)| (e, n))
 }
@@ -2108,15 +2232,36 @@ mod tests {
             assert!(!p.poteaux.iter().any(|po| chevauche(&q(po.c), &r.q)));
             assert!(!ossature(&p, Sens::Long, 1.1).iter().any(|(o, _)| chevauche(o, &r.q)));
         }
-        // Rangées trop courtes : 40,52 − 11,20 = 29,32 m de rangée nécessaires. En automatique, la
-        // tour à double sens tient (bande de 26,675 m, 4 places par rangée).
+        // Rangées trop courtes : 40,52 − 11,20 = 29,32 m de rangée nécessaires. En automatique, la tour à double sens
+        // tient (bande de 26,675 m, 4 places par rangée), mais un seul module et sa rampe latérale en gardent plus.
         let p = construire(&Gabarit { implantation: Implantation::Rangee, ..g }, 32.4, 50.0).unwrap();
         assert!(p.rampes.is_empty() && p.refus.iter().any(|m| m.contains("29,32 m de rangée")), "{:?}", p.refus);
-        assert_eq!(construire(&g, 32.4, 50.0).unwrap().implantation, Some(Implantation::HeliceDouble));
+        let tour = construire(&Gabarit { implantation: Implantation::HeliceDouble, ..g }, 32.4, 50.0).unwrap();
+        let p = construire(&g, 32.4, 50.0).unwrap();
+        assert!(!tour.rampes.is_empty() && p.implantation == Some(Implantation::Laterale) && p.places.len() > tour.places.len());
         // Un module : pas d'autre allée pour aborder la rampe, ni de place en pignon, ni d'allée de
         // part et d'autre d'une tour.
         let p = construire(&g, 16.4, 60.0).unwrap();
-        assert!(p.rampes.is_empty() && p.refus.len() == 8, "{:?}", p.refus);
+        assert!(p.rampes.is_empty() && p.refus.len() == 9, "{:?}", p.refus);
+    }
+
+    /// Rampe latérale de 6,00 m (voies de 3,25 m réglées) : 0,20 + 5,00 + 2,00 + 13,00 − 1,50 = 18,70 m, puis poteau et
+    /// façade, 25,50 m de large. En long, 9,00 m à chaque bout et la rampe.
+    #[test]
+    fn rampe_laterale_a_la_main() {
+        let lr = 20.52;
+        let g = Gabarit { rampe: Some(lr), implantation: Implantation::Laterale, ..gab() };
+        let p = construire(&g, 30.0, 46.0).unwrap();
+        assert!((p.largeur() - 25.5).abs() < 1e-9 && p.implantation == Some(Implantation::Laterale) && p.rampes.len() == 1);
+        let q = p.rampes[0].q;
+        assert!((q[0].y - 18.7).abs() < 1e-9 && (q[2].y - 24.7).abs() < 1e-9 && (q[0].x - (p.longueur() - lr) / 2.0).abs() < 1e-9);
+        // Deux rangées de 13 places (32,50 m entre des bouts de 6,50 m) et deux places devant chaque allée transversale.
+        assert_eq!((p.long.par_rangee, p.places.len()), (13, 30));
+        assert!(p.girations.len() == 4 && p.girations.iter().all(|gi| gi.conflits.is_empty()), "{:?}", p.girations.iter().map(|g| &g.conflits).collect::<Vec<_>>());
+        assert!(p.poteaux.iter().all(|c| !chevauche(&rect(c.c.x - 0.15, c.c.y - 0.3, c.c.x + 0.15, c.c.y + 0.3), &q)));
+        let refus = |larg: f64, l: f64| construire(&g, larg, l).unwrap().refus.join(" ");
+        assert!(refus(25.0, 46.0).contains("Rampe latérale : 25,50 m de large, la dalle en offre 25,00"), "{}", refus(25.0, 46.0));
+        assert!(refus(30.0, 37.0).contains("il en faut 38,52 pour une rampe de 20,52 m"), "{}", refus(30.0, 37.0));
     }
 
     /// Tour au centre sur 48,40 × 100 (99,90) : rangées de 11,20 à 88,70 (31 places), trois

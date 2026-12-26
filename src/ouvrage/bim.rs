@@ -365,6 +365,12 @@ pub fn modele(lay: &Layout, graine: &str, largeur_place: f64, longueur_place: f6
             ],
         });
     }
+    // Demi-niveaux : une dalle par demi-plateau, et chaque pièce à la hauteur du sien.
+    if !o.moities.is_empty() {
+        let dalles = |e: &Element| o.moities.iter().enumerate().map(|(i, m)| { let cle = format!("{}/{}", e.cle, i + 1); Element { guid: g(&cle), nom: format!("{} {}", e.nom, i + 1), cle, profil: ccw(m.q.iter().map(pt).collect()), z0: e.z0 + m.z, ..e.clone() } }).collect::<Vec<_>>();
+        let monter = |e: &Element| { let c = e.profil.iter().fold(v2(0.0, 0.0), |c, p| c + *p) * (1.0 / e.profil.len() as f64); vec![Element { z0: e.z0 + o.decalage([c.x, c.y]), ..e.clone() }] };
+        elements = elements.iter().flat_map(|e| if e.classe == "IfcSlab" { dalles(e) } else { monter(e) }).collect();
+    }
     let (mut axes_u, mut axes_v) = (Vec::new(), Vec::new());
     for a in &o.axes {
         let axe = Axe {

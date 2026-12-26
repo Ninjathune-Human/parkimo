@@ -18,6 +18,7 @@
 - Moteur en Rust compilé en WebAssembly, interface en un seul fichier `index.html` : rien à installer, PC, iPad et iPhone, tactile et stylet.
 - Un pipeline unique, rejoué à chaque geste : reculs, obstacles, places en bordure, rangées au cœur optimisées, îlots plantés, accès et circulation.
 - Normes françaises (NF P 91-100, NF P 91-120), places droites ou en épis (Neufert), parking de surface, sur un à trois niveaux reliés entre eux et à la voie par des rampes, en ouvrage, hors sol ou enterré (rampes, poteaux, niveaux), ou en plateaux dans la pente (coupe cotée, terre, hauteur), fond de carte, cadastre et relief IGN (courbes de niveau, places trop en pente), vue 3D posée sur le terrain, en maquette ou au trait, exports DXF, tableur et maquette IFC.
+- Les types de parc se comparent sur la même parcelle ; sur un versant, un parc en ouvrage reçoit la voie à l'étage qui convient, avec sa rampe choisie selon la terre, le mur et la hauteur.
 - Assistant optionnel : on décrit une modification, un modèle Claude l'applique avec votre propre clé d'API.
 - Les calculs restent dans le navigateur.
 
@@ -34,6 +35,7 @@
 - Rust engine compiled to WebAssembly, interface in a single `index.html`: nothing to install, works on PC, iPad and iPhone, touch and stylus.
 - One pipeline replayed on every gesture: setbacks, obstacles, perimeter stalls, optimised inner rows, planted islands, access and circulation.
 - French standards (NF P 91-100, NF P 91-120), perpendicular or angled stalls (Neufert), surface, on one to three levels linked to each other and to the road by ramps, multi-storey above or below ground (ramps, columns, levels), or hillside decks (dimensioned section, earthworks, height), IGN basemap, cadastre and terrain (contour lines, stalls on too steep a slope), 3D view set on the terrain, as a scale model or a line drawing, DXF, spreadsheet and IFC export.
+- Car park types are compared on the same plot; on a hillside, a multi-storey car park meets the road at the right level, with its ramp chosen for the least earthworks, retaining wall and height.
 - Optional assistant: describe a change and a Claude model applies it, using your own API key.
 - All computation stays in the browser.
 

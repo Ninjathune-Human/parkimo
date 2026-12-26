@@ -6,11 +6,11 @@ const PKEYS = ["stall_w", "stall_d", "noue_w", "basin_h", "basin_margin", "aisle
 const LIBRES = { pente_places: 0, pente_hauteur: 0, pente_etage: 0, silo_pietons: 0, pf_cote2: null, pf_cote3: null, pf_pente: null };
 // Champs propres à un parc enterré, et champs sans objet pour lui.
 const ENTERRE = ["silo_terre", "silo_paroi", "silo_pente_acces"], HORS_SOL = ["silo_facade", "silo_vide", "silo_voies"];
-// Rampes qu'un parc enterré n'admet pas : demi-niveaux, plateaux inclinés, tours hors de la dalle.
-const RAMPES_HORS_SOL = ["demi", "inclines", "helice_ext", "helice_facade"];
+// Rampes qu'un parc enterré n'admet pas : demi-niveaux, plateaux inclinés, tours hors de la dalle, rampe latérale.
+const RAMPES_HORS_SOL = ["demi", "inclines", "helice_ext", "helice_facade", "laterale"];
 // Densité de la trame du silo : libellés du bilan et du tableur.
 const DENSITE = { longue: "Longue", moyenne: "Moyenne", courte: "Courte" };
-const IMPLANTATION = { rangee: "En rangée", pignon: "En pignon", demi: "Demi-niveaux", helice: "Hélice", helice_ext: "Hélices hors dalle", helice_double: "Hélice à double sens", helice_centre: "Double sens au centre", helice_anneau: "Double sens en anneau", helice_facade: "Double sens en façade", inclines: "Plateaux inclinés" };
+const IMPLANTATION = { rangee: "En rangée", pignon: "En pignon", laterale: "Latérale", demi: "Demi-niveaux", helice: "Hélice", helice_ext: "Hélices hors dalle", helice_double: "Hélice à double sens", helice_centre: "Double sens au centre", helice_anneau: "Double sens en anneau", helice_facade: "Double sens en façade", inclines: "Plateaux inclinés" };
 // Systèmes constructifs du silo : libellé, poteau par défaut [le long des allées, en travers], largeur de place,
 // places au plus entre poteaux (acier-béton : solives sur les poteaux, 5,00 m au plus).
 const SYSTEMES = {
@@ -89,10 +89,17 @@ function syncParamsUI() {
   $("#o-range").hidden = auto; if (!auto) $("#o-range").value = Math.round(params.angle);
   updateParties(); majVues();
 }
+// Niveau par lequel on entre dans un silo sur un terrain connu ; en automatique, celui que le calcul a retenu.
+function champEntree() {
+  const n = Math.round(params.silo_niveaux), s = $("#en-sel"), a = ouv() && ouv().arrivee, nom = (k) => (k ? `R+${k}` : "Rez");
+  $("#en-field").hidden = !!params.silo_enterre || n < 2 || !plateforme(); if ($("#en-field").hidden) return;
+  s.replaceChildren(new Option(params.silo_entree === null ? `Auto, ${nom(a ? a.niveau : 0).toLowerCase().replace("r+", "R+")}` : "Auto", ""), ...Array.from({ length: n }, (_, k) => new Option(nom(k), k)));
+  s.value = params.silo_entree === null ? "" : String(Math.min(n - 1, params.silo_entree));
+}
 // Ce que le nombre de niveaux décide : largement ventilé, sprinkleurs d'office au-delà de deux sous-sols.
 function champsNiveaux() {
   const n = Math.round(params.silo_niveaux), exiges = n > 2;
-  $("#pslv-field").hidden = n < 2; $("#p-silo_sprinkleurs").checked = !!params.silo_sprinkleurs; $("#psp-field").hidden = exiges; $("#r-sprinkleurs").hidden = !exiges;
+  champEntree(); $("#pslv-field").hidden = n < 2; $("#p-silo_sprinkleurs").checked = !!params.silo_sprinkleurs; $("#psp-field").hidden = exiges; $("#r-sprinkleurs").hidden = !exiges;
 }
 function choisirType(t) { COUPE = COUPE && t === "pente"; params.silo = t === "silo"; params.pente = t === "pente"; if (params.pente) NIV = "dernier"; setSel(null); }
 let paramTimer = null;
@@ -150,6 +157,7 @@ $("#sy-sel").addEventListener("change", (ev) => {
 $("#po-seg").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-p]"); if (b && b.getAttribute("aria-pressed") !== "true") { params.silo_poutres = b.dataset.p; solve(false); commit(); } });
 $("#vo-sel").addEventListener("change", (ev) => { params.silo_voiles = ev.target.value; solve(false); commit(); });
 $("#fa-sel").addEventListener("change", (ev) => { params.silo_parement = ev.target.value; syncParamsUI(); solve(false); commit(); });
+$("#en-sel").addEventListener("change", (ev) => { params.silo_entree = ev.target.value === "" ? null : +ev.target.value; NIV = EN3D ? "dernier" : ""; lastAngle = null; solve(false); commit(); });
 $("#ra-sel").addEventListener("change", (ev) => {
   params.silo_rampes = ev.target.value; lastAngle = null; solve(false); commit();
 });

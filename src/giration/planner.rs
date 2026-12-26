@@ -219,7 +219,7 @@ impl Search<'_> {
                 if nd == 1 && (!self.forward || (node == 0 && self.first_reverse)) {
                     continue;
                 }
-                let nc = cusps + u8::from(dir != 0 && dir != nd);
+                let nc = cusps.saturating_add(u8::from(dir != 0 && dir != nd));
                 if nc as usize > self.max_cusps {
                     continue;
                 }

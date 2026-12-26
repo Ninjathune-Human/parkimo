@@ -7,8 +7,9 @@ const lay = () => (layout && !layout.error ? layout : null), ouv = () => lay() &
 // Chaque partie : `pour` types d'étude, `si` elle existe, `res` résumé (ou { t, mal } s'il signale un défaut), `calques` que
 // l'œil commande, `mats` matières de la 3D (src/scene.rs), `geo` contours sur le plan, du plus petit objet au plus grand.
 const PARTIES = [
+  { id: "comparatif", nom: "Comparer", pour: "surface silo pente", si: () => site.parcel.length > 2, res: () => "les types de parc" },
   { id: "programme", nom: "Programme", pour: "surface silo pente", res: () => (params.programme === "public" ? "Public" : "Privatif") },
-  { id: "niveaux", nom: "Niveaux", pour: "silo", res: () => (params.silo_enterre ? (ouv() && ouv().niveaux > 1 ? `R-1 à R-${ouv().niveaux}` : `R-1, étage de ${m2c(params.silo_etage)} m`) : `${ouv() ? ouv().niveaux : params.silo_niveaux}, étage de ${m2c(params.silo_etage)} m`), mats: ["dalle"], geo: () => [ouv().dalle] },
+  { id: "niveaux", nom: "Niveaux", pour: "silo", res: () => (params.silo_enterre ? (ouv() && ouv().niveaux > 1 ? `R-1 à R-${ouv().niveaux}` : `R-1, étage de ${m2c(params.silo_etage)} m`) : `${ouv() ? ouv().niveaux : params.silo_niveaux}, étage de ${m2c(params.silo_etage)} m`), mats: ["dalle"], geo: () => [ouv().dalle, ...(ouv().arrivee ? [ouv().arrivee.contour] : [])] },
   { id: "plateforme", nom: "Plate-forme", pour: "surface silo", si: () => params.silo || plateforme(), res: () => { const p = plateforme(), c = p ? p.cote : params.pf_cote; if (p && !ouv() && params.pf_niveaux > 1) return p.niveaux ? `${p.niveaux.length} niveaux, ${p.pente ? pour100(p.pente) + " %" : "plats"}` : { t: "Un seul niveau tient", mal: true }; return p && !ouv() ? `${m2c(c)} m, ${p.pente ? pour100(p.pente) + " %" : "plate"}` : p || c ? `${m2c(c)} m NGF` : ""; }, mats: ["terrain", "mur"], geo: () => [outline()], point: () => plateforme() && plateforme().repere },
   { id: "plateaux", nom: "Plateaux", pour: "pente", res: () => (pte() ? pte().nom : ""), mats: ["dalle"], geo: () => pte().niveaux.map((n) => n.dalle) },
   { id: "rangees", nom: "Rangées", pour: "surface", res: () => `${params.slant}°, ${params.angle === null ? "optimisées" : "imposées"}`, mats: ["place"], geo: () => layout.stalls.map((s) => s.q) },
@@ -25,7 +26,7 @@ const PARTIES = [
   { id: "paroi", nom: "Paroi", pour: "silo", calques: ["facades"], si: () => params.silo_enterre, res: () => `${m2c(params.silo_paroi)} m`, mats: ["mur"], geo: () => cotes(ouv().dalle) },
   { id: "incendie", nom: "Incendie", pour: "silo", calques: ["incendie"], si: () => params.silo_enterre, res: () => (!enterre() ? "" : enterre().manque.length ? { t: "Place manquante", mal: true } : enterre().sprinkleurs ? "Avec sprinkleurs" : "Sans sprinkleurs"), mats: ["gaine"], geo: () => [...enterre().gaines, ...enterre().locaux].map((x) => x.q).concat(enterre().murs) },
   { id: "facades", nom: "Façades", pour: "silo", calques: ["facades"], si: () => !params.silo_enterre && params.silo_niveaux >= 2, res: () => (ouv() && ventileKo(ouv()) ? { t: "Pas assez ouvertes", mal: true } : params.silo_parement === "ouverte" ? "Ouvertes" : `${$("#fa-sel").selectedOptions[0].textContent}, ${fmtInt(Math.min(70, params.silo_vide))} % de vide`), mats: ["garde_corps", "mur", "ventelle"], geo: () => cotes(ouv().dalle) },
-  { id: "controle", nom: "Contrôle d'accès", pour: "silo", si: () => !params.silo_enterre, res: () => (params.silo_controle ? pluriel(Math.round(params.silo_voies), "voie") : "Aucun"), geo: () => (ouv().controle ? ouv().controle.voies.map((v) => v.q) : []) },
+  { id: "controle", nom: "Contrôle d'accès", pour: "silo", si: () => !params.silo_enterre && !(ouv() && ouv().arrivee), res: () => (params.silo_controle ? pluriel(Math.round(params.silo_voies), "voie") : "Aucun"), geo: () => (ouv().controle ? ouv().controle.voies.map((v) => v.q) : []) },
   { id: "plantes", nom: "Espaces plantés", pour: "surface", calques: ["ilots"], res: () => (lay() ? fmtInt(100 * layout.metrics.green_area / layout.metrics.parcel_area) + " %" : ""), mats: ["plante", "noue"], geo: () => [...layout.islands, ...site.landscapes.map(polyOutline), ...layout.planted.map((a) => a[0])] },
   { id: "arbres", nom: "Arbres", pour: "surface", calques: ["arbres"], res: () => (lay() ? fmtInt(layout.metrics.trees) : ""), mats: ["feuillage"], geo: () => layout.trees.map((p) => carre(p, 1)) },
   { id: "bassin", nom: "Bassin", pour: "surface silo", si: () => (site.basins || []).length, res: () => `${m2c(params.basin_h)} m`, mats: ["bassin"], geo: () => site.basins.map(polyOutline) },
@@ -84,6 +85,7 @@ function garnir() {
   $("#rg-titre").textContent = PARTIE === "conformite" ? "Conformité" : p.nom;
   for (const b of $("#rg-corps").children) b.classList.toggle("ici", b.dataset.ou.split(" ").includes(cle));
   o.hidden = !(p && p.calques); if (p && p.calques) { o.setAttribute("aria-pressed", String(visible(p))); o.setAttribute("aria-label", visible(p) ? "Masquer" : "Montrer"); o.innerHTML = OEIL(visible(p)); }
+  if (PARTIE === "comparatif") comparer();
   if (neuf) { $("#rg-corps").scrollTop = 0; syncDressUI(); placerReglages(); }
 }
 // À droite, à la hauteur de la partie ; sur téléphone, une feuille au-dessus de la barre.

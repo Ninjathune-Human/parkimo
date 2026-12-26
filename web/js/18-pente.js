@@ -25,7 +25,7 @@ function penteInput() {
 // que le cadastre. Lus une fois, gardés avec le fond.
 let abordsLus = "";
 async function loadAbords() {
-  if (!(params.pente || EN3D) || !baseShown() || site.parcel.length < 3) return;
+  if (!(params.pente || EN3D || PARTIE === "comparatif") || !baseShown() || site.parcel.length < 3) return;
   const b = basemap, u = parcelBox(80), r = b.abords, essai = u.map(Math.round).join();
   if (abordsLus === essai || (r && r.box[0] <= u[0] && r.box[1] <= u[1] && r.box[2] >= u[2] && r.box[3] >= u[3])) return;
   abordsLus = essai;

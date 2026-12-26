@@ -149,6 +149,10 @@ function buildXls() {
     row("Déblai", pf.deblai, "m³ en place" + (enterre() ? ", hors fouille du parc" : "")); row("Remblai", pf.remblai, "m³ en place");
     row("Terre retenue en amont", pf.amont, "m, en limite de parcelle", "N1"); row("Terre retenue en aval", pf.aval, "m, en limite de parcelle", "N1");
   }
+  if (COMP && !COMP.gele && COMP.lignes.every((l) => l.fait)) {
+    sec("Comparatif des types de parc");
+    for (const l of COMP.lignes.filter((x) => x.b && x.b.tient)) { const [, terre, mur, h] = COLONNES.map((f) => f(l.b)); row(nomVariante(l), l.b.places, ["places", terre === "–" ? "" : `${terre} m³ de terre`, mur === "–" ? "" : `mur de ${mur} m`, h === "–" ? "" : `hauteur de ${h} m`, reserve(l)].filter(Boolean).join(", ")); }
+  }
   sec("Hypothèses de calcul");
   // Réglages du type d'étude en cours : ceux que la page montre.
   const propre = (k) => $("#p-" + k).closest("[data-ou]").dataset.ou.split(" ").some((x) => x.startsWith(typeEtude() + ":"));
@@ -165,7 +169,8 @@ function buildXls() {
       row("Sprinkleurs", en.sprinkleurs ? "oui" : "non", en.sprinkleurs_exiges ? "exigés au-delà de deux niveaux (PS 29)" : "non exigés jusqu'à deux niveaux (PS 29)"); row("Compartiments par niveau", en.compartiments, "PS 12"); row("Extraction par compartiment", en.extraction, "m³/h au plus (PS 18)"); row("Amenée d'air par compartiment", en.amenee, "m³/h (PS 18)"); row("Tenue au feu", en.feu, "min (PS 6)");
     }
     if (ov.niveaux > 1 || en) {
-      if (!en) { row("Niveaux", ov.niveaux, ov.demi_niveaux ? `niveaux (${2 * ov.niveaux} demi-niveaux)` : "niveaux"); row("Places au rez", ov.places_rdc, "places"); if (ov.niveaux > 2) row("Places par niveau courant", ov.places_niveau, "places"); row("Places au dernier niveau", ov.places_dernier, "places"); }
+      if (!en) { row("Niveaux", ov.niveaux, ov.demi_niveaux ? `niveaux (${2 * ov.niveaux} demi-niveaux)` : "niveaux"); row("Places au rez", ov.places_rdc, "places"); if (ov.niveaux > 2) row("Places par niveau courant", ov.places_niveau, "places"); row("Places au dernier niveau", ov.places_dernier, "places"); if (ov.moities) { const [b, h] = ov.moities; row("Demi-plateau haut", h.z - b.z, "m au-dessus du bas", "N2"); if (b.z < 0) row("Demi-plateau bas, au rez", -b.z, "m sous la voie, mur contre la terre", "N2"); } }
+      if (ov.arrivee) { const a = ov.arrivee; row("Entrée", `R+${a.niveau}`, "par une passerelle depuis la voie"); row("Passerelle", a.longueur, `m, à ${pour100(a.pente)} %, ${m2(a.largeur)} m entre garde-corps`, "N2"); row("Places prises par le passage", nivEntree(ov).retirees.length, "places"); row("Vide sous le rez, en aval", a.aval, "m au plus", "N2"); }
       row("Implantation des rampes", ov.rampes.length ? IMPLANTATION[ov.implantation] : "aucune");
       const pc = (r) => `${(r.pente * 100).toFixed(1).replace(".", ",")} %`;
       for (const r of ov.rampes) {
@@ -173,7 +178,7 @@ function buildXls() {
         else if (r.forme === "helice") row(r.montee ? "Tour hélicoïdale de montée" : "Tour hélicoïdale de descente", `${pc(r)}, ${m2(r.longueur)} m par tour dans l'axe de la voie, un tour par niveau`);
         else if (r.forme === "virage") row("Demi-tour horizontal à double sens", `${m2(r.longueur)} m dans l'axe de la voie intérieure`);
         else if (r.forme === "plateau") row("Plateau incliné", `${pc(r)} sur ${m2(r.longueur)} m, un demi-étage`);
-        else row(r.montee ? "Rampe de montée" : "Rampe de descente", `${Math.round(r.pente * 100)} %, ${m2(r.longueur)} m (raccords R 10 et R 15 compris)`);
+        else row(r.double_sens ? "Rampe à double sens" : r.montee ? "Rampe de montée" : "Rampe de descente", `${Math.round(r.pente * 100)} %, ${m2(r.longueur)} m (raccords R 10 et R 15 compris)`);
       }
       for (const g of ov.girations) row(`Giration : ${g.libelle.toLowerCase()}`, g.conflits.length ? `gênée par ${g.conflits.join(", ")}` : "conforme (voie de 4,00 m, rayon extérieur 8,50 m, NF P 91-100 § 3.3)");
       const ev = ov.evacuation;

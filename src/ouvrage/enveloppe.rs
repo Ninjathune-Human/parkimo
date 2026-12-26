@@ -68,7 +68,7 @@ impl Cote {
         [pt(t0, d0), pt(t1, d0), pt(t1, d1), pt(t0, d1)]
     }
     /// Abscisse le long du côté et profondeur d'un point.
-    fn repere(&self, p: V2) -> (f64, f64) {
+    pub fn repere(&self, p: V2) -> (f64, f64) {
         let s = if self.i % 2 == 0 { 1.0 } else { -1.0 };
         if self.i < 2 { (p.x, s * (p.y - self.nu)) } else { (p.y, s * (p.x - self.nu)) }
     }
@@ -78,9 +78,9 @@ impl Cote {
 pub struct Enveloppe {
     /// Voiles : emprise et clé.
     pub voiles: Vec<([V2; 4], String)>,
-    /// Façades aux étages, puis au rez, où les entrées les coupent.
+    /// Façades d'un niveau courant, puis de celui par lequel on entre, où les entrées les coupent.
     pub parois: Vec<(Cote, (f64, f64))>,
-    pub parois_rdc: Vec<(Cote, (f64, f64))>,
+    pub parois_entree: Vec<(Cote, (f64, f64))>,
     /// Part ouverte des deux façades opposées les plus ouvertes, à moins de 75 m l'une de l'autre.
     pub ouvert: Option<f64>,
     /// Surface ouverte d'un niveau, toutes façades (m²).
@@ -101,19 +101,30 @@ fn etendue(l: impl Iterator<Item = f64>) -> (f64, f64) {
     l.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)))
 }
 
-/// Coupure du rez pour une entrée de `large` mètres vue de `acces` : au bout de l'allée qui touche une
+/// Les quatre côtés de la dalle.
+fn quatre(plan: &Plan) -> [Cote; 4] {
+    let (x0, x1, large) = (plan.retrait, plan.longueur() - plan.retrait, plan.largeur());
+    let c = |i: usize, nu: f64, t: (f64, f64)| Cote { i, nu, t };
+    [c(0, 0.0, (x0, x1)), c(1, large, (x0, x1)), c(2, x0, (0.0, large)), c(3, x1, (0.0, large))]
+}
+
+/// Bouts d'allée qui touchent une façade : côté, et étendue le long de lui.
+pub fn bouts(plan: &Plan) -> Vec<(Cote, f64, f64)> {
+    let cotes = quatre(plan);
+    let sur = |q: &[V2; 4], c: &Cote| {
+        let (l, p): (Vec<f64>, Vec<f64>) = q.iter().map(|&x| c.repere(x)).unzip();
+        let ((t0, t1), (d0, _)) = (etendue(l.into_iter()), etendue(p.into_iter()));
+        (d0 < 0.60 && t1 - t0 > 2.5).then_some((*c, t0, t1))
+    };
+    plan.allees.iter().filter(|(_, c)| !c.starts_with("AL/P")).flat_map(|(q, _)| cotes.iter().filter_map(|c| sur(q, c)).collect::<Vec<_>>()).collect()
+}
+
+/// Coupure du niveau d'entrée pour une entrée de `large` mètres vue de `acces` : au bout de l'allée qui touche une
 /// façade au plus près de lui ; sinon au point de façade le plus proche.
 fn passage(plan: &Plan, cotes: &[Cote], acces: V2, large: f64) -> (usize, (f64, f64)) {
     let mut mieux: Option<(f64, usize, f64)> = None;
     let distance = |c: &Cote, t: f64| (c.boite((t, t), (0.0, 0.0))[0] - acces).len();
-    let bouts = plan.allees.iter().flat_map(|(q, _)| {
-        cotes.iter().filter_map(move |c| {
-            let (l, p): (Vec<f64>, Vec<f64>) = q.iter().map(|&x| c.repere(x)).unzip();
-            let ((t0, t1), (d0, _)) = (etendue(l.into_iter()), etendue(p.into_iter()));
-            (d0 < 0.60 && t1 - t0 > 2.5).then_some((*c, t0, t1))
-        })
-    });
-    for (c, t0, t1) in bouts {
+    for (c, t0, t1) in bouts(plan) {
         let m = (large / 2.0).min((t1 - t0) / 2.0);
         let t = c.repere(acces).0.clamp(t0 + m, t1 - m);
         if mieux.is_none_or(|b| distance(&c, t) < b.0) {
@@ -124,6 +135,13 @@ fn passage(plan: &Plan, cotes: &[Cote], acces: V2, large: f64) -> (usize, (f64, 
         cotes.iter().map(|c| { let t = c.repere(acces).0.clamp(c.t.0, c.t.1); (distance(c, t), c.i, t) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
     });
     (i, (t - large / 2.0, t + large / 2.0))
+}
+
+/// Position en travers des allées de l'entrée par le rez.
+pub fn entree(plan: &Plan, acces: V2, large: f64) -> f64 {
+    let cotes = quatre(plan);
+    let (i, (a, b)) = passage(plan, &cotes, acces, large);
+    cotes[i].boite((a, b), (0.0, 0.0)).iter().map(|p| p.y).sum::<f64>() / 4.0
 }
 
 pub struct Reglages {
@@ -138,11 +156,13 @@ pub struct Reglages {
 }
 
 /// `acces` : entrées du site, dans le repère du plateau ; `controle` : voies du contrôle d'accès, qui
-/// remplacent la première.
-pub fn construire(plan: &Plan, r: &Reglages, acces: &[V2], controle: &[[V2; 4]]) -> Enveloppe {
+/// remplacent la première ; `arrivee` : passage d'une passerelle, qui les remplace toutes, et hauteur de terre au-dessus
+/// du rez contre chaque côté, relevée à pas réguliers.
+pub fn construire(plan: &Plan, r: &Reglages, acces: &[V2], controle: &[[V2; 4]], arrivee: Option<(usize, (f64, f64))>, terre: &[Vec<f64>; 4]) -> Enveloppe {
     let (x0, x1, large) = (plan.retrait, plan.longueur() - plan.retrait, plan.largeur());
-    let cotes = [(0.0, (x0, x1)), (large, (x0, x1)), (x0, (0.0, large)), (x1, (0.0, large))].into_iter().enumerate().map(|(i, (nu, t))| Cote { i, nu, t }).collect::<Vec<_>>();
-    let mut passages: Vec<(usize, (f64, f64))> = acces.iter().skip(usize::from(!controle.is_empty())).map(|&a| passage(plan, &cotes, a, r.entree)).collect();
+    let cotes = quatre(plan);
+    let acces = if arrivee.is_some() { &[] } else { acces };
+    let mut passages: Vec<(usize, (f64, f64))> = acces.iter().skip(usize::from(!controle.is_empty())).map(|&a| passage(plan, &cotes, a, r.entree)).chain(arrivee).collect();
     if !controle.is_empty() {
         let c = cotes.iter().min_by(|a, b| {
             let d = |c: &Cote| controle.iter().flatten().map(|&p| c.repere(p).1.abs()).fold(f64::MAX, f64::min) * 100.0 + etendue(controle.iter().flatten().map(|&p| c.repere(p).1)).1;
@@ -212,6 +232,10 @@ pub fn construire(plan: &Plan, r: &Reglages, acces: &[V2], controle: &[[V2; 4]])
     for c in &cotes {
         let mut trous = par_cote[c.i].clone();
         trous.extend(&tours[c.i]);
+        // Un pignon de demi-niveaux change de hauteur en son milieu.
+        if c.i >= 2 && plan.demi_niveaux() {
+            trous.push((large / 2.0, large / 2.0));
+        }
         let parois = reste(c.t, &trous);
         let (l, plein) = (c.t.1 - c.t.0, par_cote[c.i].iter().map(|t| t.1 - t.0).sum::<f64>());
         let tenu = parois.iter().map(|t| t.1 - t.0).sum::<f64>();
@@ -221,7 +245,13 @@ pub fn construire(plan: &Plan, r: &Reglages, acces: &[V2], controle: &[[V2; 4]])
         let pose = |t: (f64, f64)| (*c, (t.0.max(c.t.0 + m), t.1.min(c.t.1 - m)));
         e.parois.extend(parois.into_iter().map(pose));
         trous.extend(passages.iter().filter(|p| p.0 == c.i).map(|p| p.1));
-        e.parois_rdc.extend(reste(c.t, &trous).into_iter().map(pose));
+        e.parois_entree.extend(reste(c.t, &trous).into_iter().map(pose));
+    }
+    // Contre la terre, une façade n'est ouverte qu'au-dessus d'elle : le niveau le plus fermé est le rez.
+    let baie = if r.parement == Parement::Ouverte { haut } else { r.libre }.max(1e-9);
+    let vide = |h: f64| ((r.libre - h) / baie).clamp(0.0, 1.0);
+    for (o, h) in ouvertures.iter_mut().zip(terre).filter(|x| !x.1.is_empty()) {
+        *o *= h.iter().map(|&h| vide(h)).sum::<f64>() / h.len() as f64;
     }
     e.surface = ouvertures.iter().sum();
     let max = super::normes::ps::PSLV_DISTANCE_FACADES.v;

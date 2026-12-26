@@ -5,7 +5,7 @@
 //! places, la rampe, les poteaux et la terre en découlent. Quatre partis sont étudiés côte à côte.
 
 mod coupe;
-mod lieu;
+pub(crate) mod lieu;
 mod parc;
 mod recherche;
 mod volumes;

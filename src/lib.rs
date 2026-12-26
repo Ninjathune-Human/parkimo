@@ -7,6 +7,7 @@
 pub mod acces;
 pub mod circulation;
 pub mod commandes;
+pub mod comparatif;
 pub mod conformite;
 pub mod dxf;
 pub mod finish;
@@ -948,6 +949,15 @@ unsafe fn json_call<I: serde::de::DeserializeOwned, O: serde::Serialize>(
         *o.borrow_mut() = bytes;
         o.borrow().as_ptr()
     })
+}
+
+/// Bilan d'un parc, pour comparer les types d'étude.
+///
+/// # Safety
+/// `ptr` doit pointer vers `n` octets JSON valides alloués par `alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn bilan_json(ptr: *const u8, n: usize) -> *const u8 {
+    json_call(ptr, n, comparatif::bilan)
 }
 
 /// Occupation du sol (voirie, végétation) dans l'emprise importée.

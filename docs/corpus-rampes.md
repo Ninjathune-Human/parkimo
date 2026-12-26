@@ -33,11 +33,17 @@ Deux demi-plateaux décalés d'un demi-étage, reliés aux deux bouts par des de
 
 Dans Parkimo : deux demi-plateaux d'un module, décalés d'un demi-étage, et à chaque bout une demi-rampe en U à double sens, sur le modèle de TU Lichtwiese (toutes les places sur le circuit). Allées à double sens ; on circule à droite, si bien que la montée tourne deux fois à droite par la voie intérieure et la descente deux fois à gauche par la voie extérieure, sans croisement.
 
-### 2.3 Rampes en ciseaux (non implanté)
+### 2.3 Rampe latérale à double sens (implanté)
+
+Un seul module et une rampe droite à double sens le long d'une façade, hors des rangées. On parcourt l'allée d'un bout à l'autre à chaque niveau, puis on reprend la rampe au même bout qu'à l'étage précédent. C'est la solution des parcelles étroites et des versants : la dalle fait 25,50 m de large au lieu de 32,90 m, et le terrain y chute d'autant moins.
+
+Deux sens dans la même rampe obligent à croiser aux bouts : la montée, par la voie côté module, prend son demi-tour sur toute la largeur de l'allée transversale.
+
+### 2.4 Rampes en ciseaux (non implanté)
 
 Deux rampes à sens unique côte à côte, de sens opposés, qui se croisent en plan d'un niveau à l'autre. Elles doivent être côte à côte : superposées dans la même bande, elles se rencontreraient en bout de rampe. Le manuel de conception britannique consulté les range parmi les demi-niveaux (« SLD 3, side-by-side ramps, scissors type »).
 
-### 2.4 Plateaux inclinés (implanté)
+### 2.5 Plateaux inclinés (implanté)
 
 Les plateaux sont eux-mêmes la rampe ; on se gare le long de la pente, sans perte de place pour les rampes. Pente limitée par les places : 5 % sur l'axe d'une place, 7,5 % au plus (NF P 91-100 § 3.4) ; Neufert : 6 %. Plusieurs variantes en simple ou double hélice.
 
@@ -46,7 +52,7 @@ Les plateaux sont eux-mêmes la rampe ; on se gare le long de la pente, sans per
 
 Dans Parkimo : deux modules en pente de sens opposés, chacun d'un demi-étage sur la longueur des rangées ; à chaque bout, ils se rejoignent au même niveau par un demi-tour horizontal à double sens. Le parcours forme une hélice continue, montée et descente sur les mêmes allées en circulant à droite, toutes les places sur le circuit.
 
-### 2.5 Rampes hélicoïdales (implanté)
+### 2.6 Rampes hélicoïdales (implanté)
 
 Hélice simple à double sens, ou double hélice : une pour monter, une pour descendre, imbriquées ou concentriques. Accès direct à chaque niveau, plateaux libres, mais emprise et coût élevés (Neufert). Conditions : voie courbe à sens unique de 4,00 m, rayon extérieur d'au moins 8,50 m, pente de 18 % au plus mesurée dans l'axe (NF P 91-100 § 3.3 et 3.4) ; Neufert : dévers de plus de 3 %, bord intérieur à plus de 5 m, une voie de 4,00 m entre R 5,00 et R 9,00 (5,50 m avec mur et bordure), deux voies 8,60 m.
 
@@ -68,14 +74,14 @@ Hors de la dalle (implanté, « Hélices hors dalle ») : les mêmes tours, à l
 
 Dans Parkimo : deux tours hélicoïdales à sens unique sur plateaux horizontaux, montée à un bout et descente à l'autre (le principe de Bron, une voie par sens, mais dans deux tours), au gabarit Neufert de la rampe courbe à une voie. Analyse Parkimo, pour des plateaux horizontaux : dans une hélice à double sens, l'un des sens coupe l'autre à chaque porte ; avec deux hélices concentriques, il faut traverser la voie extérieure pour atteindre l'intérieure ; deux hélices imbriquées (Chambord) font alterner les portes d'un côté à l'autre de la tour d'un niveau au suivant. Deux tours séparées gardent une porte au même endroit à chaque niveau, dans le sens de la circulation.
 
-### 2.6 Rampes centrales de distribution, accolées (retiré)
+### 2.7 Rampes centrales de distribution, accolées (retiré)
 
 Rampes au cœur du plateau qui séparent les flux montants et descendants, noyaux aux angles. Sur un plan carré, où les rangées sont trop courtes pour une rampe en rangée et où les rampes en pignon prennent les deux bouts, montée et descente se collent l'une à l'autre au milieu.
 
 - Angers, silo de l'îlot Académie : 300 places sur quatre niveaux, deux rez-de-chaussée à deux altitudes de rue.
 - Nice, parking Sulzer (Jean-Michel Battesti, Interparking, 2013) : terrain de 2 484 m², 6 niveaux de sous-sol, 455 places, 13 217 m² de SHON ; rampes accolées sur plan carré (exemple donné par l'utilisateur, plan non publié).
 
-Retiré de Parkimo : d'après l'utilisateur, des rampes droites accolées au centre du plateau ne se rencontrent pas ; au centre, c'est la tour à double sens qui se place (§ 2.5).
+Retiré de Parkimo : d'après l'utilisateur, des rampes droites accolées au centre du plateau ne se rencontrent pas ; au centre, c'est la tour à double sens qui se place (§ 2.6).
 
 ## 3. Girations retenues dans Parkimo
 
@@ -88,12 +94,13 @@ Retiré de Parkimo : d'après l'utilisateur, des rampes droites accolées au cen
   - hélice : un tour par niveau, si bien que la porte de chaque niveau est au même endroit ; on y entre et on en sort dans le sens de la voie, tangente à la voie ouest de l'allée transversale (circulation à droite, voie au quart de l'allée). Tour contre la file de façade : 0,30 + 9,50 + 9,00 − 1,50 − 1,50 + 6,00 = 21,80 m de bande d'extrémité, places de pignon contre l'allée transversale. La voie de l'allée passe sur la tour sur √(9,50² − 6,00²) = 7,37 m de part et d'autre de la tangence (la porte) et entre dans la tour, comme pour la tour à double sens : avant la porte, un quart de tour depuis l'allée la plus haute, après, un quart de tour vers la plus basse, qui peuvent aller jusqu'à la porte : 2 × 6,50 = 13,00 m entre leurs trajectoires, que deux modules offrent (18,00 m) ; un seul n'en offre que 2,00. Sur 32,40 × 80 m : 64 places par niveau courant avec les tours dans la dalle, 56 hors de la dalle, 72 avec une tour à double sens. Pente dans l'axe de la voie (R 7,00) : 2,90 / (2π × 7,00) = 6,6 %. Les tours se superposent d'un niveau à l'autre, à une hauteur d'étage d'écart ;
   - plateaux inclinés : même plan que les demi-niveaux (joint de 0,50 m, zones d'extrémité de 11,80 m), mais les demi-tours sont horizontaux et les modules en pente : un demi-étage sur la longueur des rangées, 1,45 / 35,00 = 4,1 % pour 14 places par rangée et 2,90 m d'étage. L'axe des places à 90° est horizontal ; leur plus grande pente est celle du plateau, limitée à 7,5 % (NF P 91-100, § 3.4), soit 19,33 m de rangées au moins ; au-delà de 6 %, Neufert conseille d'allonger. Places PMR sur une partie horizontale (dévers de 2 % au plus, arrêté du 20 avril 2017) ;
   - en demi-niveaux : courbe à double sens de la NF (voie intérieure de 3,50 m au rayon extérieur 8,50 m, voie extérieure de 3,00 m jusqu'à 11,50 m) ; trajectoires au milieu des voies, rayons 6,75 et 10,00. Les voies intérieures des deux allées (à 1,50 m de leur bord côté dos à dos) doivent être à 2 × 6,75 = 13,50 m : 10,00 m de places dos à dos et 3,00 m de demi-voies n'en font que 13,00, d'où un joint de 0,50 m entre les demi-plateaux. Zone d'extrémité de 0,30 + 11,50 = 11,80 m (file de façade et demi-rampe), sans places de pignon. La voie extérieure, plus large en courbe, s'écarte de 0,25 m de son axe en ligne droite dans la zone d'extrémité. Pente mesurée dans l'axe de la voie intérieure : 1,45 / (π × 6,75) = 6,8 % pour 2,90 m d'étage. Les demi-rampes se superposent d'un niveau à l'autre, à une hauteur d'étage d'écart.
+  - latérale : la voie de montée, à 1,50 m du bord de la rampe côté module, est à 2 × 6,50 = 13,00 m de la trajectoire dans l'allée, elle-même à 2,00 m du bord de celle-ci : la rampe commence à 5,00 + 2,00 + 13,00 − 1,50 = 18,50 m du fond de la rangée basse, 2,50 m derrière la rangée haute. Descente par l'autre voie, au gabarit de la voie extérieure (3,00 m). Rampe de 5,50 m (deux voies, § 3.3), 6,00 m avec des voies de 3,25 m. Largeur : 0,20 + 18,50 + 6,00 + 0,60 + 0,20 = 25,50 m. Longueur : 2 × 9,00 + 18,36 = 36,36 m au moins.
 - **Pourquoi les rampes en pignon du lot 2 ne passaient pas.** Elles commençaient et finissaient aux angles de façade : il fallait un demi-tour dans 9,25 m (allée de 6,00 m et voie de 3,25 m), quand l'épure NF en demande 2 × 8,50 = 17,00 m.
-- **Choix automatique.** Parkimo construit les huit implantations dans la dalle et garde celle qui laisse le plus de places par niveau courant. Sur 32,40 × 60 m : en rangée seulement (60 places par niveau courant, 64 au rez et au dernier ; les demi-niveaux demandent 32,90 m). Sur 48,40 × 60 m : 102 en rangée contre 98 en pignon. Sur 33 × 100 m : 124 en rangée contre 120 en demi-niveaux. Sur 48,40 × 80 m : 96 places par niveau courant avec les tours hélicoïdales (100 au rez et au dernier). Les plateaux inclinés donnent autant de places que les demi-niveaux (même plan) : le choix entre les deux tient au fonctionnement (rampes courtes et plateaux horizontaux, ou plateaux en pente sans rampe), pas au nombre de places. La recherche de dalle fait passer les emprises où les rampes tiennent avant les autres.
+- **Choix automatique.** Parkimo construit les neuf implantations dans la dalle et garde celle qui laisse le plus de places par niveau courant ; quand on arrive par un étage, sur un versant, il compare aussi les demi-niveaux et la rampe latérale une fois posés. Sur 32,40 × 60 m : en rangée seulement (60 places par niveau courant, 64 au rez et au dernier ; les demi-niveaux demandent 32,90 m). Sur 48,40 × 60 m : 102 en rangée contre 98 en pignon. Sur 33 × 100 m : 124 en rangée contre 120 en demi-niveaux. Sur 48,40 × 80 m : 96 places par niveau courant avec les tours hélicoïdales (100 au rez et au dernier). Les plateaux inclinés donnent autant de places que les demi-niveaux (même plan) : le choix entre les deux tient au fonctionnement (rampes courtes et plateaux horizontaux, ou plateaux en pente sans rampe), pas au nombre de places. La recherche de dalle fait passer les emprises où les rampes tiennent avant les autres.
 
 ## 4. Pistes
 
-1. Tour hélicoïdale hors de la dalle : bande arrière des tours pour les noyaux (escaliers, ascenseurs) ; rampes droites accolées hors de la dalle, le long d'une façade.
+1. Tour hélicoïdale hors de la dalle : bande arrière des tours pour les noyaux (escaliers, ascenseurs) ; rampe latérale : cages dans la bande de 2,50 m entre la rangée haute et la rampe.
 2. Sortie rapide : descente courte au centre ou rampe de retour ; demi-niveaux à plus de deux demi-plateaux.
 3. Accès depuis la voirie : palier à 5 % au plus sur 4,00 m (NF P 91-100 § 3.4), giration d'entrée sur le site.
 

@@ -53,8 +53,9 @@ class Vue3D {
     const i = u | 0, j = v | 0, s = u - i, t = v - j, z = (a, b) => { const c = r.z[(j + b) * r.nx + i + a]; return c < 0 ? this.moyen : c / 100; };
     return r.base + (z(0, 0) * (1 - s) + z(1, 0) * s) * (1 - t) + (z(0, 1) * (1 - s) + z(1, 1) * s) * t;
   }
-  // Hauteur du sol fini : la plate-forme ; 0 sans relief, et pour un parc en pente, donné en altitudes.
-  au(x, y, m) { return this.fini ? solFini(this.fini, x, y, m) : 0; }
+  // Hauteur du sol fini : la plate-forme ; 0 sans relief, et pour un parc en pente, donné en altitudes. Autour d'un parc
+  // posé sur la pente, le terrain naturel.
+  au(x, y, m) { return !this.fini ? 0 : this.dalle && !dansBande(this.dalle, x, y, 1) ? this.sol(x, y) : solFini(this.fini, x, y, m); }
 
   // ---------------------------------------------------------------- maillage et traits
   matiere(nom) {
@@ -116,7 +117,7 @@ class Vue3D {
   }
   // Chaussée ou terre : surface continue, éclairée sans facettes.
   nappe(n) {
-    const T = this.T, g = new T.BufferGeometry(), I = []; g.setAttribute("position", new T.Float32BufferAttribute(n.points.flat(), 3));
+    const T = this.T, g = new T.BufferGeometry(), I = []; g.setAttribute("position", new T.Float32BufferAttribute(this.poser(n.points.flat()), 3));
     for (let i = 0; i + n.nx < n.points.length; i++) if ((i + 1) % n.nx) I.push(i, i + 1, i + n.nx + 1, i, i + n.nx + 1, i + n.nx);
     g.setIndex(I); g.computeVertexNormals(); const m = new T.Mesh(g, this.matiere(n.matiere)); m.name = n.matiere; m.receiveShadow = true; return m;
   }
@@ -156,7 +157,7 @@ class Vue3D {
       for (const j of [0, N - 1]) for (let i = 1; i < n.nx; i++) l.push(...at(i - 1, j), ...at(i, j));
     }
     for (const g of S.gardes) if (trait) this.gardeTrait(pli(g.niveau, "fin"), g.axe); else this.gardeCorps(lot(g.niveau, "garde"), g.axe);
-    this.murs(lot, pli, trait);
+    this.murs(lot, pli, trait); if (S.naturel && VIS.rampes) this.passerelle(lot, pli, trait);
     if (VIS.rampes) for (const r of S.rampes) this.ruban(lot(r.niveau, "rampe"), pli(r.niveau, "moyen"), r);
     if (VIS.places) this.places(S, lot, pli);
     for (const f of S.fleches) this.fleche(lot(this.rang.sol, "marque"), pli(this.rang.sol, "marque"), f);
@@ -179,6 +180,12 @@ class Vue3D {
       const G = M.filter((p) => p[2] - p[3] > 0.5).map((p) => [p[0], p[1], haut(p)]); if (G.length > 1) { if (trait) this.gardeTrait(pli(0, "fin", 0), G); else this.gardeCorps(lot(0, "garde", 0), G); }
     }
   }
+  // Passerelle de la voie à l'étage, en altitudes, et ses deux garde-corps.
+  passerelle(lot, pli, trait) {
+    const a = layout.ouvrage.arrivee, k = a.niveau, z = 0.02, n = a.axe.length, B = a.contour.map((p, i) => [...p, a.axe[i < n ? i : 2 * n - 1 - i][2] + z]);
+    this.ruban(lot(k, "rampe", 0), pli(k, "moyen", 0), { axe: a.axe.map((p) => [p[0], p[1], p[2] + z]), largeur: a.largeur });
+    for (const G of [B.slice(0, n), B.slice(n)]) if (trait) this.gardeTrait(pli(k, "fin", 0), G); else this.gardeCorps(lot(k, "garde", 0), G);
+  }
   // Fonds, marquages, hachures et bornes.
   places(S, lot, pli) {
     const teinte = [null, "pmr", "irve", "pmr_irve"], mi = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), leve = (p, e) => [p[0], p[1], p[2] + e];
@@ -195,8 +202,8 @@ class Vue3D {
   ruban(t, l, r) {
     const A = r.axe, bord = A.map((p, i) => { const a = A[Math.max(0, i - 1)], b = A[Math.min(A.length - 1, i + 1)], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, v = [-(b[1] - a[1]) / n, (b[0] - a[0]) / n], [g, d] = r.demi ? r.demi[i] : [r.largeur / 2, r.largeur / 2]; return [[p[0] - v[0] * d, p[1] - v[1] * d, p[2]], [p[0] + v[0] * g, p[1] + v[1] * g, p[2]]]; });
     const sous = (p) => [p[0], p[1], p[2] - 0.25];
-    for (let i = 1; i < A.length; i++) { const [a, b] = bord[i - 1], [d, c] = bord[i]; this.piece(t, [a, b, c, d].map(sous), [a, b, c, d]); l.push(...a, ...d, ...b, ...c, ...sous(a), ...sous(d), ...sous(b), ...sous(c)); }
-    for (const [a, b] of [bord[0], bord[A.length - 1]]) l.push(...a, ...b, ...sous(a), ...sous(b), ...a, ...sous(a), ...b, ...sous(b));
+    for (let i = 1; i < A.length; i++) { const [a, b] = bord[i - 1], [d, c] = bord[i]; this.quad(t, a, b, c, d); this.quad(t, ...[a, b, c, d].map(sous)); this.quad(t, sous(a), sous(d), d, a); this.quad(t, sous(b), sous(c), c, b); l.push(...a, ...d, ...b, ...c, ...sous(a), ...sous(d), ...sous(b), ...sous(c)); }
+    for (const [a, b] of [bord[0], bord[A.length - 1]]) { this.quad(t, sous(a), sous(b), b, a); l.push(...a, ...b, ...sous(a), ...sous(b), ...a, ...sous(a), ...b, ...sous(b)); }
   }
   fleche(t, l, f) {
     const a = f.a * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), P = [[-1.2, -0.08], [0.2, -0.08], [0.2, -0.38], [1.2, 0], [0.2, 0.38], [0.2, 0.08], [-1.2, 0.08]].map(([x, y]) => [f.p[0] + x * c - y * s, f.p[1] + x * s + y * c, f.z + 0.018]);
@@ -258,10 +265,10 @@ class Vue3D {
     // Contour coupé là où un mur ou la rampe d'accès l'atteint : le sol y change de hauteur.
     const A = this.fini && this.fini.acces, bouts = mursSurface(this.fini).flatMap((M) => [M[0], M[M.length - 1]]); if (A) { const s = bordsAcces(A, A.sol); bouts.push(s[0], s[s.length - 1]); }
     const contour = outline().flatMap((a, i, F) => { const c = F[(i + 1) % F.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, d = [(c[0] - a[0]) / l, (c[1] - a[1]) / l]; return [a, ...bouts.map((p) => [(p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1], Math.abs((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0])]).filter(([k, e]) => e < 0.3 && k > 0.05 && k < l - 0.05).sort((u, v) => u[0] - v[0]).map(([k]) => [a[0] + d[0] * k, a[1] + d[1] * k])]; });
-    if (this.relief && !S.ngf) tour(contour, (p, m) => this.au(...p, m), []);
+    if (this.relief && !S.ngf && !S.naturel) tour(contour, (p, m) => this.au(...p, m), []);
     this.decor.add(this.maille("terre", t), this.traits("moyen", moyen));
     // Limite de la parcelle, relevée du sol.
-    contour.forEach((a, i, F) => { const c = F[(i + 1) % F.length], n = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])), en = (k) => [a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n], at = (k, m) => { const p = en(k); return [...p, Math.max(this.sol(...p), S.ngf || !this.relief ? -Infinity : this.au(...p, m)) + 0.12]; }; for (let k = 0; k < n; k++) bord.push(...at(k, en(k + 0.5)), ...at(k + 1, en(k + 0.5))); });
+    contour.forEach((a, i, F) => { const c = F[(i + 1) % F.length], n = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])), en = (k) => [a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n], at = (k, m) => { const p = en(k); return [...p, Math.max(this.sol(...p), S.ngf || S.naturel || !this.relief ? -Infinity : this.au(...p, m)) + 0.12]; }; for (let k = 0; k < n; k++) bord.push(...at(k, en(k + 0.5)), ...at(k + 1, en(k + 0.5))); });
     this.decor.add(this.traits("limite", bord));
     if (!b) return;
     // Courbes de niveau, cadastre et rives des routes : de vrais traits, nets à tous les zooms, hors de l'étude.
@@ -304,6 +311,7 @@ class Vue3D {
     if (relief !== this.relief) { this.relief = relief; if (relief) { const c = relief.z.filter((z) => z >= 0); this.moyen = c.reduce((s, z) => s + z, 0) / c.length / 100; } vu.S = null; }
     // Relief sans aucun point dans la parcelle : posé à l'altitude de son premier sommet.
     this.fini = S.ngf || !relief ? null : plateforme() || { cote: this.sol(...outline()[0]), montee: [0, 0], repere: [0, 0] };
+    this.dalle = this.fini && S.naturel ? layout.ouvrage.dalle : null;
     const calques = JSON.stringify([VIS, RENDU, this.nuit, tauxVehicules()]), B = this.cadre(S), decor = JSON.stringify([B, S.vides, this.fini && [this.fini.cote, this.fini.montee, this.fini.niveaux, this.fini.liaisons, this.fini.acces], layout.pente && layout.pente.axe_route, calques, params.pente && params.pente_batis]), change = S !== vu.S || calques !== vu.calques;
     if (change) this.construire(S);
     if (decor !== vu.decor || basemap !== vu.fond || (basemap && basemap.abords !== vu.abords)) this.terrain(S, B);

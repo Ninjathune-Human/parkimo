@@ -157,6 +157,14 @@ pub fn resume(projet: &Projet, plan: &PlanVu) -> Value {
             "dalle": { "longueur": o["longueur"], "largeur": o["largeur"], "surface_m2": o["surface"], "direction_des_allees": o["angle"] },
             "rampes": o["implantation"],
             "hauteur_etage": o["hauteur_etage"],
+            "demi_plateaux_hauteur_au_rez": liste(o, "moities").iter().map(|m| m["z"].clone()).collect::<Vec<_>>(),
+            "arrivee_par_un_etage": o.get("arrivee").filter(|a| a.is_object()).map(|a| json!({
+                "niveau_depuis_le_rez": a["niveau"],
+                "passerelle": { "longueur": a["longueur"], "pente": a["pente"] },
+                "altitude_de_la_voie": a["voie"],
+                "terre_retenue_en_amont": a["amont"],
+                "vide_sous_le_rez_en_aval": a["aval"],
+            })),
             "enterre": o.get("enterre").filter(|e| e.is_object()).map(|e| json!({
                 "profondeur": e["profondeur_totale"],
                 "sprinkleurs": e["sprinkleurs"],

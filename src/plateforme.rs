@@ -183,7 +183,7 @@ fn au_bord(p: V2, c: &[V2]) -> f64 {
 }
 
 /// Altitude de la voie devant une entrée : médiane entre 1 et 4 m hors de la parcelle.
-fn voie(r: &Relief, p: V2, dehors: V2) -> Option<f64> {
+pub(crate) fn voie(r: &Relief, p: V2, dehors: V2) -> Option<f64> {
     let mut z: Vec<f64> = (1..=4).filter_map(|k| r.altitude(xy(p + dehors * k as f64))).collect();
     z.sort_by(f64::total_cmp);
     z.get(z.len() / 2).copied().or_else(|| r.altitude(xy(p)))
@@ -300,9 +300,33 @@ impl<'a> Terrain<'a> {
     }
 }
 
+/// On arrive par un étage : le rez se pose sur la pente, le reste de la parcelle garde son sol naturel.
+fn sous_un_ouvrage(o: &crate::ouvrage::OuvrageOut, a: &crate::ouvrage::arrivee::ArriveeOut) -> PlateformeOut {
+    let ecart = a.plancher - a.voie;
+    PlateformeOut {
+        cote: a.cote,
+        bas: a.cote,
+        haut: a.cote,
+        pente: 0.0,
+        montee: [0.0, 0.0],
+        repere: [0, 1].map(|i| r3(o.dalle.iter().map(|p| p[i]).sum::<f64>() / 4.0)),
+        deblai: a.deblai,
+        remblai: 0.0,
+        amont: a.amont,
+        aval: 0.0,
+        entrees: vec![EntreeOut { voie: a.voie, ecart: r3(ecart), rattrapable: r3(crate::acces::denivele(a.longueur, nf::PENTE_DEBOUCHE_MAX.v, ecart < 0.0) + 0.02) }],
+        niveaux: Vec::new(),
+        liaisons: Vec::new(),
+        acces: None,
+    }
+}
+
 /// Plate-forme d'un parc de surface ou d'un ouvrage, si le relief est connu.
 pub fn calculer(site: &Site, lay: &Layout) -> Option<PlateformeOut> {
     let r = site.relief.as_ref().filter(|_| lay.pente.is_none())?;
+    if let Some(a) = lay.ouvrage.as_ref().and_then(|o| o.arrivee.as_ref().map(|a| (o, a))) {
+        return Some(sous_un_ouvrage(a.0, a.1));
+    }
     let g = &site.plateforme;
     let mut t = Terrain::nouveau(site, r, lay.angle)?;
     let (n, surface, nb) = (t.parcelle.len(), signed_area(&t.parcelle), t.noeuds.len() as f64);
@@ -339,7 +363,9 @@ pub fn calculer(site: &Site, lay: &Layout) -> Option<PlateformeOut> {
         let (axe, parcouru) = (r.axe[i] + (r.axe[i + 1] - r.axe[i]) * k, r.interieur[i] + (r.interieur[i + 1] - r.interieur[i]) * k);
         t.acces[0].1 + h.signum() * profil.a(parcouru) + t.montee.dot(p - axe) * s / r.acces.l
     };
-    let sol_niveaux = |p: V2| match coupes.iter().enumerate().find_map(|(k, c)| Some((k, c.abscisse(p)?))) {
+    // Un demi-plateau sous le rez se creuse ; au-dessus, il est porté.
+    let enfonce = |p: V2| lay.ouvrage.as_ref().filter(|_| dalle.as_ref().is_some_and(|d| d.contains(p))).map_or(0.0, |o| o.decalage(xy(p)).min(0.0));
+    let sol_niveaux = |p: V2| enfonce(p) + match coupes.iter().enumerate().find_map(|(k, c)| Some((k, c.abscisse(p)?))) {
         Some((k, s)) => sur_rampe(k, s, coupes[k].local(p).1),
         None => plan(niveau(coupes, p), p),
     };

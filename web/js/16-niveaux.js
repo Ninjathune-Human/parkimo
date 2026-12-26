@@ -12,13 +12,18 @@ function nivListe() {
   const o = layout && !layout.error && layout.ouvrage;
   return !o || o.etages.length < 2 ? [] : tous.concat(o.etages);
 }
-// À défaut de choix : le bas d'un silo, le haut d'un parc enterré, où l'on entre.
+// Niveau par lequel on entre dans un silo : le rez, ou celui d'une passerelle.
+const nivEntree = (o) => { const k = o.arrivee ? o.arrivee.niveau : 0; return o.etages.find((x) => x.id !== "surface" && x.de <= k && k <= x.a); };
+const auNiveauEntree = () => { const e = nivEntree(layout.ouvrage); return !!e && e.id === nivActif(); };
+// À défaut de choix, celui où l'on entre : le haut d'un parc enterré, le bas d'un silo ou l'étage de sa passerelle.
 function nivActif() {
   const L = nivListe(), o = layout && !layout.error && layout.ouvrage;
-  if (L.length) return (L.find((x) => x.id === NIV) || (o && o.enterre && L.find((x) => x.id === "dernier")) || L[L.length - 1]).id;
+  if (L.length) return (L.find((x) => x.id === NIV) || (o && L.find((x) => x === (o.enterre ? o.etages.find((y) => y.id === "dernier") : nivEntree(o)))) || L[L.length - 1]).id;
   return o ? "rdc" : "courant";
 }
 const etage = () => layout.ouvrage.etages.find((x) => x.id === nivActif()) || { id: "eclate", seules: [], retirees: [], bas: true, haut: true };
+// Point dans un rectangle, à `d` mètres près.
+function dansBande([a, b, , c], x, y, d) { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.hypot(c[0] - a[0], c[1] - a[1]), u = ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / l, v = ((x - a[0]) * (c[0] - a[0]) + (y - a[1]) * (c[1] - a[1])) / m; return u > -d && u < l + d && v > -d && v < m + d; }
 const enSurface = () => !!(layout && !layout.error && layout.ouvrage && layout.ouvrage.enterre) && nivActif() === "surface";
 // Places du niveau affiché : celles de l'étage courant, sans celles qu'il n'a pas, puis les siennes.
 let nivCache = { layout: null, a: "", v: null };
@@ -32,8 +37,9 @@ function nivStalls() {
   nivCache = { layout, a, v };
   return v;
 }
-// Épures de giration du niveau affiché : aux bas des rampes qui en partent, aux hauts de celles qui y arrivent.
-function nivGirations() { const x = etage(); return layout.ouvrage.girations.filter((g) => (g.bas ? x.bas : x.haut)); }
+// Épures de giration du niveau affiché : aux bas des rampes qui en partent, aux hauts de celles qui y arrivent. La première
+// demi-rampe relie les deux moitiés d'un même niveau : elle sert aussi au dernier.
+function nivGirations() { const x = etage(), o = layout.ouvrage; return o.girations.filter((g) => (g.bas ? x.bas || (o.demi_niveaux && g.cle.startsWith("GI/1/")) : x.haut)); }
 // Rez payant : voies fléchées, îlots, barrières, bornes et local d'accueil.
 function drawControle(c) {
   const mid = (a, b) => toS([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
